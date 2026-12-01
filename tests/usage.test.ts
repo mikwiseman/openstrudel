@@ -22,6 +22,12 @@ const usd = (ticks: number | undefined) => ticks === undefined ? undefined : tic
 const counts = (input: number, cached: number, output: number, reasoning = 0) => ({ inputTokens: input, cachedReadTokens: cached, cacheCreationTokens: 0, outputTokens: output, reasoningTokens: reasoning });
 
 it("prices OpenAI tokens at the published standard and Fast rates, and leaves an unpublished price unknown", () => {
+  // One million uncached input, one million cached, one million output on GPT-6.2-Astra: $8 + $0.4 + $40.
+  expect(usd(openAICostTicks(counts(2_000_000, 1_000_000, 1_000_000), "gpt-6.2-astra", "default"))).toBe(48.4);
+  expect(usd(openAICostTicks(counts(2_000_000, 1_000_000, 1_000_000), "gpt-6.2-astra", "priority"))).toBe(96.8);
+  expect(usd(openAICostTicks(counts(2_000_000, 1_000_000, 1_000_000), "gpt-6.2-sol", "default"))).toBe(12.1);
+  expect(usd(openAICostTicks({ ...counts(1_000_000, 0, 0), cacheCreationTokens: 1_000_000 }, "gpt-6.2-sol", "default"))).toBe(2.5);
+  expect(openAICostTicks(counts(1_000, 0, 1_000), "gpt-6.2-astra", "ultrafast")).toBeUndefined();
   // One million uncached input, one million cached, one million output on GPT-6-Astra: $10 + $1 + $50.
   expect(usd(openAICostTicks(counts(2_000_000, 1_000_000, 1_000_000), "gpt-6-astra", "default"))).toBe(61);
   expect(usd(openAICostTicks(counts(2_000_000, 1_000_000, 1_000_000), "gpt-6-astra", undefined))).toBe(61);

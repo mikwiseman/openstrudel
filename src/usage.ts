@@ -44,9 +44,11 @@ export function addUsage(a: UsageCounts, b: UsageCounts): UsageCounts {
 }
 
 /** OpenAI's published standard prices, USD per million tokens: input, cached input, 30-minute cache write, output.
- * developers.openai.com/api/docs/pricing, read on 8 November 2026. The Fast tier (`priority`) costs twice as much.
+ * developers.openai.com/api/docs/pricing, updated for GPT-6.2 on 1 December 2026. The Fast tier (`priority`) costs twice as much.
  * Codex models have a 272K context, so long-context prices never apply. A model or speed not listed has no cost. */
 const OPENAI_PRICES: Record<string, [number, number, number, number]> = {
+  "gpt-6.2-astra": [8, 0.4, 10, 40],
+  "gpt-6.2-sol": [2, 0.1, 2.5, 10],
   "gpt-6-astra": [10, 1, 12.5, 50],
   "gpt-6-sol": [2, 0.2, 2.5, 10],
   "gpt-6-luna": [0.1, 0.01, 0.125, 0.5],

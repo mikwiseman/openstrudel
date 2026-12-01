@@ -37,7 +37,7 @@ it("runs each batch in an ephemeral session without the owner's chat, keeps his 
   worker.start();
   const deliver = async (id: string) => {
     worker.receive(correspondenceSource(store, "telegram", "Bearer " + token), { id, threadId: "123", messageId: id, type: "message.new", occurredAt: "2026-11-09T09:59:59Z" });
-    await vi.advanceTimersByTimeAsync(45_000); await worker.idle();
+    await vi.advanceTimersByTimeAsync(180_000); await worker.idle();
   };
   await deliver("ira-1");
   configureCorrespondence(store, true, { ...input, model: { provider: "chatgpt", model: "gpt-6-sol" } }, [{ id: "gpt-6-sol", name: "GPT-6 Sol", description: "", isDefault: false,
@@ -65,4 +65,67 @@ it("runs each batch in an ephemeral session without the owner's chat, keeps his 
   expect(next.input).not.toMatch(/NO_REPLY|Process this changed conversation/);
   await messages.handle({ channel: "api", conversationId: chat.id, text: "Спасибо", byOwner: true });
   expect(calls.at(-1)!.input).not.toContain(shown);
+});
+
+it("triages correspondence on a lighter model first, skips Astra on NO_REPLY, escalates action, and fails open on triage errors", async () => {
+  vi.useFakeTimers(); vi.setSystemTime(new Date("2026-12-01T10:00:00Z"));
+  const root = mkdtempSync(join(tmpdir(), "openstrudel-correspondence-triage-"));
+  const store = new Store(":memory:"), chat = store.primaryConversation();
+  const calls: Array<{ input: string; options: any }> = [];
+  const engine = { async run(input: string, options: any = {}) {
+    calls.push({ input, options });
+    const triage = input.includes("Read-only triage");
+    if (triage && input.includes('"id":"err-1"')) throw new Error("triage hiccup");
+    if (triage) {
+      options.onEvent?.({ type: "turn.usage", payload: { provider: "chatgpt", model: options.model, serviceTier: "default", reasoningEffort: options.reasoningEffort,
+        usage: { inputTokens: 10_000, cachedReadTokens: 8_000, cacheCreationTokens: 0, outputTokens: 100, reasoningTokens: 20, costUsdTicks: 50_000_000 } } });
+      return { threadId: "triage-" + calls.length, response: input.includes('"id":"quiet-1"') ? "NO_REPLY" : "ESCALATE: owner owes a reply", events: [] };
+    }
+    options.onEvent?.({ type: "turn.usage", payload: { provider: "chatgpt", model: options.model, serviceTier: "default", reasoningEffort: options.reasoningEffort,
+      usage: { inputTokens: 50_000, cachedReadTokens: 40_000, cacheCreationTokens: 0, outputTokens: 500, reasoningTokens: 100, costUsdTicks: 1_000_000_000 } } });
+    return { threadId: "astra-" + calls.length, response: "Saved a Telegram draft for Ira.", events: [] };
+  } };
+  const messages = new MessageService(store, engine, root);
+  const worker = new Correspondence(store, messages);
+  cleanup.push(() => rmSync(root, { recursive: true, force: true }), () => store.close(), () => messages.close(), () => worker.stop());
+  const token = "a-private-source-token-with-32-characters";
+  const effort = (id: string) => ({ id, name: id, description: "" });
+  const catalog = [
+    { id: "gpt-6.2-astra", name: "GPT-6.2 Astra", description: "", isDefault: false, defaultReasoningEffort: "high", reasoningEfforts: [effort("high")], speeds: [{ id: "default", name: "Обычная", description: "" }], provider: "chatgpt" },
+    { id: "gpt-6.2-sol", name: "GPT-6.2 Sol", description: "", isDefault: true, defaultReasoningEffort: "low", reasoningEfforts: [effort("low")], speeds: [{ id: "default", name: "Обычная", description: "" }], provider: "chatgpt" },
+  ];
+  configureCorrespondence(store, true, { enabled: true, conversationId: chat.id, calendarId: "owner@example.com", defaultDurationMinutes: 60,
+    sources: [{ id: "telegram", provider: "telegram", accountId: "42", space: "both", token }],
+    model: { provider: "chatgpt", model: "gpt-6.2-astra", reasoningEffort: "high" },
+    triageModel: { provider: "chatgpt", model: "gpt-6.2-sol", reasoningEffort: "low" } }, catalog);
+  worker.start();
+  const deliver = async (id: string) => {
+    worker.receive(correspondenceSource(store, "telegram", "Bearer " + token), { id, threadId: "123", messageId: id, type: "message.new", occurredAt: "2026-12-01T09:59:59Z" });
+    await vi.advanceTimersByTimeAsync(180_000); await worker.idle();
+  };
+
+  // 1. Quiet batch: stops at Sol triage, never invokes Astra.
+  await deliver("quiet-1");
+  expect(calls).toHaveLength(1);
+  expect(calls[0]!.options).toMatchObject({ model: "gpt-6.2-sol", reasoningEffort: "low", ephemeral: true, reserves: false, employees: [] });
+  expect(calls[0]!.options.tools.definitions.map((t: { name: string }) => t.name)).toEqual(["correspondence_checkpoint"]);
+
+  // 2. Actionable batch: Sol escalates to Astra; turn_usage combines both stages and keeps Astra as final model.
+  await deliver("need-1");
+  expect(calls).toHaveLength(3);
+  expect(calls[1]!.options.model).toBe("gpt-6.2-sol");
+  expect(calls[2]!.options.model).toBe("gpt-6.2-astra");
+  expect(calls[2]!.input).toContain("Process this changed conversation");
+  expect(store.listMessages(chat.id, 20).filter(m => m.direction === "outbound" && !m.hidden).map(m => m.text)).toEqual(["Saved a Telegram draft for Ira."]);
+  const usages = store.db.prepare("SELECT model, input_tokens, output_tokens, cost_ticks FROM turn_usage ORDER BY rowid").all();
+  expect(usages).toEqual([
+    { model: "gpt-6.2-sol", input_tokens: 10_000, output_tokens: 100, cost_ticks: 50_000_000 },
+    { model: "gpt-6.2-astra", input_tokens: 60_000, output_tokens: 600, cost_ticks: 1_050_000_000 },
+  ]);
+
+  // 3. Triage error: fails open to Astra instead of dropping the batch.
+  await deliver("err-1");
+  expect(calls).toHaveLength(5);
+  expect(calls[3]!.options.model).toBe("gpt-6.2-sol");
+  expect(calls[4]!.options.model).toBe("gpt-6.2-astra");
 });
