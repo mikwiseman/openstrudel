@@ -90,15 +90,17 @@ def prune(root, protected=(), budget=BUDGET, idle_days=IDLE_DAYS, now=None, open
                 meta = json.loads(marker_path.read_text())
                 if meta['schema'] != SCHEMA or checkout_id(Path(meta['checkout'])) != slot.name:
                     continue
-                rows.append((float(meta['last_used']), slot, allocated_bytes(slot)))
+                rows.append((float(meta['last_used']), slot, allocated_bytes(slot),
+                             not Path(meta['checkout']).is_dir()))
             except (OSError, ValueError, KeyError, TypeError):
                 continue
         total = sum(row[2] for row in rows)
         opened = open_paths() if opened is None else opened
-        for last_used, slot, size in sorted(rows):
+        for last_used, slot, size, orphaned in sorted(rows):
             # Keep recent caches for incremental work, even if the soft budget is exceeded.
+            # A cache whose checkout no longer exists can never be reused.
             age = now - last_used
-            if age < 86400 or (age < idle_days * 86400 and total <= budget):
+            if not orphaned and (age < 86400 or (age < idle_days * 86400 and total <= budget)):
                 continue
             if slot in protected or any(p == str(slot) or p.startswith(str(slot) + '/') for p in opened):
                 continue

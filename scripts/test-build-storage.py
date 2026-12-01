@@ -35,8 +35,10 @@ class StorageSafety(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
-    def slot(self, name, age_days):
+    def slot(self, name, age_days, checkout=True):
         repo = self.base / name
+        if checkout:
+            repo.mkdir(exist_ok=True)
         slot, _ = build.paths(self.root, repo)
         build.write_marker(slot, repo)
         marker = slot / '.openstrudel-cache.json'
@@ -67,6 +69,20 @@ class StorageSafety(unittest.TestCase):
 
     def test_locked_and_open_caches_are_retained(self):
         locked, opened = self.slot('locked', 9), self.slot('open', 9)
+        with build.lock(self.root / 'locks' / (locked.name + '.lock')):
+            removed = build.prune(self.root, now=self.now, opened=[str(opened / 'object.o')])
+        self.assertEqual(removed, [])
+        self.assertTrue(locked.exists() and opened.exists())
+
+    def test_cache_of_deleted_checkout_removed_at_once(self):
+        gone, live = self.slot('gone', 1 / 24, checkout=False), self.slot('live', 1 / 24)
+        removed = build.prune(self.root, now=self.now, opened=[])
+        self.assertEqual([row['path'] for row in removed], [str(gone)])
+        self.assertTrue(live.exists())
+
+    def test_locked_and_open_caches_of_deleted_checkouts_are_retained(self):
+        locked = self.slot('locked', 1 / 24, checkout=False)
+        opened = self.slot('open', 1 / 24, checkout=False)
         with build.lock(self.root / 'locks' / (locked.name + '.lock')):
             removed = build.prune(self.root, now=self.now, opened=[str(opened / 'object.o')])
         self.assertEqual(removed, [])
