@@ -68,7 +68,7 @@ export interface AskTrial { model?: string; reasoningEffort?: string; serviceTie
 export interface AskTrace { evidence: Evidence[]; calls: Array<{ tool: string; args: Record<string, unknown> }>; model: string | null; reasoningEffort: string | null; timings: { recall: number; model: number; total: number } }
 
 const DRAFT_CALL_MS = 20_000;
-const CALL_MS = 6_000, MODEL_MS = 20_000, DISCOVERY_MS = 10 * 60_000, EVIDENCE_CHARS = 9_000, ITEM_CHARS = 2_400, OPEN_CHARS = 12_000;
+const CALL_MS = 6_000, PROBE_MS = 3_000, MODEL_MS = 39_000, DISCOVERY_MS = 10 * 60_000, EVIDENCE_CHARS = 9_000, ITEM_CHARS = 1_500, OPEN_CHARS = 12_000;
 const record = (value: unknown): value is Record<string, any> => Boolean(value && typeof value === "object" && !Array.isArray(value));
 const short = (value: unknown, max: number) => typeof value === "string" ? value.trim().slice(0, max) : "";
 
@@ -211,11 +211,13 @@ export async function memories(store: Store, root: string, context: string, aske
     const key = digest([server.url, Object.entries(server.headers).sort()]), id = digest([name, server.url]);
     let known = listed.get(key);
     if (!known || known.until <= Date.now()) {
+      const isKnownMemory = Array.isArray(saved[id]);
+      const probeTimeout = isKnownMemory ? CALL_MS : PROBE_MS;
       try {
         const readOnly: string[] = [], fields: string[] = [];
         let cursor: string | undefined;
         for (let page = 0; page < 20; page++) {
-          const list = await rpc(server, "tools/list", cursor ? { cursor } : {}, CALL_MS, signal);
+          const list = await rpc(server, "tools/list", cursor ? { cursor } : {}, probeTimeout, signal);
           for (const tool of Array.isArray(list.tools) ? list.tools : []) if (record(tool) && typeof tool.name === "string" && tool.annotations?.readOnlyHint === true) {
             readOnly.push(tool.name);
             if (tool.name === "recall" && record(tool.inputSchema?.properties)) fields.push(...Object.keys(tool.inputSchema.properties).filter(field => field !== "question"));
@@ -226,7 +228,10 @@ export async function memories(store: Store, root: string, context: string, aske
         known = { until: Date.now() + DISCOVERY_MS, readOnly, fields };
         const memory = readOnly.includes("recall");
         if (memory ? JSON.stringify(saved[id]) !== JSON.stringify(readOnly) : id in saved) { if (memory) saved[id] = readOnly; else delete saved[id]; changed = true; }
-      } catch { known = { until: Date.now() + 60_000, ...(Array.isArray(saved[id]) ? { readOnly: saved[id].filter(tool => typeof tool === "string") } : {}) }; }
+      } catch {
+        // Non-memory HTTP services that time out should not stall every minute; retry them after DISCOVERY_MS.
+        known = { until: Date.now() + (isKnownMemory ? 60_000 : DISCOVERY_MS), ...(isKnownMemory ? { readOnly: saved[id]!.filter(tool => typeof tool === "string") } : {}) };
+      }
       if (!signal?.aborted) listed.set(key, known);
     }
     // The owner's own choice of a service's tools applies here as in a turn.
@@ -301,14 +306,27 @@ export async function recallAll(question: string, from: Memory[], options: { sig
     } catch { return { memory: memory.name }; }
   }));
   const evidence: Evidence[] = [];
+  const seenPrimary = new Set<string>();
+  const deferredDups: Array<Omit<Evidence, "n">> = [];
   let room = EVIDENCE_CHARS;
-  for (let rank = 0; room > 0 && evidence.length < 24 && answers.some(answer => rank < (answer.evidence?.length ?? 0)); rank++) for (const answer of answers) {
-    const item = answer.evidence?.[rank];
-    if (!item || room <= 0) continue;
+  const pushItem = (item: Omit<Evidence, "n">) => {
+    if (room <= 0 || evidence.length >= 24) return;
     const text = item.text.slice(0, room);
     evidence.push({ ...item, n: evidence.length + 1, text });
     // What is left would hold no more than a fragment.
     room -= text.length; if (room < 200) room = 0;
+  };
+  for (let rank = 0; room > 0 && evidence.length < 24 && answers.some(answer => rank < (answer.evidence?.length ?? 0)); rank++) for (const answer of answers) {
+    const item = answer.evidence?.[rank];
+    if (!item || room <= 0) continue;
+    const key = item.id ? `${item.memory}:${item.id}` : `${item.memory}:${item.title}`;
+    if (key && seenPrimary.has(key)) { deferredDups.push(item); continue; }
+    if (key) seenPrimary.add(key);
+    pushItem(item);
+  }
+  for (const item of deferredDups) {
+    if (room <= 0 || evidence.length >= 24) break;
+    pushItem(item);
   }
   return { evidence, searched: answers.flatMap(answer => answer.searched ? [answer.searched] : []), unreachable: answers.flatMap(answer => answer.evidence ? [] : [answer.memory]) };
 }
@@ -322,7 +340,7 @@ Otherwise answer only when the evidence holds the answer:
 - Lead with the answer in one to three sentences. No preamble and no closing offer.
 - Every statement carries the number of the evidence it rests on, in square brackets, like [2]. Use only numbers you were given. An answer without a number is not allowed. The Home adds the list of sources with titles, dates and links itself: write no list and no links.
 - When a newer item replaces an older one, give the newer and say since when.
-- When the evidence comes close but misses, call recall with different words (a name, a synonym, the other language), at most twice, or call open with a number to read that source in full.
+- Before calling hand_over on a records question, check if an evidence item with "open":true names the relevant person, project, document, or meeting — call open(n, focus) to read it in full, or call recall with sharper words (the other language, surname, or narrower dates), at most twice.
 - When the evidence still does not hold the answer, call hand_over and write nothing. Never say that something is not on record or was not found: the main assistant has every tool, looks further and decides what is and is not on record. The same holds when a memory could not be reached: the message names the memories that answered and those that did not, and what a silent memory holds is unknown.
 - Never fill a gap from general knowledge, and never guess a figure, a date or a name.
 - Recent messages are there only to resolve what the question refers to.
@@ -334,7 +352,7 @@ const TOOLS: DynamicTool[] = [
   { type: "function", name: "recall", description: "Search the same memories again with different words. Returns new numbered evidence. since and until narrow the search to a period, each a day as YYYY-MM-DD or null; a memory that cannot narrow by date ignores them.",
     inputSchema: { type: "object", properties: { question: { type: "string" }, since: { type: ["string", "null"] }, until: { type: ["string", "null"] } }, required: ["question", "since", "until"], additionalProperties: false } },
   { type: "function", name: "open", description: "Read one source in full (or centered around optional focus keywords for long sources) by its evidence number. Only evidence marked \"open\":true can be opened.",
-    inputSchema: { type: "object", properties: { n: { type: "integer" }, focus: { type: ["string", "null"] } }, required: ["n"], additionalProperties: false } },
+    inputSchema: { type: "object", properties: { n: { type: "integer" }, focus: { type: ["string", "null"] } }, required: ["n", "focus"], additionalProperties: false } },
   { type: "function", name: "hand_over", description: "The main assistant answers this message instead. Call it when the message is not a question about records (it asks to do something, is small talk, continues a task, or needs other tools), and when the evidence does not hold the answer. Write nothing after calling this.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false } },
 ];
