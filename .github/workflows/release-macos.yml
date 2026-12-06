@@ -1,0 +1,120 @@
+name: OpenStrudel macOS Signed Sparkle Release
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: Exact merged commit SHA on main to release
+        required: false
+        type: string
+      release_notes:
+        description: Short release note summary for Sparkle appcast
+        required: false
+        type: string
+  repository_dispatch:
+    types: [openstrudel-macos-release]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: openstrudel-macos-release
+  cancel-in-progress: false
+
+jobs:
+  release-macos:
+    runs-on: macos-26
+    environment: macos-release
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify requested commit is on main
+        env:
+          SOURCE: ${{ github.event.client_payload.sha || inputs.sha || github.sha }}
+        run: |
+          [[ "$SOURCE" =~ ^[0-9a-f]{40}$ ]]
+          git merge-base --is-ancestor "$SOURCE" origin/main
+          git checkout --detach "$SOURCE"
+          echo "SOURCE=$SOURCE" >> "$GITHUB_ENV"
+
+      - name: Generate Xcode project and build arm64 Release via native-build.py
+        run: |
+          command -v xcodegen >/dev/null || brew install xcodegen
+          (cd native/OpenStrudel && xcodegen generate)
+          STAGE="$RUNNER_TEMP/release-staging"
+          mkdir -p "$STAGE"
+          python3 scripts/native-build.py \
+            --copy-product Build/Products/Release/OpenStrudel.app "$STAGE/OpenStrudel.app" -- \
+            -scheme 'OpenStrudel macOS' -configuration Release \
+            -destination 'platform=macOS,arch=arm64' ARCHS=arm64 ONLY_ACTIVE_ARCH=YES build
+          scripts/bundle-mac-runtime.sh "$STAGE/OpenStrudel.app"
+          echo "STAGE=$STAGE" >> "$GITHUB_ENV"
+
+      - name: Sign, test packaged runtime, notarize, and package DMG
+        env:
+          DEVELOPER_ID_CERT_B64: ${{ secrets.APPLE_DEVELOPER_ID_P12_B64 }}
+          DEVELOPER_ID_CERT_PASS: ${{ secrets.APPLE_DEVELOPER_ID_P12_PASSWORD }}
+          DEVELOPER_ID_SHA1: ${{ secrets.APPLE_DEVELOPER_ID_SHA1 }}
+          NOTARY_KEY_B64: ${{ secrets.APPLE_NOTARY_KEY_P8_B64 }}
+          NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+        run: |
+          KEYCHAIN="$RUNNER_TEMP/release.keychain-db"
+          KC_PASS="$(uuidgen)"
+          security create-keychain -p "$KC_PASS" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KC_PASS" "$KEYCHAIN"
+          echo "$DEVELOPER_ID_CERT_B64" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -P "$DEVELOPER_ID_CERT_PASS" -A -t cert -f pkcs12 -k "$KEYCHAIN"
+          security list-keychain -d user -s "$KEYCHAIN"
+          python3 scripts/sign-mac-app.py "$STAGE/OpenStrudel.app" --identity "$DEVELOPER_ID_SHA1" --keychain "$KEYCHAIN"
+          OPENSTRUDEL_PACKAGED_APP="$STAGE/OpenStrudel.app" npm test -- tests/mac-runtime-package.test.ts tests/mac-installer.test.ts
+          BUILD_NUM=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$STAGE/OpenStrudel.app/Contents/Info.plist")
+          DMG_NAME="OpenStrudel-1.0-${BUILD_NUM}-arm64.dmg"
+          echo "$NOTARY_KEY_B64" | base64 --decode > "$RUNNER_TEMP/notary.p8"
+          ditto -c -k --keepParent "$STAGE/OpenStrudel.app" "$RUNNER_TEMP/OpenStrudel.zip"
+          xcrun notarytool submit "$RUNNER_TEMP/OpenStrudel.zip" --key "$RUNNER_TEMP/notary.p8" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID" --wait
+          xcrun stapler staple "$STAGE/OpenStrudel.app"
+          mkdir -p "$RUNNER_TEMP/dmg-src"
+          cp -R "$STAGE/OpenStrudel.app" "$RUNNER_TEMP/dmg-src/"
+          ln -s /Applications "$RUNNER_TEMP/dmg-src/Applications"
+          hdiutil create -volname OpenStrudel -srcfolder "$RUNNER_TEMP/dmg-src" -ov -format UDZO "$STAGE/$DMG_NAME"
+          codesign --sign "$DEVELOPER_ID_SHA1" --keychain "$KEYCHAIN" --timestamp "$STAGE/$DMG_NAME"
+          xcrun notarytool submit "$STAGE/$DMG_NAME" --key "$RUNNER_TEMP/notary.p8" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID" --wait
+          xcrun stapler staple "$STAGE/$DMG_NAME"
+          echo "DMG_NAME=$DMG_NAME" >> "$GITHUB_ENV"
+
+      - name: Generate signed Sparkle appcast and atomically publish to WaiWeb (pruning previous builds per AGENTS.md)
+        env:
+          SPARKLE_ED_KEY: ${{ secrets.OPENSTRUDEL_SPARKLE_ED25519_KEY }}
+          WAIWEB_SSH_KEY: ${{ secrets.WAIWEB_DEPLOY_SSH_KEY }}
+          WAIWEB_HOST: ${{ secrets.WAIWEB_DEPLOY_HOST }}
+          RELEASE_NOTES: ${{ github.event.client_payload.notes || inputs.release_notes || 'Signed update shipped via OpenStrudel Prompt-to-Ship.' }}
+        run: |
+          FEED="$RUNNER_TEMP/feed-work"
+          mkdir -p "$FEED"
+          cp "$STAGE/$DMG_NAME" "$FEED/$DMG_NAME"
+          printf '<p>%s</p>\n' "$RELEASE_NOTES" > "$FEED/${DMG_NAME%.dmg}.html"
+          printf '%s' "$SPARKLE_ED_KEY" > "$RUNNER_TEMP/sparkle-key"
+          chmod 600 "$RUNNER_TEMP/sparkle-key"
+          SPARKLE_BIN=$(find ~/Library/Caches/OpenStrudelBuilds/derived -name generate_appcast -type f | head -n 1)
+          "$SPARKLE_BIN" --ed-key-file "$RUNNER_TEMP/sparkle-key" \
+            --download-url-prefix https://waiwai.is/openstrudel/downloads/ \
+            --embed-release-notes "$FEED"
+          # Upload versioned DMG first, then atomic appcast & hard-link alias, then prune previous versioned DMGs (AGENTS.md)
+          printf '%s\n' "$WAIWEB_SSH_KEY" > "$RUNNER_TEMP/waiweb.key"
+          chmod 600 "$RUNNER_TEMP/waiweb.key"
+          scp -i "$RUNNER_TEMP/waiweb.key" -o StrictHostKeyChecking=accept-new "$FEED/$DMG_NAME" "$WAIWEB_HOST:/var/www/waiuni/apps/web/public/openstrudel/downloads/$DMG_NAME"
+          scp -i "$RUNNER_TEMP/waiweb.key" -o StrictHostKeyChecking=accept-new "$FEED/appcast.xml" "$WAIWEB_HOST:/var/www/waiuni/apps/web/public/openstrudel/updates/appcast.xml.new"
+          ssh -i "$RUNNER_TEMP/waiweb.key" -o StrictHostKeyChecking=accept-new "$WAIWEB_HOST" "
+            set -euo pipefail
+            cd /var/www/waiuni/apps/web/public/openstrudel/downloads
+            ln -f '$DMG_NAME' OpenStrudel-1.0-arm64.dmg
+            find . -maxdepth 1 -name 'OpenStrudel-1.0-*-arm64.dmg' ! -name '$DMG_NAME' -delete
+            sha256sum '$DMG_NAME' OpenStrudel-1.0-arm64.dmg > SHA256SUMS.new && mv SHA256SUMS.new SHA256SUMS
+            mv /var/www/waiuni/apps/web/public/openstrudel/updates/appcast.xml.new /var/www/waiuni/apps/web/public/openstrudel/updates/appcast.xml
+            df -h /
+          "

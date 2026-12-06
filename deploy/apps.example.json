@@ -1,0 +1,49 @@
+{
+  "aigid": {
+    "repo": "mikwiseman/ai-gid",
+    "defaultBranch": "main",
+    "approvers": {
+      "owners": ["OWNER_TELEGRAM_ID"],
+      "devices": [],
+      "groups": ["AIGID_TESTER_GROUP_ID"]
+    },
+    "targets": {
+      "ios": { "kind": "xcode_cloud", "branchPrefix": "release/testflight-" },
+      "android": { "kind": "gh_actions", "workflow": "android-qa.yml" },
+      "web": { "kind": "gh_actions", "workflow": "deploy.yml" }
+    },
+    "allowedProviders": ["codex", "claude"]
+  },
+  "openstrudel": {
+    "repo": "mikwiseman/openstrudel",
+    "defaultBranch": "main",
+    "approvers": {
+      "owners": ["OWNER_TELEGRAM_ID"],
+      "devices": [],
+      "groups": []
+    },
+    "targets": {
+      "home": { "kind": "openstrudel_update", "preserveContainers": ["openstrudel-review-home-1"] },
+      "macos": {
+        "kind": "gh_actions",
+        "workflow": "release-macos.yml",
+        "sparkleFeed": "https://waiwai.is/openstrudel/updates/appcast.xml"
+      },
+      "ios": { "kind": "xcode_cloud", "branchPrefix": "release/ios-" }
+    },
+    "allowedProviders": ["codex", "claude"]
+  },
+  "wai-school": {
+    "repo": "mikwiseman/wai-school",
+    "defaultBranch": "main",
+    "approvers": {
+      "owners": ["OWNER_TELEGRAM_ID", "GRISHA_TELEGRAM_ID"],
+      "devices": [],
+      "groups": []
+    },
+    "targets": {
+      "web": { "kind": "gh_actions", "workflow": "deploy.yml" }
+    },
+    "allowedProviders": ["codex", "claude"]
+  }
+}
