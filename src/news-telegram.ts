@@ -161,6 +161,10 @@ function sameSource(desk: NewsDesk, chatId: string, story: NewsStory, now: Date)
 export async function deliverStory(desk: NewsDesk, messageId: string, now = new Date()): Promise<NewsDelivery | null> {
   const message = desk.store.getMessage(desk.conversationId, messageId), story = message?.story;
   if (!message || !story?.telegram) return null;
+  // v5.1 App-Only News Desk policy: keep routine news strictly inside the OpenStrudel App (zero Telegram news overload).
+  if (desk.store.getSetting("news.telegramMode") === "app_only") {
+    return { sent: false, reason: "News lives in OpenStrudel App (zero Telegram news spam). Open the Morning Brief link to read." };
+  }
   const target = destination(desk);
   if ("reason" in target) return { sent: false, reason: target.reason };
   const { chatId } = target, zone = ownerTimezone(desk.store);
@@ -190,6 +194,9 @@ export async function deliverStory(desk: NewsDesk, messageId: string, now = new 
 export async function deliverEdition(desk: NewsDesk, name: string, now = new Date()): Promise<NewsDelivery | null> {
   const selection = savedEdition(desk.store, desk.conversationId);
   if (!selection) return null;
+  if (desk.store.getSetting("news.telegramMode") === "app_only") {
+    return { sent: false, reason: "Morning Newspaper lives in OpenStrudel App; Telegram gets only 1 quiet Morning Brief link." };
+  }
   const target = destination(desk);
   if ("reason" in target) return { sent: false, reason: target.reason };
   const { chatId } = target, zone = ownerTimezone(desk.store);

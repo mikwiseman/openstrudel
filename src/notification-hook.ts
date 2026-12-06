@@ -3,6 +3,7 @@ import { digest, HomeError } from "./home.js";
 import { isEnabledScopedGroup, isProtectedTelegramAudience } from "./authorization.js";
 import type { Store } from "./store.js";
 import { telegramText } from "./telegram-format.js";
+import { AttentionTriageStore } from "./triage.js";
 import type { EmployeeProfile } from "./types.js";
 import type { TelegramAdapter } from "./telegram.js";
 
@@ -112,6 +113,28 @@ function identity(key: string | string[] | undefined, body: Record<string, unkno
 /** Answers 200 only when every chat confirmed delivery, because the sender treats any other answer as a failure. */
 export async function receiveNotification(store: Store, telegram: TelegramAdapter, chatIds: string[], key: string | string[] | undefined, body: Record<string, unknown>): Promise<[number, object]> {
   const { key: idempotencyKey, text } = identity(key, body);
+  // 3-Tier Anti-Noise Triage Gate (opt-in via `triage.enabled=true` setting or `body.triage=true`).
+  if (body.triage === true || store.getSetting("triage.enabled") === "true") {
+    const triage = new AttentionTriageStore(store);
+    const decision = triage.record({
+      id: idempotencyKey,
+      source: (typeof body.source === "string" ? body.source : "hook") as any,
+      sender: typeof body.sender === "string" ? body.sender : undefined,
+      subject: typeof body.subject === "string" ? body.subject : undefined,
+      body: text,
+      deadlineHours: typeof body.deadlineHours === "number" ? body.deadlineHours : null,
+      alreadyReplied: body.alreadyReplied === true,
+      isPromo: body.isPromo === true,
+      isAutomated: body.isAutomated === true,
+      chatId: chatIds[0],
+    });
+    if (decision.tier === "T2_SILENT") {
+      return [200, { sent: true, status: "suppressed_t2", tier: decision.tier, reason: decision.reason }];
+    }
+    if (decision.tier === "T1_DIGEST") {
+      return [200, { sent: true, status: "queued_digest_t1", tier: decision.tier, reason: decision.reason }];
+    }
+  }
   const route = notificationRoute(store, chatIds, idempotencyKey);
   // Each chat keeps its own identity, so repeating the request never sends to the same chat twice.
   const deliveries = route.chatIds.map(chatId => ({ chatId, text, files: [], externalId: "notification:" + digest(chatId + "\0" + idempotencyKey) }));

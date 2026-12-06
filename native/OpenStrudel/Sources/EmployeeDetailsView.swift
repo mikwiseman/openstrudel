@@ -608,12 +608,29 @@ struct ConnectionsView: View {
     @State private var changing = false
     @State private var pendingRemoval: EmployeeExtension?
     @State private var pendingMCPRemoval: ServiceConnection?
+    @State private var showAdvancedConnections = false
     @State private var refreshID = UUID()
     private var scope: ExtensionContext? { contexts.first { $0.id == scopeID } }
     private var results: [ServiceConnection] {
         availableConnections.filter { $0.id != "mcp:cua_repl" && !$0.isAvailableToAdd && (query.isEmpty || $0.name.localizedCaseInsensitiveContains(query)) }
             .sorted { $0.connected != $1.connected ? $0.connected : $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
+    private func isBrainConnection(_ c: ServiceConnection) -> Bool {
+        let key = (c.id + " " + c.name).lowercased()
+        return key.contains("brain") || key.contains("mik-mcp") || key.contains("wai-company") || key.contains("company") || key.contains("personal")
+    }
+    private func isPrimaryService(_ c: ServiceConnection) -> Bool {
+        let key = (c.id + " " + c.name).lowercased()
+        return key.contains("gmail") || key.contains("telegram") || key.contains("calendar") || key.contains("wise") || key.contains("tbank") || key.contains("zoom") || key.contains("notion")
+    }
+    private func safetyTierLabel(_ c: ServiceConnection) -> String {
+        let key = (c.id + " " + c.name).lowercased()
+        if key.contains("wise") || key.contains("tbank") { return "Read" }
+        if key.contains("gmail") || key.contains("telegram") { return "Draft" }
+        return "Manage"
+    }
+    private var brainConnections: [ServiceConnection] { results.filter(isBrainConnection) }
+    private var coreServiceConnections: [ServiceConnection] { results.filter { !isBrainConnection($0) && isPrimaryService($0) } }
     var body: some View {
         if embedded { content }
         else {
@@ -629,18 +646,56 @@ struct ConnectionsView: View {
     private var servicesList: some View {
         ServiceList {
             SheetTitleSection(title: L("Сервисы и навыки"))
-            scopeSection
-            if availableConnections.filter({ $0.id != "mcp:cua_repl" && !$0.isAvailableToAdd }).count > 6 {
-                Section {
-                    TextField(L("Найти подключение"), text: $query, prompt: Text(L("Найти подключение")))
-                        .labelsHidden().accessibilityLabel(L("Найти подключение"))
+            if !brainConnections.isEmpty || !coreServiceConnections.isEmpty {
+                Section(L("Ваши мозги")) {
+                    if brainConnections.isEmpty {
+                        Text(L("Подключите единый Second Brain через Расширенные настройки.")).foregroundStyle(.secondary)
+                    } else {
+                        ForEach(brainConnections) { item in
+                            HStack {
+                                Text(item.name)
+                                Spacer()
+                                Text(item.connected ? L("Подключено") : L("Отключено"))
+                                    .font(.caption.monospaced())
+                                    .foregroundStyle(item.connected ? Color.green : .secondary)
+                            }
+                        }
+                    }
+                }
+                if !coreServiceConnections.isEmpty {
+                    Section(L("Ваши сервисы")) {
+                        ForEach(coreServiceConnections) { item in
+                            HStack {
+                                Text(item.name)
+                                Spacer()
+                                Text(safetyTierLabel(item))
+                                    .font(.caption.monospaced())
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
                 }
             }
-            if !scopeID.isEmpty {
-                Section { ComputerUseSettingsView(conversationID: scopeID, isGroup: scope?.isGroup == true).id(scopeID) }
+            Section {
+                DisclosureGroup(L("Дополнительно · MCP, навыки и области"), isExpanded: $showAdvancedConnections) {
+                    EmptyView()
+                }
+                .accessibilityIdentifier("advancedConnectionsToggle")
             }
-            extensionRows
-            connectionRows
+            if showAdvancedConnections || (brainConnections.isEmpty && coreServiceConnections.isEmpty) {
+                scopeSection
+                if availableConnections.filter({ $0.id != "mcp:cua_repl" && !$0.isAvailableToAdd }).count > 6 {
+                    Section {
+                        TextField(L("Найти подключение"), text: $query, prompt: Text(L("Найти подключение")))
+                            .labelsHidden().accessibilityLabel(L("Найти подключение"))
+                    }
+                }
+                if !scopeID.isEmpty {
+                    Section { ComputerUseSettingsView(conversationID: scopeID, isGroup: scope?.isGroup == true).id(scopeID) }
+                }
+                extensionRows
+                connectionRows
+            }
         }
         .sheetPageTitle(L("Сервисы и навыки"))
     }

@@ -122,16 +122,54 @@ export function buildMorningCards(items: MorningDeltaItem[], russian = false): M
 }
 
 /** Dispatch a user's Keep / Undo press back to the memory that owns the delta item. */
-export async function applyMorningDecision(
+export function applyMorningDecision(
   memory: Pick<Memory, "url" | "headers">,
   itemId: string,
   decision: "keep" | "undo",
   reason?: string,
 ): Promise<{ itemId: string; decision: "keep" | "undo" }> {
-  const res = await callMemoryTool(memory, "atlas_morning_decide", {
+  return callMemoryTool(memory, "atlas_morning_decide", {
     itemId,
     decision,
     ...(reason ? { reason } : {}),
-  });
-  return { itemId: res?.itemId ?? itemId, decision: res?.decision ?? decision };
+  }).then((res) => ({ itemId: res?.itemId ?? itemId, decision: res?.decision ?? decision }));
+}
+
+/**
+ * Calm Morning Brief formatter for the 1 Telegram Orchestrator Bot (max 7 bullets + 1 quiet
+ * link to OpenStrudel App News Desk; zero routine news spam in Telegram).
+ */
+export function buildCalmMorningBrief(options: {
+  deltas: MorningDeltaItem[];
+  t1Items?: Array<{ subject: string; summary: string }>;
+  newsLeadsCount?: number;
+  hasRazbor?: boolean;
+  appUrl?: string;
+  russian?: boolean;
+}): { text: string; bullets: string[]; silent: true } {
+  const ru = Boolean(options.russian);
+  const bullets: string[] = [];
+  for (const item of options.deltas.slice(0, 4)) {
+    const due = item.dueDate ? ` (${item.dueDate})` : "";
+    bullets.push(`• ${item.title}${due}: ${item.summary.slice(0, 120)}`);
+  }
+  for (const t1 of (options.t1Items ?? []).slice(0, Math.max(0, 6 - bullets.length))) {
+    bullets.push(`• ${t1.subject || t1.summary.slice(0, 100)}`);
+  }
+  if ((options.newsLeadsCount ?? 0) > 0) {
+    const link = options.appUrl ?? "openstrudel://news";
+    const razbor = options.hasRazbor ? (ru ? ", 1 Разбор" : ", 1 Razbor") : "";
+    bullets.push(
+      ru
+        ? `• Утренняя газета готова (${options.newsLeadsCount} главных${razbor}) -> Открыть в OpenStrudel (${link})`
+        : `• Morning Newspaper ready (${options.newsLeadsCount} leads${razbor}) -> Open in OpenStrudel (${link})`,
+    );
+  }
+  const heading = ru ? "Утренний бриф" : "Morning Brief";
+  const text = bullets.length
+    ? `${heading}\n\n${bullets.slice(0, 7).join("\n")}`
+    : ru
+      ? `${heading}\n\nВсё спокойно. Срочных дел нет.`
+      : `${heading}\n\nAll calm. No urgent items awaiting your tap.`;
+  return { text, bullets: bullets.slice(0, 7), silent: true };
 }

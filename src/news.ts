@@ -136,6 +136,46 @@ export function publishEdition(store: Store, conversationId: string, args: Recor
   return { published: true, edition, storyIds: ids };
 }
 
+const PRIMARY_SOURCE_ROLE = /первоисточ|primary|официальн|official|документац|paper|arxiv|github|benchmark|leaderboard/i;
+const PRIMARY_SOURCE_HOST = /(arxiv\.org|github\.com|huggingface\.co|openai\.com|anthropic\.com|deepmind|blog\.google|apple\.com|pytorch\.org|postgres)/i;
+const CLICKBAIT_RE = /\b(shocking|mind-?blowing|insane|you won't believe|is dead|rip\b|game over)\b|шок|убийца|вы не поверите|конец эпохи/iu;
+const LOGO_PLACEHOLDER_RE = /(logo|favicon|avatar|placeholder|default-og)/i;
+const MIK_PROJECTS: Array<{ project: string; pattern: RegExp }> = [
+  { project: "OpenRamble", pattern: /voice|asr|whisper|scribe|gigaam|stt|speech|transcription|диктовк|распознаван/i },
+  { project: "OpenStrudel", pattern: /\bmcp\b|oauth|codex|claude code|agent|second brain|rag|pgvector|sqlite|sparkle/i },
+  { project: "AiGid", pattern: /travel|maps|guide|ios|swiftui|xcode|testflight|android|compose/i },
+  { project: "WAI School", pattern: /education|school|coding for kids|tutor|edtech|школ|обучен/i },
+  { project: "@wisemantalks", pattern: /benchmark|leaderboard|release|open source|mit license|model|gpt|claude|gemini/i },
+];
+
+export interface NewsQualityReport {
+  storyId: string;
+  score: number;
+  pass: boolean;
+  primaryVerified: boolean;
+  matchedProjects: string[];
+  issues: string[];
+}
+
+/** Board F production quality gate for OpenStrudel App News Desk stories. */
+export function evaluateNewsQuality(story: NewsStory): NewsQualityReport {
+  const issues: string[] = [];
+  const primaryVerified = story.sources.some(
+    (s) => PRIMARY_SOURCE_ROLE.test(s.role) || PRIMARY_SOURCE_HOST.test(s.url),
+  );
+  if (!primaryVerified) issues.push("missing_primary_source");
+  if (story.title.length > 110) issues.push("title_too_long_over_110");
+  if (CLICKBAIT_RE.test(`${story.title} ${story.summary}`)) issues.push("clickbait_hype_detected");
+  if (story.image && LOGO_PLACEHOLDER_RE.test(story.image)) issues.push("logo_or_placeholder_image");
+  if ((story.numbers?.length ?? 0) > 4) issues.push("too_many_numbers");
+  if (!story.verification?.trim()) issues.push("missing_verification_note");
+
+  const hay = `${story.title} ${story.summary} ${(story.topics ?? []).join(" ")} ${story.view ?? ""}`;
+  const matchedProjects = MIK_PROJECTS.filter((p) => p.pattern.test(hay)).map((p) => p.project);
+  const score = Math.max(0, 100 - issues.length * 20);
+  return { storyId: story.id, score, pass: issues.length === 0, primaryVerified, matchedProjects, issues };
+}
+
 /** A question asked from a story's reader: the question joins that story's thread and the turn reads the story as quoted data. */
 export function storyQuestion(store: Store, conversationId: string, replyToId: string) {
   const target = store.getMessage(conversationId, replyToId);

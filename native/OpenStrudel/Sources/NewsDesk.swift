@@ -23,6 +23,26 @@ struct NewsDesk {
         var isAnalysis: Bool { ["разбор", "analysis"].contains(story.status.lowercased()) }
         /// The names the story is about, as its desk gave them.
         var topics: [String] { story.topics ?? [] }
+        /// Board F verification badge: true when at least one cited source is a primary source (official blog, arXiv, GitHub, HF, docs).
+        var isPrimaryVerified: Bool {
+            story.sources.contains { src in
+                let role = src.role.lowercased()
+                let url = src.url.lowercased()
+                return role.contains("первоисточ") || role.contains("primary") || role.contains("документац")
+                    || url.contains("arxiv.org") || url.contains("github.com") || url.contains("huggingface.co")
+                    || url.contains("openai.com") || url.contains("anthropic.com") || url.contains("apple.com")
+            }
+        }
+        /// Matches active Second Brain projects so the reader immediately sees what affects their stack.
+        var matchedProjects: [String] {
+            let hay = (story.title + " " + story.summary + " " + topics.joined(separator: " ") + " " + (story.view ?? "")).lowercased()
+            var out: [String] = []
+            if hay.contains("voice") || hay.contains("asr") || hay.contains("whisper") || hay.contains("scribe") || hay.contains("gigaam") { out.append("OpenRamble") }
+            if hay.contains("mcp") || hay.contains("codex") || hay.contains("claude") || hay.contains("rag") || hay.contains("pgvector") || hay.contains("oauth") { out.append("OpenStrudel") }
+            if hay.contains("testflight") || hay.contains("swiftui") || hay.contains("xcode") || hay.contains("guide") { out.append("AiGid") }
+            if hay.contains("school") || hay.contains("школ") { out.append("WAI School") }
+            return out
+        }
 
         func isUnseen(_ read: NewsReadState) -> Bool { !read.seen.contains(newest.id) }
         /// The reader had this story on screen before, and it has moved since.

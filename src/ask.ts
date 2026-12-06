@@ -268,13 +268,19 @@ export async function readDraftPaymentLinks(root: string, args: Record<string,un
 
 /** Asks every memory at once. One that fails, answers with an error or stays silent is named, never fatal. Each memory ranks its own finds, so they
  * take turns in the merged list and one long transcript cannot crowd out another memory's line. */
-export async function recallAll(question: string, from: Memory[], options: { signal?: AbortSignal; timeoutMs?: number; extra?: Record<string, unknown>; room?: string[] } = {}): Promise<Recalled> {
+export async function recallAll(question: string, from: Memory[], options: { signal?: AbortSignal; timeoutMs?: number; extra?: Record<string, unknown>; room?: string[]; hardRoomFilter?: boolean } = {}): Promise<Recalled> {
   const roomPrincipals = Array.isArray(options.room) ? options.room.map(r => r.trim()).filter(Boolean) : [];
-  const roomHeaders = roomPrincipals.length ? { "x-brain-room": roomPrincipals.join(",") } : undefined;
+  const roomHeaders: Record<string, string> | undefined = roomPrincipals.length
+    ? { "x-brain-room": roomPrincipals.join(","), "x-brain-mode": "core" }
+    : undefined;
   const answers = await Promise.all(from.map(async memory => {
     try {
       // An input beyond the question goes only to a memory whose `recall` lists it.
-      const extraInput = { ...(options.extra ?? {}), ...(roomPrincipals.length ? { room: roomPrincipals } : {}) };
+      const extraInput = {
+        ...(options.extra ?? {}),
+        ...(roomPrincipals.length ? { room: roomPrincipals } : {}),
+        ...(options.hardRoomFilter ? { hardRoomFilter: true } : {}),
+      };
       const extra = Object.fromEntries(Object.entries(extraInput).filter(([field]) => memory.recallFields?.includes(field)));
       const response = payload(await rpc(memory, "tools/call", { name: "recall", arguments: { ...extra, question } }, options.timeoutMs ?? CALL_MS, options.signal, roomHeaders));
       const found = record(response) && !Array.isArray(response.evidence) && record(response.result) ? response.result : response;
@@ -522,6 +528,128 @@ export class Ask {
   }
 
   close(): void { for (const stop of this.running) stop.abort(); }
+}
+
+/**
+ * Warm Direct Responses API Ask Engine (Ship 1C):
+ * Eliminates the ~10s per-question cold Codex CLI subprocess spawn overhead by calling
+ * OpenAI's Responses API directly over persistent HTTP keep-alive with the 3 read-only Ask tools
+ * (`recall`, `open`, `hand_over`), falling back cleanly to `codexAskEngine(accounts)` when no
+ * direct Responses API key is configured.
+ */
+export function warmResponsesAskEngine(options: {
+  apiKey?: string | (() => string | null);
+  baseUrl?: string;
+  defaultModel?: string;
+  fetchImpl?: typeof fetch;
+  fallback?: AskEngine;
+}): AskEngine {
+  const resolveKey = () =>
+    typeof options.apiKey === "function"
+      ? options.apiKey()
+      : options.apiKey ?? process.env.OPENAI_API_KEY ?? null;
+  const baseUrl = (options.baseUrl ?? process.env.OPENAI_BASE_URL ?? "https://api.openai.com/v1").replace(/\/$/, "");
+  const fetchFn = options.fetchImpl ?? fetch;
+
+  return async (signal, work, instructions) => {
+    const apiKey = resolveKey();
+    if (!apiKey) {
+      if (options.fallback) return options.fallback(signal, work, instructions);
+      throw new Error("Warm Responses API key is not configured and no fallback AskEngine was provided.");
+    }
+    const sysInstructions = instructions ?? ASK_INSTRUCTIONS;
+    const engine: Pick<CodexEngine, "run" | "models"> = {
+      async models() {
+        const m = options.defaultModel ?? "gpt-5.4-mini";
+        return [{ id: m, name: m, displayName: m, isDefault: true, defaultReasoningEffort: "low", reasoningEfforts: [{ effort: "low", description: "Fast" }, { effort: "medium", description: "Balanced" }], supportedReasoningEfforts: [{ reasoningEffort: "low", description: "Fast" }, { reasoningEffort: "medium", description: "Balanced" }] } as unknown as ModelChoice];
+      },
+      async run(input, runOptions = {}) {
+        const model = runOptions.model ?? options.defaultModel ?? "gpt-5.4-mini";
+        const tools = (runOptions.tools?.definitions ?? []).map((t) => ({
+          type: "function",
+          name: t.name,
+          description: t.description,
+          parameters: t.inputSchema,
+        }));
+        let previousResponseId: string | undefined;
+        let nextInput: unknown = input;
+        let finalText = "";
+        let totalIn = 0;
+        let totalOut = 0;
+
+        for (let round = 0; round < 4; round++) {
+          const body: Record<string, unknown> = {
+            model,
+            instructions: sysInstructions,
+            input: nextInput,
+            ...(tools.length ? { tools } : {}),
+            ...(previousResponseId ? { previous_response_id: previousResponseId } : {}),
+            ...(runOptions.reasoningEffort ? { reasoning: { effort: runOptions.reasoningEffort } } : {}),
+          };
+          const resp = await fetchFn(`${baseUrl}/responses`, {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              authorization: `Bearer ${apiKey}`,
+            },
+            body: JSON.stringify(body),
+            signal: runOptions.signal ? AbortSignal.any([signal, runOptions.signal]) : signal,
+          });
+          if (!resp.ok) throw new Error(`Responses API HTTP ${resp.status}`);
+          const data = (await resp.json()) as {
+            id?: string;
+            output_text?: string;
+            output?: Array<{ type?: string; call_id?: string; name?: string; arguments?: string; content?: Array<{ type?: string; text?: string }> }>;
+            usage?: { input_tokens?: number; output_tokens?: number };
+          };
+          previousResponseId = data.id;
+          totalIn += data.usage?.input_tokens ?? 0;
+          totalOut += data.usage?.output_tokens ?? 0;
+
+          const outputItems = Array.isArray(data.output) ? data.output : [];
+          const calls = outputItems.filter((item) => item.type === "function_call" && item.name && item.call_id);
+          if (calls.length && runOptions.tools) {
+            const outputs = await Promise.all(
+              calls.map(async (call) => {
+                let parsedArgs: Record<string, unknown> = {};
+                try { parsedArgs = JSON.parse(call.arguments ?? "{}"); } catch {}
+                try {
+                  const res = await runOptions.tools!.call(call.name!, parsedArgs);
+                  return { type: "function_call_output", call_id: call.call_id, output: JSON.stringify(res) };
+                } catch (err) {
+                  return { type: "function_call_output", call_id: call.call_id, output: JSON.stringify({ error: err instanceof Error ? err.message : String(err) }) };
+                }
+              }),
+            );
+            nextInput = outputs;
+            continue;
+          }
+          finalText =
+            typeof data.output_text === "string" && data.output_text.trim()
+              ? data.output_text
+              : outputItems
+                  .flatMap((o) => o.content ?? [])
+                  .filter((c) => typeof c.text === "string")
+                  .map((c) => c.text)
+                  .join("\n");
+          break;
+        }
+
+        runOptions.onEvent?.({
+          type: "turn.usage",
+          payload: {
+            model,
+            reasoningEffort: runOptions.reasoningEffort ?? "low",
+            inputTokens: totalIn,
+            outputTokens: totalOut,
+            totalTokens: totalIn + totalOut,
+          },
+        });
+        return { threadId: previousResponseId ?? "warm-ask", response: finalText.trim(), events: [] };
+      },
+    };
+    return work(engine);
+  };
 }
 
 /** The restricted Codex runtime a protected Telegram turn uses (restricted-executor.ts), with the lane's instructions in
