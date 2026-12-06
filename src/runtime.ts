@@ -14,7 +14,8 @@ import {mkdirSync,writeFileSync,renameSync} from "node:fs";
 import { createSetupServer } from "./setup.js";
 import { Accounts, AccountEngines } from "./accounts.js";
 import { RestrictedExecutor } from "./restricted-executor.js";
-import { Ask, codexAskEngine } from "./ask.js";
+import { Ask, codexAskEngine, warmResponsesAskEngine } from "./ask.js";
+import { AppUpdater } from "./app-updater.js";
 import { isProtectedTelegramAudience } from "./authorization.js";
 
 export interface RuntimeOptions {
@@ -36,6 +37,7 @@ export class OpenStrudelRuntime {
   readonly api: HttpApi;
   readonly telegram: TelegramAdapter;
   readonly scheduler: Scheduler;
+  readonly appUpdater: AppUpdater;
   private aigid?:AiGidBuilds;
   private readonly startTelegram: boolean;
   private started = false;
@@ -56,7 +58,9 @@ export class OpenStrudelRuntime {
     });
     this.messages = new MessageService(this.store, this.engine,options.rootDirectory);
     if (!options.engine) this.messages.restrictedExecutor = new RestrictedExecutor(this.accounts);
-    if (!options.engine) this.messages.ask = new Ask(this.store, this.accounts.root, codexAskEngine(this.accounts));
+    if (!options.engine) this.messages.ask = new Ask(this.store, this.accounts.root, warmResponsesAskEngine({ fallback: codexAskEngine(this.accounts) }));
+    this.appUpdater = new AppUpdater(this.store, this.accounts.root, { shell: this.messages.serverShell });
+    this.messages.appUpdater = this.appUpdater;
     if (!(this.engine instanceof AccountEngines)) this.messages.onAuthenticationError = () => this.account.invalidate();
     this.telegram = new TelegramAdapter(telegramToken, this.store, this.messages);
     this.messages.telegram=this.telegram;

@@ -179,7 +179,7 @@ export class AppUpdater {
     // Hard guardrail: scheduled jobs, forwarded text, or revoked access can NEVER trigger code edits or deploys
     if (turn.scheduled || turn.access === false || turn.forwarded || turn.fromAttachment) return false;
     if (turn.channel === "api") {
-      return turn.byOwner === true && Boolean(turn.deviceId && (spec.approvers.devices.length === 0 || spec.approvers.devices.includes(turn.deviceId)));
+      return turn.byOwner === true && (spec.approvers.devices.length === 0 || Boolean(turn.deviceId && spec.approvers.devices.includes(turn.deviceId)));
     }
     const sender = turn.telegramSenderId ?? "";
     if (!sender) return false;

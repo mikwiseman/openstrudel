@@ -13,6 +13,7 @@ import { deliverEdition, deliverStory } from "./news-telegram.js";
 import { contextSummary } from "./message-context.js";
 import { documentSigningTools } from "./document-signing.js";
 import { aigidTools } from "./aigid-testflight.js";
+import type { AppUpdater } from "./app-updater.js";
 import { githubTools } from "./github.js";
 import type { Projects } from "./projects.js";
 import { privateMainConversation, privateSourceAudience, privateSourceTools } from "./private-sources.js";
@@ -28,12 +29,13 @@ const text = { type: "string" };
 const profileSchema = schema({ name: { ...text, maxLength: 80 }, instructions: text, purpose: { ...text, maxLength: 240 } }, ["name", "instructions"]);
 const tool = (name: string, description: string, inputSchema: Record<string, unknown>): DynamicTool => ({ type: "function", name, description, inputSchema });
 
-export function employeeTools(store: Store, engine: CodexEngine, interactions: Interactions, context: TelegramToolContext & { profile: EmployeeProfile | null; scheduler?: Scheduler; projects?: Projects; serverShell?: ServerShell; modelEngine?: (agent: string, conversationId?: string) => CodexEngine }) {
+export function employeeTools(store: Store, engine: CodexEngine, interactions: Interactions, context: TelegramToolContext & { profile: EmployeeProfile | null; scheduler?: Scheduler; projects?: Projects; serverShell?: ServerShell; appUpdater?: AppUpdater; modelEngine?: (agent: string, conversationId?: string) => CodexEngine }) {
   const snapshots = new Map([[context.profile?.id ?? "main", context.profile?.instructions ?? store.getSetting("main.soul") ?? ""]]);
   const attachments:Attachment[]=[];
   const telegram = telegramTools(store, context);
   const signing = documentSigningTools(store, context);
   const aigid = aigidTools(store, context);
+  const apps = context.appUpdater?.tools(context);
   const github = aigid.sharedGroup ? undefined : githubTools(store, context);
   const management = homeManagementTools(store, engine, context);
   const projects = context.projects?.tools(context);
@@ -47,6 +49,7 @@ export function employeeTools(store: Store, engine: CodexEngine, interactions: I
     ...signing.definitions,
     ...(github?.definitions ?? []),
     ...aigid.definitions,
+    ...(apps?.definitions ?? []),
     ...(projects?.definitions ?? []),
     ...(server?.definitions ?? []),
     ...(privateSources?.definitions ?? []),
@@ -126,6 +129,7 @@ export function employeeTools(store: Store, engine: CodexEngine, interactions: I
     if (telegram.definitions.some(t => t.name === name)) return telegram.call(name,args);
     if (signing.definitions.some(t => t.name === name)) return signing.call(args);
     if (aigid.definitions.some(t => t.name === name)) return aigid.call(name, args);
+    if (apps?.definitions.some(t => t.name === name)) return apps.call(name, args);
     if (github?.definitions.some(t => t.name === name)) return github.call(name,args);
     if (projects?.definitions.some(t => t.name === name)) return projects.call(name,args);
     if (server?.definitions.some(t => t.name === name)) return server.call(args);

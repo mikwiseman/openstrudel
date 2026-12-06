@@ -7,6 +7,10 @@ import { warmResponsesAskEngine } from "../src/ask.js";
 import { AttentionTriageStore, classifyAttention } from "../src/triage.js";
 import { receiveNotification } from "../src/notification-hook.js";
 import { buildCalmMorningBrief } from "../src/brain-morning.js";
+import { Scheduler } from "../src/scheduler.js";
+import { AppUpdater } from "../src/app-updater.js";
+import { employeeTools } from "../src/personality.js";
+import { Interactions } from "../src/interactions.js";
 import { evaluateNewsQuality, parseStory, publishEdition, publishStory } from "../src/news.js";
 import { deliverEdition, deliverStory } from "../src/news-telegram.js";
 
@@ -272,6 +276,67 @@ describe("Ship 1C+3: Warm Fast Ask, 3-Tier Attention Triage, Calm Brief & App-On
       expect(brief.silent).toBe(true);
       expect(brief.bullets.length).toBeLessThanOrEqual(7);
       expect(brief.text).toContain("Morning Newspaper ready (3 leads, 1 Razbor) -> Open in OpenStrudel");
+    });
+  });
+
+  it("Scheduler delivers 6h unacked T0 escalations once and employeeTools exposes 4 app_* tools", async () => {
+    await withStore(async (store) => {
+      store.setSetting("triage.enabled", "true");
+      const triage = new AttentionTriageStore(store);
+      triage.record(
+        {
+          id: "esc-1",
+          source: "gmail",
+          sender: "tax@porezna.hr",
+          subject: "PDV deadline tomorrow",
+          body: "Please pay VAT within 24 hours.",
+          deadlineHours: 24,
+          chatId: "555",
+        },
+        new Date("2026-12-06T08:00:00Z"),
+      );
+
+      const delivered: Array<{ chat: string; text: string; key: string }> = [];
+      const scheduler = new Scheduler(store, { cards: undefined } as any);
+      scheduler.deliver = async (chat, text, key) => {
+        delivered.push({ chat, text, key });
+      };
+
+      await scheduler.tick(new Date("2026-12-06T14:30:00Z"));
+      expect(delivered).toHaveLength(1);
+      expect(delivered[0]!.chat).toBe("555");
+      expect(delivered[0]!.key).toBe("triage-escalation:esc-1");
+      expect(delivered[0]!.text).toContain("PDV deadline tomorrow");
+
+      // Second tick must not send duplicate escalations
+      (scheduler as any).triageChecked = 0;
+      await scheduler.tick(new Date("2026-12-06T16:00:00Z"));
+      expect(delivered).toHaveLength(1);
+
+      // employeeTools dynamically wires the 4 app_* tools when apps.registry.v1 exists
+      store.setSetting(
+        "apps.registry.v1",
+        JSON.stringify({
+          aigid: {
+            repo: "mikwiseman/aigid",
+            defaultBranch: "main",
+            approvers: { owners: ["111"], devices: [], groups: [] },
+            targets: { ios: { kind: "xcode_cloud", branchPrefix: "release/testflight-" } },
+          },
+        }),
+      );
+      const updater = new AppUpdater(store, process.cwd());
+      const conv = store.primaryConversation();
+      const tools = employeeTools(store, {} as any, new Interactions(), {
+        profile: null,
+        conversationId: conv.id,
+        messageId: "m1",
+        channel: "api",
+        byOwner: true,
+        appUpdater: updater,
+      });
+      const names = tools.definitions.map((t) => t.name);
+      expect(names).toEqual(expect.arrayContaining(["app_inspect", "app_propose", "app_approve", "app_status"]));
     });
   });
 });

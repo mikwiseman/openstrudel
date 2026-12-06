@@ -38,6 +38,7 @@ import { homeRulesPrompt } from "./home-management.js";
 import { ensureUsageTable, recordTurnUsage, type TurnRoute, type UsageReport } from "./usage.js";
 import { Cards } from "./cards.js";
 import { looksLikeQuestion, type Ask } from "./ask.js";
+import type { AppUpdater } from "./app-updater.js";
 import { requestsDocumentSigning } from "./document-signing.js";
 
 type QueuedMessage = { id: string; channel: string; run: () => Promise<MessageResult>; resolve: (result: MessageResult) => void; reject: (error: unknown) => void };
@@ -60,6 +61,8 @@ export class MessageService {
   restrictedExecutor?: Pick<RestrictedExecutor, "run" | "close">;
   /** Answers a question about the asker's own records from the connected memories, before the main thread (ask.ts). */
   ask?: Ask;
+  /** Universal 4-tool Prompt-to-Ship engine backed by `.data/apps.json` or `apps.registry.v1`. */
+  appUpdater?: AppUpdater;
   onAuthenticationError?: () => void;
   readonly files: ConversationFiles;
   readonly projects: Projects;
@@ -284,7 +287,7 @@ export class MessageService {
         route = selection;
         const nativeSources = selection.provider === "chatgpt" || providerInfo(selection.provider ?? "")?.engine === "codex";
         projectRun = await this.projects.begin(currentProfile?.id ?? "main", { conversationId:current.id,messageId:inbound.id,channel:input.channel,scope:context,scheduled,byOwner:input.byOwner,telegramSenderId:input.telegramSenderId,access }, nativeSources);
-        const tools = employeeTools(this.store, engine, this.interactions, { deviceId: input.deviceId, profile: currentProfile, conversationId: current.id, messageId: inbound.id, channel: input.channel, scheduler: this.scheduler, projects:this.projects, serverShell:this.serverShell, scheduled,scheduleTelegramChatId:input.scheduleTelegramChatId,files:this.files,scope:context,telegram:this.telegram,byOwner:input.byOwner,telegramSenderId:input.telegramSenderId,access,cards:this.cards,
+        const tools = employeeTools(this.store, engine, this.interactions, { deviceId: input.deviceId, profile: currentProfile, conversationId: current.id, messageId: inbound.id, channel: input.channel, scheduler: this.scheduler, projects:this.projects, serverShell:this.serverShell, appUpdater: this.appUpdater, scheduled,scheduleTelegramChatId:input.scheduleTelegramChatId,files:this.files,scope:context,telegram:this.telegram,byOwner:input.byOwner,telegramSenderId:input.telegramSenderId,access,cards:this.cards,
           telegramReplyMessageId: input.channel==="telegram" ? input.replyTo?.messageId : undefined,
           telegramDirectText: !input.cardReply && text === input.text.trim() ? input.telegramDirectText : undefined,
           modelEngine: (agent, conversationId) => { const scope = conversationId ? this.contextFor(conversationId) : this.store.getSetting("employee.context." + agent) ?? this.store.getProfile(agent)?.domain ?? "personal"; return this.engine.forAgent?.(agent,scope,conversationId) ?? this.engine.forContext?.(scope) ?? this.engine; } });

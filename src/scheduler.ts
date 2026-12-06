@@ -14,6 +14,7 @@ import { dailyMetricsCard } from "./daily-metrics-card.js";
 import { readStatistics } from "./statistics.js";
 import { homeName, statisticsCard } from "./statistics-card.js";
 import { accessOwners } from "./telegram-tools.js";
+import { AttentionTriageStore } from "./triage.js";
 
 export interface ScheduleInput {
   id?: string; conversationId: string; name: string; prompt: string; cron: string; timezone: string;
@@ -40,6 +41,8 @@ export class Scheduler {
   private timer?: ReturnType<typeof setTimeout>;
   /** When cards that can no longer be decided were last let go, so Telegram is tidy without the app open. */
   private swept = 0;
+  /** When unacknowledged critical triage items were last checked for 6-hour escalation. */
+  private triageChecked = 0;
   private started = false;
   private readonly active = new Map<string, Promise<void>>();
   get hasActiveRuns() { return this.active.size > 0; }
@@ -158,6 +161,23 @@ export class Scheduler {
   async tick(now = new Date()): Promise<void> {
     // On the clock of the cards themselves, not the schedule's: a tick for an edition still to come lets nothing go early.
     if (Date.now() - this.swept >= 3_600_000) { this.swept = Date.now(); void this.messages.cards?.sweep().catch(() => 0); }
+    if (this.store.getSetting("triage.enabled") === "true" && this.deliver && Date.now() - this.triageChecked >= 600_000) {
+      this.triageChecked = Date.now();
+      try {
+        const triage = new AttentionTriageStore(this.store);
+        const fallbackChat = accessOwners(this.store)[0] ?? null;
+        for (const item of triage.dueEscalations(now)) {
+          const targetChat = item.chatId ?? fallbackChat;
+          if (!targetChat) continue;
+          const header = item.subject || item.sender || item.source;
+          const text = `⏰ Напоминание (без ответа > 6ч): ${header}\n${item.summary.slice(0, 260)}`;
+          await this.deliver(targetChat, text, `triage-escalation:${item.id}`);
+          triage.markEscalated(item.id);
+        }
+      } catch (error) {
+        console.error("[triage-escalation]", error instanceof Error ? error.message : String(error));
+      }
+    }
     const due = this.store.db.prepare("SELECT * FROM schedules WHERE enabled=1 AND next_run_at<=?").all(now.toISOString()) as Row[];
     for (const row of due) {
       if (agentTransfer(this.store, this.store.getConversation(row.conversation_id)?.profileId ?? "main")) continue;
