@@ -356,12 +356,3 @@ it('gets only reported Anthropic effort levels and passes an explicit choice to 
  expect((await kimi.models()).every(m=>!m.reasoningEfforts?.length)).toBe(true);
  await expect(kimi.run('No inherited Claude controls',{reasoningEffort:'high'})).rejects.toThrow('обдумывания');
 });
-
-it("preserves the original Telegram permissions outside automatic inbox and scheduled work", async () => {
-  mkdirSync(join(root, ".data/extensions/personal"), {recursive:true});
-  writeFileSync(join(root, ".data/extensions/personal/config.toml"), '[mcp_servers.wai-telegram]\nurl="https://example.org"\ndisabled_tools=["send_message"]\n');
-  const {contextServers}=await import("../src/claude.js");
-  const tools=(disabled:boolean)=>contextServers(root,"personal",{disableReplyDrafts:disabled})["wai-telegram"]!.toolLists!.disabled;
-  expect(tools(true)).toEqual(["send_message","save_draft","save_file_draft","clear_draft"]);
-  expect(tools(false)).toEqual(["send_message"]);
-});

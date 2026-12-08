@@ -492,16 +492,3 @@ it("lets the owner configure, validate, clear and disconnect a correspondence tr
   disconnectProvider(f.store, "xai");
   expect(correspondenceTriageModel(f.store)).toBeNull();
 });
-
-it("keeps calendar checkpoints available while automatic reply drafts are off", async () => {
-  const f=fixture();
-  f.store.setSetting("correspondence.automaticDrafts", "off");
-  f.worker.receive(f.source(),f.event());
-  await vi.advanceTimersByTimeAsync(180_000);
-  const message=f.store.findMessageByExternal("api",f.calls[0]!.externalId!)!;
-  const turn={conversationId:f.conversation.id,messageId:message.id,channel:"api" as const,scope:"personal",scheduled:true};
-  expect(()=>correspondenceCheckpoint(f.store,turn,"draft")).toThrow(/interactive request/);
-  expect(correspondenceCheckpoint(f.store,turn,"calendar").current).toBe(true);
-  expect(f.calls[0]!.text).not.toContain("Save the draft");
-  await f.finishRun();
-});

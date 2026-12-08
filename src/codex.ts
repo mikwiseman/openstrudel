@@ -5,7 +5,7 @@ import { CodexRpc, type RpcMessage } from "./rpc.js";
 import { problemText, toolProblem, toolRecovered, type ProblemCode } from "./tool-problems.js";
 import type { CodexAuthTokens } from "./account.js";
 import type { CodexEngine, CodexRunResult, Connection, EngineEvent } from "./types.js";
-import { withoutTelegramDraftWrites, telegramMcpConfig, type TelegramMcpServers } from "./telegram-mcp.js";
+import { telegramMcpConfig, type TelegramMcpServers } from "./telegram-mcp.js";
 import { createHash } from "node:crypto";
 import { CodexExtensions, extensionConfig, beginExtensionRun, readToml, atomicText } from "./extensions.js";
 import { nativeApprovalConfig, nativeApprovalPolicy } from "./approval-mode.js";
@@ -289,17 +289,7 @@ export class CodexEngineAdapter implements CodexEngine {
     const company = (settings as any).mcp_servers?.company;
     const draftBilling = company && options.tools?.definitions.some(t=>t.name==="correspondence_checkpoint")
       ? {"mcp_servers.company.disabled_tools":[...new Set([...(company.disabled_tools ?? []),"company_payment_link_create","company_invoice_create","company_bank_payment_draft_create"])]} : {};
-    // Thread overrides participate in configKey, so resuming a chat restores its own permissions.
-    const replyDrafts: Record<string, unknown> = {};
-    if (options.disableReplyDrafts) {
-      const gmail = "connector_2128aebfecb84f64a069897515042a44";
-      if ((settings as any).apps?.[gmail]?.enabled) {
-        for (const tool of ["create_draft", "update_draft"]) replyDrafts[`apps.${gmail}.tools.${tool}.enabled`] = false;
-      }
-      const telegram = (settings as any).mcp_servers?.["wai-telegram"];
-      if (telegram) replyDrafts["mcp_servers.wai-telegram.disabled_tools"] = withoutTelegramDraftWrites(telegram.disabled_tools);
-    }
-    const config = { ...overrides, ...guest, ...roles, ...(effort ? {model_reasoning_effort:effort} : {}), ...custom, ...sourceAccess, ...projectAccess, ...nativeApprovalConfig(mode,settings,this.extensionManager?.pluginServers()), ...draftBilling, ...replyDrafts, ...homeTools, approval_policy: policy.approvalPolicy, approvals_reviewer: policy.approvalsReviewer, ...(this.options.restricted ? restrictedCodexConfig(cwd) : {}) };
+    const config = { ...overrides, ...guest, ...roles, ...(effort ? {model_reasoning_effort:effort} : {}), ...custom, ...sourceAccess, ...projectAccess, ...nativeApprovalConfig(mode,settings,this.extensionManager?.pluginServers()), ...draftBilling, ...homeTools, approval_policy: policy.approvalPolicy, approvals_reviewer: policy.approvalsReviewer, ...(this.options.restricted ? restrictedCodexConfig(cwd) : {}) };
     const configKey = createHash("sha256").update(JSON.stringify([config, employees, cwd, options.project])).digest("hex");
     let threadId = options.threadId ?? "";
     if (threadId) await this.yieldCompaction(rpc, threadId);

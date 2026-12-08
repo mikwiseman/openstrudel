@@ -2,9 +2,6 @@ import type { CodexEngine } from "./types.js";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-export const withoutTelegramDraftWrites = (disabled: string[] = []) =>
-  [...new Set([...disabled, "save_draft", "save_file_draft", "clear_draft"])];
-
 export type TelegramMcpServers = Record<string, { url: string; http_headers?: Record<string,string>; approvedTools?: string[]; allowedSenders?: string[] }>;
 type Actor = NonNullable<Parameters<CodexEngine["run"]>[1]>["telegramActor"];
 
