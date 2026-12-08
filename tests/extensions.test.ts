@@ -210,44 +210,6 @@ it("keeps an explicitly enabled app when the same audience switches accounts",as
   second.close();
 });
 
-it("keeps Gmail draft writes disabled across account changes, service edits and shared chats",async()=>{
-  const {root}=fixture(),source=join(root,"source"),shared=join(root,".data/extensions/personal/config.toml");
-  mkdirSync(source);mkdirSync(join(shared,".."),{recursive:true});
-  writeFileSync(shared,'[apps.gmail]\nenabled=true\n[apps.gmail.tools.create_draft]\nenabled=false\n[apps.gmail.tools.update_draft]\nenabled=false\n');
-  const first=new ScopedCodexEngine(root,source);
-  const personal=first.forContext("personal") as CodexEngineAdapter;
-  const grant={enabled:true,tools:{create_draft:{enabled:false},update_draft:{enabled:false}}};
-  expect(readToml(join(root,".data/contexts/personal/config.toml")).apps.gmail).toEqual(grant);
-  await personal.extensions().enableApp("calendar");
-  expect(readToml(shared).apps.gmail).toEqual(grant);
-  first.close();
-  const other=join(root,"second-account"),second=new ScopedCodexEngine(root,source,undefined,other);
-  second.forContext("personal");second.forContext("work");
-  expect(readToml(join(other,"personal/config.toml")).apps.gmail).toEqual(grant);
-  expect(readToml(join(other,"work/config.toml")).apps.gmail).toBeUndefined();
-  shareWithAllChats(root,false,[],["gmail"]);
-  second.forContext("work");
-  expect(readToml(join(other,"work/config.toml")).apps.gmail).toEqual(grant);
-  second.close();
-});
-
-it("applies the Home's tool restrictions to an older chat's independent Gmail grant",()=>{
-  const {root,home}=fixture(),owner=join(root,".data/extensions/personal/config.toml");
-  const legacy=join(root,".data/contexts/work/config.toml");
-  mkdirSync(join(owner,".."),{recursive:true});mkdirSync(join(legacy,".."),{recursive:true});
-  writeFileSync(legacy,'[apps.gmail]\nenabled=true\n[apps.gmail.tools.send]\nenabled=false\n');
-  writeFileSync(owner,'[apps.gmail]\nenabled=true\n[apps.gmail.tools.create_draft]\nenabled=false\n[apps.calendar]\nenabled=true\n');
-  const scoped=new ScopedCodexEngine(root,home);
-  try {
-    scoped.forContext("work");
-    expect(readToml(legacy).apps.gmail.tools).toEqual({send:{enabled:false},create_draft:{enabled:false}});
-    expect(readToml(legacy).apps.calendar).toBeUndefined();
-    writeFileSync(owner,'[apps.gmail]\nenabled=true\n[apps.gmail.tools.update_draft]\nenabled=false\n');
-    scoped.forContext("work");
-    expect(readToml(legacy).apps.gmail.tools).toEqual({send:{enabled:false},update_draft:{enabled:false}});
-  } finally { scoped.close(); }
-});
-
 it("keeps native initialization and pending requests busy, then releases the idle runtime",async()=>{
   const {home,cwd}=fixture();
   const engine=new CodexEngineAdapter({codexHome:home,workingDirectory:cwd,scoped:true});

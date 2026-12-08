@@ -495,3 +495,31 @@ it("starts an ephemeral turn on its own unsaved thread, records no identity for 
     expect(identities()[owner.threadId]).toBeTruthy();
   } finally { engine.close(); rmSync(home,{recursive:true,force:true}); }
 });
+
+it("removes draft writes for an automated turn and restores them in the same interactive chat", async () => {
+  wire.request.mockImplementation(async (method:string, params:any) => {
+    if (method === "thread/start" || method === "thread/resume") return {thread:{id:"draft-turn"}};
+    if (method === "thread/unsubscribe" || method === "thread/inject_items") return {};
+    if (method === "turn/start") {
+      queueMicrotask(() => wire.notify?.({method:"turn/completed", params:{threadId:params.threadId, turn:{status:"completed"}}}));
+      return {turn:{id:"turn"}};
+    }
+    if (method === "configRequirements/read") return {requirements:null};
+    if (method === "model/list") return {data:[]};
+    throw new Error(method);
+  });
+  const gmail="connector_2128aebfecb84f64a069897515042a44";
+  const engine=new CodexEngineAdapter({config:{apps:{[gmail]:{enabled:true}},mcp_servers:{"wai-telegram":{url:"https://example.org",disabled_tools:["send_message"]}}}});
+  try {
+    const {threadId}=await engine.run("interactive");
+    await engine.run("morning", {threadId,scheduled:true,disableReplyDrafts:true});
+    await engine.run("interactive", {threadId});
+    const configs=wire.request.mock.calls.filter(([m])=>m==="thread/start"||m==="thread/resume").map(([,p])=>p.config);
+    expect(configs).toHaveLength(3);
+    for (const name of ["create_draft","update_draft"])
+      expect(configs.map(c=>c["apps."+gmail+".tools."+name+".enabled"])).toEqual([undefined,false,undefined]);
+    expect(configs[1]["mcp_servers.wai-telegram.disabled_tools"]).toEqual(["send_message","save_draft","save_file_draft","clear_draft"]);
+    expect(configs[2]["mcp_servers.wai-telegram.disabled_tools"]).toBeUndefined();
+    expect(configs[2].mcp_servers["wai-telegram"].disabled_tools).toEqual(["send_message"]);
+  } finally { engine.close(); }
+});
