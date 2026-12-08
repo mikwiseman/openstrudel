@@ -3,11 +3,14 @@
 package app.openstrudel
 
 import android.net.Uri
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -19,6 +22,12 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import app.openstrudel.ui.components.BauspielCard
+import app.openstrudel.ui.components.BauspielSign
+import app.openstrudel.ui.components.BauspielSignKind
+import app.openstrudel.ui.theme.Bauspiel
+import app.openstrudel.ui.theme.LocalBauspielPalette
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -141,6 +150,12 @@ fun OpenStrudelApp(model: HomeViewModel) {
                                 entry<SchedulesRoute> { key ->
                                     SchedulesScreen(model, ChatRef(key.home, key.employee), back)
                                 }
+                                entry<ProjectsRoute> {
+                                    ProjectsScreen(model, state, back, open)
+                                }
+                                entry<ProjectDetailRoute> { key ->
+                                    ProjectDetailScreen(model, state, key, back)
+                                }
                             },
                     )
             }
@@ -194,6 +209,7 @@ fun BackButton(back: () -> Unit) {
 
 @Composable
 fun Avatar(character: String, main: Boolean = false, size: Int = 48) {
+    val palette = LocalBauspielPalette.current
     val image =
         if (main) R.drawable.agent_main
         else
@@ -205,7 +221,15 @@ fun Avatar(character: String, main: Boolean = false, size: Int = 48) {
                 "pillow" -> R.drawable.agent_pillow
                 else -> R.drawable.agent_coil
             }
-    AsyncImage(model = image, contentDescription = null, modifier = Modifier.size(size.dp))
+    Box(
+        Modifier
+            .size(size.dp)
+            .clip(RoundedCornerShape(Bauspiel.Radius.large))
+            .background(palette.soft),
+        contentAlignment = Alignment.Center,
+    ) {
+        AsyncImage(model = image, contentDescription = null, modifier = Modifier.size((size * 0.78f).dp))
+    }
 }
 
 fun employee(state: AppState, ref: ChatRef): Employee? =
@@ -222,6 +246,11 @@ private fun EmployeesScreen(model: HomeViewModel, state: AppState, open: (NavKey
             TopAppBar(
                 title = { Text("Сотрудники") },
                 actions = {
+                    if (state.stored.connections.isNotEmpty()) {
+                        IconButton(onClick = { open(ProjectsRoute) }, modifier = Modifier.testTag("open-projects")) {
+                            Icon(Icons.Rounded.Widgets, "Проекты")
+                        }
+                    }
                     IconButton(onClick = { open(ConnectionsRoute) }) {
                         Icon(Icons.Rounded.Devices, "Устройства")
                     }
@@ -294,6 +323,39 @@ private fun EmployeesScreen(model: HomeViewModel, state: AppState, open: (NavKey
                 Modifier.fillMaxSize().consumeWindowInsets(insets),
                 contentPadding = insets,
             ) {
+                item("projects-door") {
+                    val palette = LocalBauspielPalette.current
+                    val attention = state.projects.count { it.project.needsAttention }
+                    val running = state.projects.count { it.project.isRunning }
+                    BauspielCard(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp).clickable { open(ProjectsRoute) }
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Box(
+                                Modifier.size(40.dp).clip(RoundedCornerShape(Bauspiel.Radius.block)).background(palette.ink),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(Icons.Rounded.Widgets, null, tint = palette.onInk)
+                            }
+                            Column(Modifier.weight(1f)) {
+                                Text("Проекты", style = MaterialTheme.typography.titleMedium, color = palette.ink)
+                                Text(
+                                    when {
+                                        attention > 0 -> "Ждёт решения: $attention"
+                                        running > 0 -> "Идёт сборка: $running"
+                                        state.projects.isNotEmpty() -> "Проектов: ${state.projects.size}"
+                                        else -> "Изменить любой проект голосом"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = palette.grey,
+                                )
+                            }
+                            if (attention > 0) BauspielSign(BauspielSignKind.NeedsYou, size = 14.dp)
+                            else if (running > 0) BauspielSign(BauspielSignKind.Working, size = 12.dp)
+                            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = palette.grey)
+                        }
+                    }
+                }
                 state.stored.connections.forEach { c ->
                     val home = state.homes[c.id]
                     item("home:" + c.id) {

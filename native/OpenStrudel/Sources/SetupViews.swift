@@ -41,16 +41,10 @@ extension EnvironmentValues {
 }
 
 extension View {
-    /// The one prominent action of a screen: a capsule in ink with a canvas-coloured label. On the
-    /// Mac the system picks the label colour that reads on the ink and draws the inactive-window state,
-    /// and Return presses it, as it presses a sheet's confirmation.
+    /// The one prominent action of a screen: a crisp flat Bauspiel ink block.
     func primaryAction() -> some View {
-        adaptiveActionStyle(.glassProminent)
-            .tint(AppTheme.accentText)
-            .controlSize(.extraLarge)
-            #if os(iOS)
-            .environment(\.inkCapsule, true)
-            #else
+        buttonStyle(.bauspielInkWide)
+            #if os(macOS)
             .keyboardShortcut(.defaultAction)
             #endif
     }

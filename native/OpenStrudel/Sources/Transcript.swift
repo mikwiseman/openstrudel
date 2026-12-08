@@ -644,36 +644,40 @@ extension HomeClient {
     var latestReplyText: String { messages.last { $0.direction == "outbound" && $0.kind != "notice" && !MessagePages.isOwnerReply($0) }?.text ?? "" }
 }
 
-/// Card actions are capsules at one height. The one prominent action is ink with a canvas-coloured
-/// label; the others sit on the quiet fill. Neither changes with window focus.
+/// Bauspiel card actions: crisp 3 pt flat blocks in ink (primary) or page/soft (secondary).
 struct CardButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.colorSchemeContrast) private var contrast
     let prominent: Bool
 
     func makeBody(configuration: Configuration) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: Bauspiel.Radius.block, style: .continuous)
         configuration.label
-            .font(AppTypography.interface.weight(.semibold))
+            .bauspiel(Bauspiel.Typography.label)
             .labelStyle(CardButtonLabel())
             .foregroundStyle(label)
-            .padding(.horizontal, 18)
+            .padding(.horizontal, Bauspiel.Size.buttonPadding)
             .padding(.vertical, 6)
-            .frame(minHeight: max(controlTarget, 36))
+            .frame(minHeight: max(controlTarget, Bauspiel.Size.control))
             .background(fill(pressed: configuration.isPressed), in: shape)
+            .overlay {
+                if !prominent && isEnabled && contrast == .increased {
+                    shape.strokeBorder(Bauspiel.Palette.edge, lineWidth: Bauspiel.Line.contrastEdge)
+                }
+            }
             .contentShape(shape)
-            .scaleEffect(configuration.isPressed ? 0.97 : 1)
-            .animation(configuration.isPressed ? .easeOut(duration: 0.1) : .spring(response: 0.35, dampingFraction: 0.7), value: configuration.isPressed)
+            .modifier(BauspielFlatPress(pressed: configuration.isPressed && isEnabled))
     }
 
-    private var label: AnyShapeStyle {
-        guard isEnabled else { return AnyShapeStyle(.tertiary) }
-        return prominent ? AnyShapeStyle(AppTheme.canvas) : AnyShapeStyle(.primary)
+    private var label: Color {
+        guard isEnabled else { return Bauspiel.Palette.grey }
+        return prominent ? Bauspiel.Palette.onInk : Bauspiel.Palette.ink
     }
 
-    private func fill(pressed: Bool) -> AnyShapeStyle {
-        guard isEnabled else { return AnyShapeStyle(.primary.opacity(0.06)) }
-        if prominent { return AnyShapeStyle(pressed ? AppTheme.accentText.mix(with: AppTheme.canvas, by: 0.25) : AppTheme.accentText) }
-        return AnyShapeStyle(pressed ? AppTheme.surface.mix(with: AppTheme.accentText, by: 0.12) : AppTheme.surface)
+    private func fill(pressed: Bool) -> Color {
+        guard isEnabled else { return Bauspiel.Palette.soft }
+        if prominent { return pressed ? Bauspiel.Palette.ink3 : Bauspiel.Palette.ink }
+        return pressed ? Bauspiel.Palette.soft3 : Bauspiel.Palette.page
     }
 }
 

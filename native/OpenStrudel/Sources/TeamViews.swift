@@ -27,8 +27,8 @@ struct TeamRowContent: Equatable {
     var waits = false
 }
 
-/// A character on a soft circle of its own tone. While its employee works, the existing proofing motion and a
-/// signal ring say so; out of reach it rests in grey.
+/// A character on a crisp Bauspiel square-rounded block of its own tone. While its employee works, the
+/// proofing motion and a blue Bauhaus frame say so; out of reach it rests in grey.
 struct ToneAvatar: View {
     @Environment(\.colorScheme) private var scheme
     var appearance: AgentAppearance?
@@ -37,12 +37,20 @@ struct ToneAvatar: View {
     var landings = 0
     var offline = false
 
+    private var shape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: size > 36 ? Bauspiel.Radius.large : Bauspiel.Radius.block, style: .continuous)
+    }
+
     var body: some View {
         WorkingCharacter(appearance: appearance, size: size * 0.74, working: working, landings: landings, offline: offline)
             .frame(width: size, height: size)
-            .background(AgentAppearance.tint(appearance, dark: scheme == .dark).opacity(offline ? 0.5 : 1), in: Circle())
+            .background(AgentAppearance.tint(appearance, dark: scheme == .dark).opacity(offline ? 0.5 : 1), in: shape)
             .overlay {
-                if working { Circle().strokeBorder(AppTheme.signal.opacity(0.7), lineWidth: size > 44 ? 2.5 : 2).padding(size > 44 ? -5 : -4).transition(.opacity) }
+                if working {
+                    shape.strokeBorder(Bauspiel.Palette.blue, lineWidth: size > 44 ? 2.5 : 2)
+                        .padding(size > 44 ? -3 : -2)
+                        .transition(.opacity)
+                }
             }
     }
 }
@@ -163,8 +171,11 @@ struct TeamRow: View {
     }
 
     @ViewBuilder private var mark: some View {
-        if isNew {
-            Circle().fill(AppTheme.signal).frame(width: RowMetrics.dot, height: RowMetrics.dot)
+        if content.waits {
+            BauspielSign(kind: .needsYou, size: RowMetrics.dot + 4)
+                .transition(.scale.combined(with: .opacity))
+        } else if isNew {
+            BauspielSign(kind: .working, size: RowMetrics.dot)
                 .transition(.scale.combined(with: .opacity))
         }
     }
@@ -186,7 +197,7 @@ enum RowMetrics {
     #if os(macOS)
     static let gap: CGFloat = 11
     static let dot: CGFloat = 8
-    static let name = Font.system(size: 14.5, weight: .semibold)
+    static let name = Font.custom(Bauspiel.Typography.labelFace, size: 14)
     static let preview = Font.system(size: 13)
     static let time = Font.system(size: 12)
     static let pin = Font.system(size: 9)
@@ -195,9 +206,9 @@ enum RowMetrics {
     #else
     static let gap: CGFloat = 14
     static let dot: CGFloat = 9
-    static let name = Font.body.weight(.semibold)
-    static let preview = Font.subheadline
-    static let time = Font.footnote
+    static let name = Bauspiel.Typography.label.font()
+    static let preview = Bauspiel.Typography.note.font()
+    static let time = Bauspiel.Typography.meta.font()
     static let pin = Font.caption2
     static let face: CGFloat = 28
     #endif
@@ -351,7 +362,7 @@ struct TeamFaces: View {
     }
 }
 
-/// The capsule every page wears at its top: whose page it is. It opens that employee's details.
+/// The crisp Bauspiel plate every page wears at its top: whose page it is. It opens that employee's details.
 struct TitleCapsule: View {
     var appearance: AgentAppearance?
     /// False for a Telegram chat or an archive, which has no character.
@@ -361,27 +372,30 @@ struct TitleCapsule: View {
     var working = false
     let action: (() -> Void)?
 
+    private var shape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: Bauspiel.Radius.block, style: .continuous)
+    }
+
     var body: some View {
         Button { action?() } label: {
             HStack(spacing: 8) {
-                if showsCharacter { ToneAvatar(appearance: appearance, size: AvatarSize.capsule, working: false, offline: offline) }
-                Text(name).font(.body.weight(.semibold)).tracking(-0.2).lineLimit(1)
+                if showsCharacter { ToneAvatar(appearance: appearance, size: AvatarSize.capsule, working: working, offline: offline) }
+                Text(name).bauspiel(Bauspiel.Typography.label).foregroundStyle(Bauspiel.Palette.ink).lineLimit(1)
             }
-            .padding(.leading, showsCharacter ? 6 : 16).padding(.trailing, 16)
-            .frame(minHeight: 42)
+            .padding(.leading, showsCharacter ? 6 : 14).padding(.trailing, 14)
+            .frame(minHeight: 40)
             .frame(maxWidth: 260)
-            .contentShape(Capsule())
-            #if os(iOS)
-            .glassEffect(.regular.interactive(), in: .capsule)
-            #endif
+            .background(Bauspiel.Palette.soft, in: shape)
+            .bauspielContrastEdge(shape)
+            .contentShape(shape)
         }
         .buttonStyle(.plain)
         .disabled(action == nil)
     }
 }
 
-/// The way from a page that is only read to the one composer: a glass capsule shaped like it. It opens the chat
-/// with what the page shows attached, and the chat grows out of it.
+/// The way from a page that is only read to the one composer: a crisp Bauspiel block that opens the chat
+/// with what the page shows attached.
 struct AskCapsule: View {
     @Environment(\.zoomNamespace) private var zoom
     let title: String
@@ -390,12 +404,12 @@ struct AskCapsule: View {
     var body: some View {
         let label = Button(action: action) {
             HStack(spacing: 12) {
-                Image(systemName: "plus").font(.system(size: AskCapsule.height * 0.35, weight: .regular)).foregroundStyle(.primary)
-                Text(title).font(AppTypography.reading).foregroundStyle(AppTheme.secondaryText).lineLimit(1)
+                Image(systemName: "plus").font(.system(size: AskCapsule.height * 0.34, weight: .bold)).foregroundStyle(Bauspiel.Palette.ink)
+                Text(title).font(AppTypography.reading).foregroundStyle(Bauspiel.Palette.grey).lineLimit(1)
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 18).frame(minHeight: AskCapsule.height)
-            .contentShape(Capsule())
+            .padding(.horizontal, 16).frame(minHeight: AskCapsule.height)
+            .contentShape(RoundedRectangle(cornerRadius: Bauspiel.Radius.large, style: .continuous))
             .dockGlass()
         }
         .buttonStyle(TilePressStyle())
@@ -413,35 +427,18 @@ struct AskCapsule: View {
 
     static var height: CGFloat {
         #if os(macOS)
-        48
+        46
         #else
-        54
+        52
         #endif
     }
 }
-
-#if os(iOS)
-/// Liquid Glass drawn by UIKit, for a control that floats at the bottom of a page. Such a page comes back into sight
-/// while the keyboard of the chat over it is still leaving, and SwiftUI's own glass effect has taken the app down
-/// right there (iOS 27.0, in its material's layers); UIKit's glass does not.
-private struct DockGlass: UIViewRepresentable {
-    func makeUIView(context: Context) -> UIVisualEffectView {
-        let view = UIVisualEffectView(effect: UIGlassEffect(style: .regular))
-        view.cornerConfiguration = .capsule()
-        view.isUserInteractionEnabled = false
-        return view
-    }
-    func updateUIView(_ view: UIVisualEffectView, context: Context) {}
-}
-#endif
 
 extension View {
-    /// A capsule, or a circle, of glass under a floating control at the bottom of a page.
-    @ViewBuilder func dockGlass() -> some View {
-        #if os(iOS)
-        background { DockGlass() }
-        #else
-        glassEffect(.regular.interactive(), in: .capsule)
-        #endif
+    /// Crisp flat Bauspiel dock block (warm paper with a 1.5 pt Bauhaus edge — zero blurry glass).
+    func dockGlass() -> some View {
+        let shape = RoundedRectangle(cornerRadius: Bauspiel.Radius.large, style: .continuous)
+        return background(Bauspiel.Palette.page, in: shape)
+            .overlay { shape.strokeBorder(Bauspiel.Palette.edge, lineWidth: Bauspiel.Line.capsuleEdge) }
     }
 }

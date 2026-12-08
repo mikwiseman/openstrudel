@@ -32,6 +32,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import app.openstrudel.ui.theme.Bauspiel
+import app.openstrudel.ui.theme.LocalBauspielPalette
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
@@ -177,7 +179,7 @@ fun ChatScreen(
                     items(pending.asReversed(), key = { "pending:" + it.id }) { p ->
                         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
                             Surface(
-                                shape = RoundedCornerShape(20.dp),
+                                shape = RoundedCornerShape(Bauspiel.Radius.large),
                                 color = MaterialTheme.colorScheme.secondaryContainer,
                             ) {
                                 Column(Modifier.padding(14.dp).widthIn(max = 480.dp)) {
@@ -281,7 +283,7 @@ private fun MessageBubble(
                 modifier = Modifier.padding(start = 8.dp, bottom = 4.dp),
             )
         Surface(
-            shape = RoundedCornerShape(20.dp),
+            shape = RoundedCornerShape(Bauspiel.Radius.large),
             color = color,
             modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth(if (own) 0.93f else 1f),
         ) {
@@ -500,9 +502,10 @@ private fun Composer(
             delay(120)
         }
     }
+    val palette = LocalBauspielPalette.current
     Surface(
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        color = palette.soft,
+        shape = RoundedCornerShape(topStart = Bauspiel.Radius.pane, topEnd = Bauspiel.Radius.pane),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
@@ -514,7 +517,7 @@ private fun Composer(
                     IconButton(onClick = { finish(discard = true) }) {
                         Icon(Icons.Rounded.Close, "Отменить запись")
                     }
-                    val wave = MaterialTheme.colorScheme.primary
+                    val wave = palette.red
                     Canvas(Modifier.weight(1f).height(36.dp)) {
                         levels.forEachIndexed { i, l ->
                             val x = size.width * i / levels.size
@@ -523,17 +526,20 @@ private fun Composer(
                                 Offset(x, size.height * (1 - l) / 2),
                                 Offset(x, size.height * (1 + l) / 2),
                                 4.dp.toPx(),
-                                StrokeCap.Round,
+                                StrokeCap.Butt,
                             )
                         }
                     }
                     Text(
                         "${seconds/60}:${(seconds%60).toString().padStart(2,'0')}",
                         style = MaterialTheme.typography.labelMedium,
+                        color = palette.red,
                         modifier = Modifier.padding(8.dp),
                     )
                     FilledIconButton(
                         onClick = { finish() },
+                        shape = RoundedCornerShape(Bauspiel.Radius.block),
+                        colors = IconButtonDefaults.filledIconButtonColors(containerColor = palette.red, contentColor = palette.page),
                         modifier = Modifier.testTag("stop-dictation"),
                     ) {
                         Icon(Icons.Rounded.Stop, "Завершить диктовку")
@@ -590,12 +596,14 @@ private fun Composer(
                     modifier = Modifier.fillMaxWidth().testTag("composer"),
                     minLines = 1,
                     maxLines = 6,
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(Bauspiel.Radius.block),
                     enabled = enabled,
                     colors =
                         OutlinedTextFieldDefaults.colors(
-                            unfocusedBorderColor = MaterialTheme.colorScheme.surfaceContainer,
-                            focusedBorderColor = MaterialTheme.colorScheme.primary,
+                            focusedContainerColor = palette.page,
+                            unfocusedContainerColor = palette.page,
+                            unfocusedBorderColor = palette.edge,
+                            focusedBorderColor = palette.ink,
                         ),
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -662,13 +670,15 @@ private fun Composer(
                         },
                         modifier = Modifier.testTag("dictate"),
                     ) {
-                        Icon(Icons.Rounded.Mic, "Диктовать")
+                        Icon(Icons.Rounded.Mic, "Диктовать", tint = palette.red)
                     }
                     FilledIconButton(
                         enabled =
                             enabled &&
                                 ref.key !in state.sending &&
                                 (draft.text.isNotBlank() || draft.files.isNotEmpty()),
+                        shape = RoundedCornerShape(Bauspiel.Radius.block),
+                        colors = IconButtonDefaults.filledIconButtonColors(containerColor = palette.ink, contentColor = palette.onInk),
                         onClick = {
                             model.send(ref, mode)
                             onSent()

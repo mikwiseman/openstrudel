@@ -1,0 +1,17 @@
+# Personal Project Platform Caddyfile (dual dev + prod wildcard routing, zero reloads per app).
+# Every container on the `apps` Docker network listens on PORT=8080:
+#   https://<slug>.apps.waiwai.is     -> container <slug>:8080     (prod, /srv/apps/<slug>/prod/data)
+#   https://<slug>-dev.apps.waiwai.is -> container <slug>-dev:8080 (dev preview, /srv/apps/<slug>/dev/data)
+#   https://status.apps.waiwai.is     -> /srv/apps/status (JSON status board)
+
+status.{$APPS_DOMAIN:apps.waiwai.is} {
+	root * /srv/apps/status
+	file_server
+}
+
+*.{$APPS_DOMAIN:apps.waiwai.is} {
+	reverse_proxy {http.request.host.labels.3}:8080 {
+		health_uri /
+		fail_duration 10s
+	}
+}

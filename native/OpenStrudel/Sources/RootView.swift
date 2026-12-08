@@ -47,6 +47,8 @@ struct OpenStrudelRootView: View {
     /// What the shelf shows of the chat's Home: results, what needs attention, progress and the subscriptions' limits.
     @StateObject private var activity = ActivityModel()
     @StateObject private var limits = ActivityLimitsModel()
+    /// Connected projects, pending plans, active builds and production deployments.
+    @StateObject private var projects = ProjectsModel()
     @State private var showHistory = false
     @AppStorage("openstrudel.aiConsent.v1") private var aiConsent = false
 
@@ -168,7 +170,8 @@ struct OpenStrudelRootView: View {
             guard pollingPhase == .active else { return }
             while !Task.isCancelled {
                 await needs.refresh(library.teamHomes)
-                do { try await Task.sleep(for: .seconds(10)) } catch { break }
+                await projects.refresh(library.teamHomes, quiet: true)
+                do { try await Task.sleep(for: .seconds(projects.hasActiveWork ? 4 : 10)) } catch { break }
             }
         }
     }
@@ -284,6 +287,7 @@ struct OpenStrudelRootView: View {
         .environmentObject(failures)
         .environmentObject(needs)
         .environmentObject(polls)
+        .environmentObject(projects)
     }
 
     private var splitLayout: some View {
@@ -375,6 +379,7 @@ struct OpenStrudelRootView: View {
         case .progress:
             ProgressPage(model: activity, limits: limits, scope: activityScope, refresh: { await refreshActivity(includeLimits: true, force: true) }, openChat: { open(.chat) })
         case .statistics: StatisticsScreen(limit: limits.scope == activityScope ? Shelf.limit(limits.accounts) : nil)
+        case .projects: ProjectsView()
         }
     }
 
@@ -429,6 +434,7 @@ struct OpenStrudelRootView: View {
             pages.append(PlaceCommand(id: "checkIns", title: board.title, page: true) { open(.checkIns) })
         }
         if known != nil { pages.append(PlaceCommand(id: "progress", title: L("Progress"), page: true) { open(.progress) }) }
+        pages.append(PlaceCommand(id: "projects", title: L("Проекты"), page: true) { open(.projects) })
         pages.append(PlaceCommand(id: "statistics", title: L("Статистика"), page: true) { open(.statistics) })
         return [PlaceCommand(id: "chat", title: L("Чат")) { open(.chat) }] + members + pages
     }

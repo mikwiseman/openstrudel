@@ -112,7 +112,7 @@ enum HomePlace: Hashable {
     case chat
     /// An employee's page, a desk's reader, another Home's assistant, a Telegram chat or an archive.
     case reader(ReaderRoute)
-    case insights, progress, statistics
+    case insights, progress, statistics, projects
     /// The answers to a chat's daily polls.
     case checkIns
     /// One result or exception, opened from Insights.

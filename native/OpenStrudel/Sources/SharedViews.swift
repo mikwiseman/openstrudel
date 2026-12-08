@@ -195,10 +195,9 @@ extension View {
         #endif
     }
 
-    /// The one primary action of a screen: an ink capsule with a canvas-coloured label.
+    /// The one primary action of a screen: a crisp Bauspiel ink block.
     func inkButton() -> some View {
-        buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.large)
-            .tint(AppTheme.accentText).foregroundStyle(AppTheme.canvas)
+        buttonStyle(.bauspielInk)
     }
 }
 

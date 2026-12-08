@@ -29,7 +29,7 @@ const text = { type: "string" };
 const profileSchema = schema({ name: { ...text, maxLength: 80 }, instructions: text, purpose: { ...text, maxLength: 240 } }, ["name", "instructions"]);
 const tool = (name: string, description: string, inputSchema: Record<string, unknown>): DynamicTool => ({ type: "function", name, description, inputSchema });
 
-export function employeeTools(store: Store, engine: CodexEngine, interactions: Interactions, context: TelegramToolContext & { profile: EmployeeProfile | null; scheduler?: Scheduler; projects?: Projects; serverShell?: ServerShell; appUpdater?: AppUpdater; modelEngine?: (agent: string, conversationId?: string) => CodexEngine }) {
+export function employeeTools(store: Store, engine: CodexEngine, interactions: Interactions, context: TelegramToolContext & { profile: EmployeeProfile | null; scheduler?: Scheduler; projects?: Projects; serverShell?: ServerShell; appUpdater?: AppUpdater; forwarded?: boolean; fromAttachment?: boolean; modelEngine?: (agent: string, conversationId?: string) => CodexEngine }) {
   const snapshots = new Map([[context.profile?.id ?? "main", context.profile?.instructions ?? store.getSetting("main.soul") ?? ""]]);
   const attachments:Attachment[]=[];
   const telegram = telegramTools(store, context);

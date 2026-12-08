@@ -33,9 +33,20 @@ export interface Card {
   title: string; reason: string | null; content: CardContent; choices: CardChoice[];
   chat: { id: string; title: string } | null; for: Array<{ id: string; name: string }> | null; canAnswer: boolean; answer: CardAnswer | null;
 }
+export interface ProjectCardAction {
+  kind: "proposal" | "ship";
+  id: string;
+  version?: number;
+  appId: string;
+}
+type ProjectDecisionHandler = (
+  action: ProjectCardAction,
+  decision: string,
+  by: { via: "telegram" | "app"; userId?: string },
+) => Promise<string>;
 /** What the Home keeps beside the shown content: where its own bot would send, the service action an approval stands for,
  * and whether a press still lets one matching service call through. Never sent to a client. */
-type Kept = CardContent & { correspondence?: CorrespondenceOrigin; chatId?: string; action?: Pick<SendAction, "server" | "tool" | "params">; grant?: "ready" | "used"; /** What the Home's own card stands for, such as a schedule. */ key?: string };
+type Kept = CardContent & { correspondence?: CorrespondenceOrigin; chatId?: string; action?: Pick<SendAction, "server" | "tool" | "params">; grant?: "ready" | "used"; /** What the Home's own card stands for, such as a schedule. */ key?: string; projectAction?: ProjectCardAction };
 type Row = { id: string; kind: CardKind; conversation_id: string; profile_id: string | null; message_id: string | null; chat_id: string | null; telegram_message_id: number | null;
   people: string[] | null; title: string; reason: string | null; content: Kept; choices: CardChoice[]; state: "open" | "answered"; answer: CardAnswer | null;
   interaction_id: string | null; created_at: string; answered_at: string | null; told: number };
@@ -78,6 +89,7 @@ const strings = (value: unknown): string[] => typeof value === "string" ? [value
 export class Cards {
   /** Requests that pointed at a card already waiting in a chat: `request message id:chat id`. Such a turn has nothing more to say there. */
   private readonly pointed = new Set<string>();
+  private projectDecisionHandler?: ProjectDecisionHandler;
   constructor(private readonly store: Store, private readonly messages: MessageService) {
     store.db.exec(`CREATE TABLE IF NOT EXISTS cards(
       id TEXT PRIMARY KEY, kind TEXT NOT NULL, conversation_id TEXT NOT NULL, profile_id TEXT, message_id TEXT,
@@ -420,6 +432,53 @@ export class Cards {
     return true;
   }
 
+  setProjectDecisionHandler(handler: ProjectDecisionHandler): void {
+    this.projectDecisionHandler = handler;
+  }
+
+  /** Raises a cross-surface Plan or Ship Card for AppUpdater (shown in both OpenStrudel App and Telegram). */
+  async raiseProjectCard(input: {
+    conversationId: string;
+    title: string;
+    reason: string | null;
+    url?: string;
+    details?: Array<{ label: string; value: string }>;
+    choices: CardChoice[];
+    projectAction: ProjectCardAction;
+  }): Promise<string> {
+    const conversation = this.store.getConversation(input.conversationId)
+      ?? this.store.getOrCreateConversation({ channel: "api", externalId: "main", title: "OpenStrudel" });
+    const boundChat = this.store.telegramChats().find((c) => c.conversationId === conversation.id);
+    const ownerChat = accessOwners(this.store)[0];
+    const chatId = boundChat?.chatId ?? ownerChat ?? null;
+    const key = `project:${input.projectAction.kind}:${input.projectAction.id}`;
+    // Supersede any open older card for the same proposal/run
+    for (const old of this.rows("state='open'").filter((r) => r.content.key === key)) {
+      await this.lapse(old, "newer").catch(() => undefined);
+    }
+    const content: Kept = {
+      key,
+      projectAction: input.projectAction,
+      ...(input.url ? { url: input.url } : {}),
+      ...(input.details?.length ? { details: input.details.slice(0, 6) } : {}),
+    };
+    const row = this.insert({
+      kind: "answer",
+      conversation_id: conversation.id,
+      profile_id: conversation.profileId ?? null,
+      message_id: null,
+      chat_id: chatId,
+      people: chatId && Number(chatId) > 0 ? [chatId] : null,
+      title: input.title.slice(0, 60),
+      reason: input.reason ? input.reason.slice(0, 200) : null,
+      content,
+      choices: input.choices,
+      interaction_id: null,
+    });
+    await this.show(row);
+    return row.id;
+  }
+
   /** The schedule delivered again: its failure card needs nobody now and closes itself. */
   async recovered(key: string): Promise<void> {
     for (const row of this.rows("kind='failed' AND state='open'").filter(card => card.content.key === key)) {
@@ -546,6 +605,7 @@ export class Cards {
   private ownSend(row: Row): boolean { return row.kind === "send" && row.answer?.choice === "send" && Boolean(row.content.chatId) && !row.content.action; }
   /** The raiser has to act on this answer now: a choice or words, a connection to check, a send through its own service. */
   private needsTurn(row: Row): boolean {
+    if (row.content.projectAction) return false;
     if (row.content.correspondence && (row.answer?.choice === "dismiss" || row.answer?.choice === "c1")) return false;
     return !this.ownSend(row) && (row.kind === "answer" || row.kind === "connect" || row.answer?.text != null || row.kind === "send" && row.answer?.choice === "send");
   }
@@ -553,6 +613,21 @@ export class Cards {
   /** What follows an answer: the Home acts itself where the button was the whole instruction, otherwise the raiser's chat gets the answer. */
   private async carry(row: Row, by: CardPerson): Promise<void> {
     const choice = row.answer!.choice, ru = speaksRussian(row);
+    if (row.content.projectAction && this.projectDecisionHandler) {
+      let outcome: string;
+      try {
+        outcome = await this.projectDecisionHandler(row.content.projectAction, choice ?? "cancel", {
+          via: by.via,
+          ...(by.via === "telegram" ? { userId: by.userId } : {}),
+        });
+      } catch (err) {
+        outcome = err instanceof Error ? err.message : String(err);
+      }
+      const updated = this.keep(row, row.content, outcome.slice(0, 240));
+      this.markTold([row.id]);
+      await this.redraw(updated);
+      return;
+    }
     if (!this.currentDecision(row)) {
       const updated=this.keep(row,row.content,ru ? "Переписка изменилась." : "The conversation has changed.");
       this.markTold([row.id]); await this.redraw(updated); return;
@@ -628,7 +703,7 @@ export class Cards {
 
   private view(row: Row): Card {
     const chat = row.chat_id ? this.store.getTelegramChat(row.chat_id) : null, owners = accessOwners(this.store);
-    const { chatId: _chatId, action: _action, grant: _grant, key: _key, correspondence: _origin, ...content } = row.content;
+    const { chatId: _chatId, action: _action, grant: _grant, key: _key, correspondence: _origin, projectAction: _projectAction, ...content } = row.content;
     return { id: row.id, kind: row.kind, state: row.state, createdAt: row.created_at, raiser: { profileId: row.profile_id, name: this.raiserName(row) ?? "OpenStrudel" },
       conversationId: row.conversation_id, messageId: row.message_id, title: row.title, reason: row.reason, content, choices: row.choices, chat: chat ? { id: chat.chatId, title: chat.title } : null,
       for: row.people?.map(id => ({ id, name: this.name(id) })) ?? null, canAnswer: !row.people || row.people.some(id => owners.includes(id)), answer: row.answer };

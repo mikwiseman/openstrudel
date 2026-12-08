@@ -347,3 +347,160 @@ data class StoredState(
 }
 
 fun chatKey(home: String, employee: String) = "$home/$employee"
+
+data class ProjectTargetSummary(
+    val name: String,
+    val kind: String,
+    val devUrl: String? = null,
+    val prodUrl: String? = null,
+) {
+    val badgeLabel: String
+        get() = when (kind) {
+            "xcode_cloud" -> "TestFlight"
+            "openstrudel_update" -> "Home"
+            "container_host" -> "Dev+Prod"
+            "vercel" -> "Vercel"
+            "pages" -> "Pages"
+            "pr_only" -> "PR"
+            else -> name.replaceFirstChar { it.uppercase() }
+        }
+
+    companion object {
+        fun from(j: JSONObject) = ProjectTargetSummary(
+            name = j.optString("name"),
+            kind = j.optString("kind"),
+            devUrl = j.string("devUrl"),
+            prodUrl = j.string("prodUrl"),
+        )
+    }
+}
+
+data class ProjectProposal(
+    val id: String,
+    val version: Int,
+    val appId: String,
+    val repo: String,
+    val goal: String,
+    val targets: List<String>,
+    val provider: String,
+    val status: String,
+) {
+    companion object {
+        fun from(j: JSONObject) = ProjectProposal(
+            id = j.optString("id"),
+            version = j.optInt("version", 1),
+            appId = j.optString("appId"),
+            repo = j.optString("repo"),
+            goal = j.optString("goal"),
+            targets = j.strings("targets"),
+            provider = j.optString("provider", "codex"),
+            status = j.optString("status", "pending_approval"),
+        )
+    }
+}
+
+data class ProjectRun(
+    val id: String,
+    val appId: String,
+    val repo: String,
+    val provider: String,
+    val targets: List<String>,
+    val state: String,
+    val detail: String,
+    val diffSummary: String?,
+    val checksOutput: String?,
+    val previewUrl: String?,
+    val prodUrl: String?,
+    val pullUrl: String?,
+) {
+    val isActive: Boolean get() = state !in listOf("completed", "failed", "rolled_back")
+    val isWaitingForShip: Boolean get() = state == "awaiting_ship"
+    val canRollback: Boolean get() = state in listOf("completed", "dispatched", "failed")
+    val progressFraction: Float
+        get() = when (state) {
+            "queued" -> 0.10f
+            "cloning" -> 0.22f
+            "coding" -> 0.45f
+            "verifying" -> 0.65f
+            "pr_opened" -> 0.72f
+            "preview_deploying" -> 0.80f
+            "awaiting_ship" -> 0.88f
+            "shipping" -> 0.94f
+            "dispatched" -> 0.96f
+            "completed", "failed", "rolled_back" -> 1f
+            else -> 0.15f
+        }
+    val localizedState: String
+        get() = when (state) {
+            "queued" -> "В очереди"
+            "cloning" -> "Клонируем"
+            "coding" -> "Пишем код"
+            "verifying" -> "Проверяем"
+            "pr_opened" -> "PR открыт"
+            "preview_deploying" -> "Выкатываем preview"
+            "awaiting_ship" -> "Ждёт выкатки"
+            "shipping" -> "Выкатываем в прод"
+            "dispatched" -> "Сборка запущена"
+            "completed" -> "Выкачено"
+            "failed" -> "Ошибка"
+            "rolled_back" -> "Откачено"
+            else -> state
+        }
+
+    companion object {
+        fun from(j: JSONObject) = ProjectRun(
+            id = j.optString("id"),
+            appId = j.optString("appId"),
+            repo = j.optString("repo"),
+            provider = j.optString("provider", "codex"),
+            targets = j.strings("targets"),
+            state = j.optString("state"),
+            detail = j.optString("detail"),
+            diffSummary = j.string("diffSummary"),
+            checksOutput = j.string("checksOutput"),
+            previewUrl = j.string("previewUrl"),
+            prodUrl = j.string("prodUrl"),
+            pullUrl = j.string("pullUrl"),
+        )
+    }
+}
+
+data class ProjectSummary(
+    val id: String,
+    val name: String,
+    val repo: String,
+    val defaultBranch: String,
+    val allowedProviders: List<String>,
+    val targets: List<ProjectTargetSummary>,
+    val devUrl: String?,
+    val prodUrl: String?,
+    val pendingProposals: List<ProjectProposal>,
+    val activeRun: ProjectRun?,
+    val recentRuns: List<ProjectRun>,
+) {
+    val needsAttention: Boolean get() = pendingProposals.isNotEmpty() || activeRun?.isWaitingForShip == true
+    val isRunning: Boolean get() = activeRun != null && activeRun.isActive && !activeRun.isWaitingForShip
+
+    companion object {
+        fun from(j: JSONObject): ProjectSummary {
+            val env = j.optJSONObject("environments")
+            return ProjectSummary(
+                id = j.optString("id"),
+                name = j.optString("name"),
+                repo = j.optString("repo"),
+                defaultBranch = j.optString("defaultBranch", "main"),
+                allowedProviders = j.strings("allowedProviders").ifEmpty { listOf("codex", "claude") },
+                targets = j.objects("targets").map(ProjectTargetSummary::from),
+                devUrl = env?.string("devUrl"),
+                prodUrl = env?.string("prodUrl"),
+                pendingProposals = j.objects("pendingProposals").map(ProjectProposal::from),
+                activeRun = j.optJSONObject("activeRun")?.let(ProjectRun::from),
+                recentRuns = j.objects("recentRuns").map(ProjectRun::from),
+            )
+        }
+    }
+}
+
+data class HomeProject(val homeId: String, val homeName: String, val project: ProjectSummary) {
+    val id: String get() = "$homeId:${project.id}"
+}

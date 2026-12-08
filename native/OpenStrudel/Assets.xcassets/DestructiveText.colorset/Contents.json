@@ -5,60 +5,51 @@
       "color": {
         "color-space": "srgb",
         "components": {
-          "red": "0.658824",
-          "green": "0.125490",
-          "blue": "0.160784",
+          "red": "0.768627",
+          "green": "0.180392",
+          "blue": "0.109804",
           "alpha": "1.000"
         }
       }
     },
     {
       "idiom": "universal",
-      "color": {
-        "color-space": "srgb",
-        "components": {
-          "red": "1.000000",
-          "green": "0.541176",
-          "blue": "0.568627",
-          "alpha": "1.000"
-        }
-      },
       "appearances": [
         {
           "appearance": "luminosity",
           "value": "dark"
         }
-      ]
-    },
-    {
-      "idiom": "universal",
+      ],
       "color": {
         "color-space": "srgb",
         "components": {
-          "red": "0.521569",
-          "green": "0.039216",
-          "blue": "0.070588",
+          "red": "1.000000",
+          "green": "0.419608",
+          "blue": "0.341176",
           "alpha": "1.000"
         }
-      },
+      }
+    },
+    {
+      "idiom": "universal",
       "appearances": [
         {
           "appearance": "contrast",
           "value": "high"
         }
-      ]
-    },
-    {
-      "idiom": "universal",
+      ],
       "color": {
         "color-space": "srgb",
         "components": {
-          "red": "1.000000",
-          "green": "0.780392",
-          "blue": "0.796078",
+          "red": "0.600000",
+          "green": "0.121569",
+          "blue": "0.066667",
           "alpha": "1.000"
         }
-      },
+      }
+    },
+    {
+      "idiom": "universal",
       "appearances": [
         {
           "appearance": "luminosity",
@@ -68,7 +59,16 @@
           "appearance": "contrast",
           "value": "high"
         }
-      ]
+      ],
+      "color": {
+        "color-space": "srgb",
+        "components": {
+          "red": "1.000000",
+          "green": "0.560784",
+          "blue": "0.501961",
+          "alpha": "1.000"
+        }
+      }
     }
   ],
   "info": {

@@ -448,3 +448,183 @@ export async function cloudPackages(root: string, fullName: string, target: "mac
   }
   throw new Error("The cloud package is still pending at " + (run?.html_url ?? repo.url + "/actions"));
 }
+
+/** Lists repositories installed on this Home's GitHub App, or [] when no GitHub App is configured. */
+export async function listInstalledRepositories(root: string) {
+  const app = readApp(root);
+  if (!app) return [];
+  return (await repositories(app)).filter((r) => !r.archived);
+}
+
+/** Extracts touched paths and a compact +/- summary from a unified git diff patch. */
+export function summarizeUnifiedPatch(patch: string): { filesChanged: string[]; diffSummary: string } {
+  const files = new Set<string>();
+  let added = 0;
+  let removed = 0;
+  for (const line of patch.split("\n")) {
+    const diff = /^diff --git a\/(.+?) b\/(.+)$/.exec(line);
+    if (diff) {
+      files.add(diff[2]!.trim());
+      continue;
+    }
+    if (line.startsWith("+") && !line.startsWith("+++")) added += 1;
+    else if (line.startsWith("-") && !line.startsWith("---")) removed += 1;
+  }
+  const filesChanged = [...files];
+  const diffSummary = filesChanged.length
+    ? `${filesChanged.length} file${filesChanged.length === 1 ? "" : "s"} (+${added} / -${removed})`
+    : "No file changes";
+  return { filesChanged, diffSummary };
+}
+
+/**
+ * Safely applies a worker patch in a fresh Home-owned checkout (hooks disabled), pushes `wolf/project-<id>`,
+ * and opens a Pull Request against the repository's default branch.
+ */
+export async function publishWorkerPatchPullRequest(
+  root: string,
+  fullName: string,
+  input: {
+    branch: string;
+    base: string;
+    patch: string;
+    title: string;
+    body: string;
+    authorize: () => void;
+    remote?: (fullName: string) => string;
+  },
+): Promise<{ commit: string; pullNumber: number; pullUrl: string; filesChanged: string[]; diffSummary: string }> {
+  input.authorize();
+  if (!branchName.test(input.branch)) throw new Error("Worker branch must start with wolf/.");
+  if (!/^[a-f0-9]{40}$/.test(input.base)) throw new Error("Invalid base revision.");
+  const { filesChanged, diffSummary } = summarizeUnifiedPatch(input.patch);
+  if (filesChanged.some((f) => /^\.github\/workflows\//i.test(f.replace(/^\/+/, "")))) {
+    throw new Error("Security guardrail: code changes may never modify GitHub workflows.");
+  }
+  const app = readApp(root);
+  if (!app) throw new Error("The GitHub App is unavailable.");
+  const repo = await resolveRepository(app, fullName);
+  const access = await token(app, repo.installation, { contents: "write", pull_requests: "write" }, repo.name);
+  const remoteUrl = input.remote?.(repo.fullName) ?? `${repo.url}.git`;
+  const workDir = resolve(root, ".data/github/work");
+  mkdirSync(workDir, { recursive: true, mode: 0o700 });
+  const temp = mkdtempSync(join(workDir, "app-pr-"));
+  const gitEnv = { PATH: process.env.PATH, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", GIT_TERMINAL_PROMPT: "0" };
+  const authArgs = [
+    "-c", "core.hooksPath=/dev/null",
+    "-c", "commit.gpgSign=false",
+    "-c", `http.https://github.com/.extraheader=AUTHORIZATION: basic ${Buffer.from(`x-access-token:${access}`).toString("base64")}`,
+  ];
+  try {
+    const bot = await botIdentity(app, access);
+    await execute("git", ["-C", temp, "init", "--quiet", "--template="], { env: gitEnv, timeout: 60_000 });
+    await execute("git", ["-C", temp, ...authArgs, "fetch", "--quiet", "--no-tags", "--depth=1", remoteUrl, input.base], { env: gitEnv, timeout: 5 * 60_000 });
+    await execute("git", ["-C", temp, "-c", "core.hooksPath=/dev/null", "checkout", "--quiet", "-B", input.branch, input.base], { env: gitEnv, timeout: 60_000 });
+    await execute("git", ["-C", temp, "config", "user.name", bot.name], { env: gitEnv });
+    await execute("git", ["-C", temp, "config", "user.email", bot.email], { env: gitEnv });
+    const apply = execute("git", ["-C", temp, "-c", "core.hooksPath=/dev/null", "apply", "--binary", "--index", "--whitespace=nowarn", "-"], { env: gitEnv, timeout: 90_000 });
+    apply.child.stdin?.on("error", () => {}).end(input.patch);
+    await apply;
+    await execute("git", ["-C", temp, "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgSign=false", "commit", "--quiet", "-m", input.title.slice(0, 200)], { env: gitEnv, timeout: 90_000 });
+    const commit = (await execute("git", ["-C", temp, "rev-parse", "HEAD"], { env: gitEnv })).stdout.trim();
+    input.authorize();
+    await execute("git", ["-C", temp, ...authArgs, "push", "--quiet", remoteUrl, `refs/heads/${input.branch}:refs/heads/${input.branch}`], { env: gitEnv, timeout: 5 * 60_000 });
+    const opened = await api(`/repos/${repo.fullName}/pulls`, access, {
+      method: "POST",
+      body: { title: input.title.slice(0, 240), head: input.branch, base: repo.defaultBranch, body: input.body.slice(0, 60_000), draft: false },
+    });
+    if (opened.status === 201 && typeof opened.data?.html_url === "string") {
+      return { commit, pullNumber: Number(opened.data.number), pullUrl: String(opened.data.html_url), filesChanged, diffSummary };
+    }
+    if (opened.status === 422) {
+      const existing = await api(`/repos/${repo.fullName}/pulls?state=open&head=${encodeURIComponent(`${repo.owner}:${input.branch}`)}`, access);
+      const first = Array.isArray(existing.data) ? existing.data[0] : undefined;
+      if (existing.status === 200 && typeof first?.html_url === "string") {
+        return { commit, pullNumber: Number(first.number), pullUrl: String(first.html_url), filesChanged, diffSummary };
+      }
+    }
+    throw failure("opening the project pull request", opened);
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
+}
+
+/** Dispatches a repository_dispatch event (e.g. openstrudel-macos-release) or workflow_dispatch on a GitHub repo. */
+export async function dispatchGitHubWorkflow(
+  root: string,
+  fullName: string,
+  input: { workflow: string; eventType?: string; ref?: string; clientPayload?: Record<string, unknown>; inputs?: Record<string, string> },
+): Promise<{ url: string; detail: string }> {
+  const app = readApp(root);
+  if (!app) throw new Error("The GitHub App is unavailable.");
+  const repo = await resolveRepository(app, fullName);
+  const access = await token(app, repo.installation, { contents: "write", actions: "write" }, repo.name);
+  const base = `/repos/${repo.fullName}`;
+  if (input.eventType) {
+    const res = await api(`${base}/dispatches`, access, {
+      method: "POST",
+      body: { event_type: input.eventType, client_payload: input.clientPayload ?? {} },
+    });
+    if (res.status !== 204) throw failure(`dispatching ${input.eventType}`, res);
+    return { url: `${repo.url}/actions/workflows/${encodeURIComponent(input.workflow)}`, detail: `Dispatched ${input.eventType} (${input.workflow})` };
+  }
+  const res = await api(`${base}/actions/workflows/${encodeURIComponent(input.workflow)}/dispatches`, access, {
+    method: "POST",
+    body: { ref: input.ref ?? repo.defaultBranch, ...(input.inputs ? { inputs: input.inputs } : {}) },
+  });
+  if (res.status !== 204) throw failure(`starting workflow ${input.workflow}`, res);
+  return { url: `${repo.url}/actions/workflows/${encodeURIComponent(input.workflow)}`, detail: `Triggered ${input.workflow} on ${input.ref ?? repo.defaultBranch}` };
+}
+
+/** Opens and merges a clean git revert PR for a previously shipped commit on the default branch. */
+export async function revertGitHubCommit(
+  root: string,
+  fullName: string,
+  input: { commitSha: string; jobId: string; reason: string; authorize: () => void; remote?: (fullName: string) => string },
+): Promise<{ revertSha: string; pullUrl: string }> {
+  input.authorize();
+  if (!/^[a-f0-9]{40}$/.test(input.commitSha)) throw new Error("Invalid commit revision for rollback.");
+  const app = readApp(root);
+  if (!app) throw new Error("The GitHub App is unavailable.");
+  const repo = await resolveRepository(app, fullName);
+  const access = await token(app, repo.installation, { contents: "write", pull_requests: "write" }, repo.name);
+  const remoteUrl = input.remote?.(repo.fullName) ?? `${repo.url}.git`;
+  const workDir = resolve(root, ".data/github/work");
+  mkdirSync(workDir, { recursive: true, mode: 0o700 });
+  const temp = mkdtempSync(join(workDir, "app-revert-"));
+  const branch = `wolf/revert-${input.jobId.replace(/[^a-zA-Z0-9_-]/g, "")}`;
+  const gitEnv = { PATH: process.env.PATH, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", GIT_TERMINAL_PROMPT: "0" };
+  const authArgs = [
+    "-c", "core.hooksPath=/dev/null",
+    "-c", "commit.gpgSign=false",
+    "-c", `http.https://github.com/.extraheader=AUTHORIZATION: basic ${Buffer.from(`x-access-token:${access}`).toString("base64")}`,
+  ];
+  try {
+    const bot = await botIdentity(app, access);
+    await execute("git", ["-C", temp, "init", "--quiet", "--template="], { env: gitEnv });
+    await execute("git", ["-C", temp, ...authArgs, "fetch", "--quiet", "--no-tags", "--depth=50", remoteUrl, repo.defaultBranch], { env: gitEnv, timeout: 5 * 60_000 });
+    await execute("git", ["-C", temp, "-c", "core.hooksPath=/dev/null", "checkout", "--quiet", "-B", branch, "FETCH_HEAD"], { env: gitEnv });
+    await execute("git", ["-C", temp, "config", "user.name", bot.name], { env: gitEnv });
+    await execute("git", ["-C", temp, "config", "user.email", bot.email], { env: gitEnv });
+    // Determine if commitSha is a merge commit (-m 1) or single-parent commit
+    const parents = (await execute("git", ["-C", temp, "rev-list", "--parents", "-n", "1", input.commitSha], { env: gitEnv })).stdout.trim().split(/\s+/);
+    const revertArgs = parents.length > 2 ? ["revert", "--no-edit", "-m", "1", input.commitSha] : ["revert", "--no-edit", input.commitSha];
+    await execute("git", ["-C", temp, "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgSign=false", ...revertArgs], { env: gitEnv, timeout: 90_000 });
+    const revertCommit = (await execute("git", ["-C", temp, "rev-parse", "HEAD"], { env: gitEnv })).stdout.trim();
+    input.authorize();
+    await execute("git", ["-C", temp, ...authArgs, "push", "--quiet", remoteUrl, `refs/heads/${branch}:refs/heads/${branch}`], { env: gitEnv, timeout: 5 * 60_000 });
+    const opened = await api(`/repos/${repo.fullName}/pulls`, access, {
+      method: "POST",
+      body: { title: `Revert ${input.commitSha.slice(0, 7)} (${input.jobId})`, head: branch, base: repo.defaultBranch, body: input.reason.slice(0, 4000), draft: false },
+    });
+    if (opened.status !== 201 || typeof opened.data?.html_url !== "string") throw failure("opening rollback pull request", opened);
+    const merged = await api(`/repos/${repo.fullName}/pulls/${opened.data.number}/merge`, access, {
+      method: "PUT",
+      body: { sha: revertCommit, merge_method: "merge" },
+    });
+    if (merged.status !== 200 || merged.data?.merged !== true) throw failure("merging rollback pull request", merged);
+    return { revertSha: String(merged.data.sha), pullUrl: String(opened.data.html_url) };
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
+}

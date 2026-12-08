@@ -288,6 +288,8 @@ export class MessageService {
         const nativeSources = selection.provider === "chatgpt" || providerInfo(selection.provider ?? "")?.engine === "codex";
         projectRun = await this.projects.begin(currentProfile?.id ?? "main", { conversationId:current.id,messageId:inbound.id,channel:input.channel,scope:context,scheduled,byOwner:input.byOwner,telegramSenderId:input.telegramSenderId,access }, nativeSources);
         const tools = employeeTools(this.store, engine, this.interactions, { deviceId: input.deviceId, profile: currentProfile, conversationId: current.id, messageId: inbound.id, channel: input.channel, scheduler: this.scheduler, projects:this.projects, serverShell:this.serverShell, appUpdater: this.appUpdater, scheduled,scheduleTelegramChatId:input.scheduleTelegramChatId,files:this.files,scope:context,telegram:this.telegram,byOwner:input.byOwner,telegramSenderId:input.telegramSenderId,access,cards:this.cards,
+          forwarded: input.channel === "telegram" && Boolean(input.text.trim()) && !input.telegramDirectText && !input.cardReply,
+          fromAttachment: !text && files.length > 0,
           telegramReplyMessageId: input.channel==="telegram" ? input.replyTo?.messageId : undefined,
           telegramDirectText: !input.cardReply && text === input.text.trim() ? input.telegramDirectText : undefined,
           modelEngine: (agent, conversationId) => { const scope = conversationId ? this.contextFor(conversationId) : this.store.getSetting("employee.context." + agent) ?? this.store.getProfile(agent)?.domain ?? "personal"; return this.engine.forAgent?.(agent,scope,conversationId) ?? this.engine.forContext?.(scope) ?? this.engine; } });
