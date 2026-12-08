@@ -495,3 +495,44 @@ it("starts an ephemeral turn on its own unsaved thread, records no identity for 
     expect(identities()[owner.threadId]).toBeTruthy();
   } finally { engine.close(); rmSync(home,{recursive:true,force:true}); }
 });
+
+it("folds default_tools_approval_mode into telegram MCP server tables without emitting a competing dotted override", async () => {
+  wire.request.mockImplementation(async (method: string, params: any) => {
+    if (method === "thread/start" || method === "thread/resume") return { thread: { id: "finance-thread" } };
+    if (method === "thread/unsubscribe") return {};
+    if (method === "turn/start") {
+      queueMicrotask(() => wire.notify?.({ method: "turn/completed", params: { threadId: params.threadId, turn: { status: "completed" } } }));
+      return { turn: { id: "turn" } };
+    }
+    if (method === "configRequirements/read") return { requirements: null };
+    if (method === "model/list") return { data: [] };
+    throw new Error(method);
+  });
+  const engine = new CodexEngineAdapter({
+    telegramServers: { company: { url: "https://example.test/mcp", http_headers: { Authorization: "Bearer fixture" }, approvedTools: ["company_finance_expense_create"], allowedSenders: ["42"] } },
+  });
+  try {
+    await engine.run("Card click", {
+      approvalMode: "approve_all", groupContext: true, access: true,
+      telegramActor: { userId: "42", chatId: "-1004365994576", messageId: "-1004365994576:card:f4a659848aea5b54" },
+    });
+    const started = wire.request.mock.calls.find(([m]) => m === "thread/start")![1].config;
+    expect(started["mcp_servers.company"]).toMatchObject({
+      enabled: true,
+      enabled_tools: ["company_finance_expense_create"],
+      default_tools_approval_mode: "approve",
+    });
+    expect(started["mcp_servers.company.default_tools_approval_mode"]).toBeUndefined();
+
+    await engine.run("Ask mode", {
+      threadId: "finance-thread", approvalMode: "ask", groupContext: true, access: true,
+      telegramActor: { userId: "42", chatId: "-1004365994576", messageId: "-1004365994576:191" },
+    });
+    const resumed = wire.request.mock.calls.find(([m]) => m === "thread/resume")![1].config;
+    expect(resumed["mcp_servers.company"]).toMatchObject({
+      enabled: true,
+      default_tools_approval_mode: "prompt",
+    });
+    expect(resumed["mcp_servers.company.default_tools_approval_mode"]).toBeUndefined();
+  } finally { engine.close(); }
+});
