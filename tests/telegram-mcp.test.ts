@@ -37,3 +37,15 @@ it("offers an approved group's named tools only on an admitted Telegram turn", (
    expect(() => contextServers(root,"group",{telegramActor:actor,access:true})).toThrow();
  } finally { rmSync(root,{recursive:true,force:true}); }
 });
+
+it("admits Telegram card replies for the same chat and rejects forged or cross-chat card IDs", () => {
+ const service = { company: { url: servers.company.url, http_headers: { Authorization: "Bearer secret" }, approvedTools: ["company_finance_income_create"], allowedSenders: ["42"] } };
+ const ok = telegramMcpConfig(service, { userId: "42", chatId: "-1004365994576", messageId: "-1004365994576:card:f4a659848aea5b54" }, "conv", true)["mcp_servers.company"];
+ expect(ok).toEqual({
+  url: servers.company.url, enabled: true, enabled_tools: ["company_finance_income_create"],
+  http_headers: { Authorization: "Bearer secret", "x-hermes-platform": "telegram", "x-hermes-user-id": "42", "x-hermes-chat-id": "-1004365994576", "x-hermes-message-id": "-1004365994576:card:f4a659848aea5b54", "x-hermes-session-id": "openstrudel:conv" },
+ });
+ for (const bad of ["-999:card:f4a659848aea5b54", "card:f4a659848aea5b54", "-1004365994576:card:", "-1004365994576:card:../bad", "-1004365994576:card:zzzz"]) {
+  expect(telegramMcpConfig(service, { userId: "42", chatId: "-1004365994576", messageId: bad }, "conv", true)["mcp_servers.company"]).toMatchObject({ enabled: false, http_headers: {} });
+ }
+});

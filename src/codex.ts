@@ -289,7 +289,18 @@ export class CodexEngineAdapter implements CodexEngine {
     const company = (settings as any).mcp_servers?.company;
     const draftBilling = company && options.tools?.definitions.some(t=>t.name==="correspondence_checkpoint")
       ? {"mcp_servers.company.disabled_tools":[...new Set([...(company.disabled_tools ?? []),"company_payment_link_create","company_invoice_create","company_bank_payment_draft_create"])]} : {};
-    const config = { ...overrides, ...guest, ...roles, ...(effort ? {model_reasoning_effort:effort} : {}), ...custom, ...sourceAccess, ...projectAccess, ...nativeApprovalConfig(mode,settings,this.extensionManager?.pluginServers()), ...draftBilling, ...homeTools, approval_policy: policy.approvalPolicy, approvals_reviewer: policy.approvalsReviewer, ...(this.options.restricted ? restrictedCodexConfig(cwd) : {}) };
+    const approval = nativeApprovalConfig(mode,settings,this.extensionManager?.pluginServers());
+    // A nested mcp_servers.<name> table and a dotted mcp_servers.<name>.default_tools_approval_mode
+    // override have ambiguous application order in app-server; fold the approval mode into the table.
+    const mergedOverrides: Record<string, unknown> = { ...overrides };
+    for (const [key, value] of Object.entries(mergedOverrides)) {
+      const modeKey = `${key}.default_tools_approval_mode`;
+      if (/^mcp_servers\.[a-zA-Z0-9_-]+$/.test(key) && value && typeof value === "object" && !Array.isArray(value) && modeKey in approval) {
+        mergedOverrides[key] = { ...(value as Record<string, unknown>), default_tools_approval_mode: approval[modeKey] };
+        delete approval[modeKey];
+      }
+    }
+    const config = { ...mergedOverrides, ...guest, ...roles, ...(effort ? {model_reasoning_effort:effort} : {}), ...custom, ...sourceAccess, ...projectAccess, ...approval, ...draftBilling, ...homeTools, approval_policy: policy.approvalPolicy, approvals_reviewer: policy.approvalsReviewer, ...(this.options.restricted ? restrictedCodexConfig(cwd) : {}) };
     const configKey = createHash("sha256").update(JSON.stringify([config, employees, cwd, options.project])).digest("hex");
     let threadId = options.threadId ?? "";
     if (threadId) await this.yieldCompaction(rpc, threadId);

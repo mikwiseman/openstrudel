@@ -24,7 +24,11 @@ export function telegramMcpConfig(servers: TelegramMcpServers | undefined, actor
     if (!/^[a-zA-Z0-9_-]+$/.test(name)) throw new Error("Invalid Telegram service name");
     const url = new URL(server.url);
     if (url.protocol !== "https:" || url.username || url.password || url.hash) throw new Error("Telegram services require an HTTPS endpoint");
-    const valid = actor && /^[1-9]\d{0,19}$/.test(actor.userId) && /^-?[1-9]\d{0,19}$/.test(actor.chatId) && /^[\d:-]+$/.test(actor.messageId);
+    const validMessage = Boolean(actor && (
+      /^[\d:-]+$/.test(actor.messageId)
+      || actor.messageId.startsWith(`${actor.chatId}:card:`) && /^[a-f0-9]{1,64}$/i.test(actor.messageId.slice(actor.chatId.length + 6))
+    ));
+    const valid = actor && /^[1-9]\d{0,19}$/.test(actor.userId) && /^-?[1-9]\d{0,19}$/.test(actor.chatId) && validMessage;
     const tools = server.approvedTools;
     if (tools !== undefined && (!Array.isArray(tools) || !tools.length || tools.length > 100 || tools.some(tool => typeof tool !== "string" || !/^[\w.-]{1,128}$/.test(tool)))) throw new Error("Invalid approved Telegram tools");
     const senders = server.allowedSenders;
