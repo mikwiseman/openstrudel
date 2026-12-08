@@ -1,0 +1,158 @@
+/* Generated from design/tokens.json by scripts/generate-tokens.py. Do not edit.
+ * OpenStrudel Bauspiel design tokens for Web UI and embedded pages.
+ */
+
+@font-face {
+  font-family: "Geologica Bauspiel";
+  src: url("/fonts/GeologicaBauspiel-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Geologica Bauspiel";
+  src: url("/fonts/GeologicaBauspiel-ExtraBold.woff2") format("woff2");
+  font-weight: 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  --page: #FBFAF6;
+  --ink: #161616;
+  --ink-2: #33322F;
+  --ink-3: #45433E;
+  --grey: #615F59;
+  --soft: #E9E5DA;
+  --soft-2: #DDD8CB;
+  --soft-3: #D0CABC;
+  --edge: #85817A;
+  --on-ink: #FBFAF6;
+  --red: #E03A26;
+  --red-rim: #A82616;
+  --blue: #2456C8;
+  --green: #2F8F5B;
+  --yellow: #F4C21C;
+  --yellow-rim: #C99A0A;
+  --yellow-edge: #161616;
+  --on-yellow: #161616;
+  --key-face: #FBFAF6;
+  --key-edge: #161616;
+  --on-key-edge: #FBFAF6;
+  --grey-hc: #45433E;
+  --edge-hc: #6B6962;
+  --red-hc: #B82A19;
+  --red-rim-hc: #7A1A0E;
+  --blue-hc: #1B46A8;
+  --green-hc: #1F6B41;
+
+  --r-s: 1.5px;
+  --r: 3px;
+  --r-l: 6px;
+  --r-box: 12px;
+  --grid: 4px;
+
+  --line-focus-ring: 2px;
+  --line-focus-gap: 2px;
+  --line-field: 1.5px;
+  --line-field-focus: 3px;
+  --line-selection-bar: 3px;
+  --line-contrast-edge: 1px;
+  --line-segment-edge: 1px;
+  --line-quiet-underline: 2px;
+  --line-capsule-edge: 1.5px;
+
+  --face: 'Geologica Bauspiel', 'Avenir Next', 'Segoe UI', system-ui, sans-serif;
+  --text: system-ui, -apple-system, 'Segoe UI Variable Text', 'Segoe UI', sans-serif;
+  --t-display: 700 1.8125rem/1.1379 var(--face);
+  --t-display-tracking: -0.02em;
+  --t-title: 700 1.4375rem/1.1739 var(--face);
+  --t-title-tracking: 0em;
+  --t-head: 700 1rem/1.3125 var(--face);
+  --t-head-tracking: 0em;
+  --t-label: 700 0.875rem/1.2143 var(--face);
+  --t-label-tracking: 0.02em;
+  --t-label-s: 700 0.875rem/1.2143 var(--face);
+  --t-label-s-tracking: 0.02em;
+  --t-cap: 700 0.75rem/1.25 var(--face);
+  --t-cap-tracking: 0.02em;
+  --t-time: 700 0.875rem/1.2143 var(--face);
+  --t-time-tracking: 0.02em;
+  --t-words-l: 400 1.5625rem/1.32 var(--text);
+  --t-words-l-tracking: 0em;
+  --t-words: 400 1.125rem/1.3889 var(--text);
+  --t-words-tracking: 0em;
+  --t-words-s: 400 1rem/1.5 var(--text);
+  --t-words-s-tracking: 0em;
+  --t-body: 400 0.875rem/1.2143 var(--text);
+  --t-body-tracking: 0em;
+  --t-note: 400 0.8125rem/1.3077 var(--text);
+  --t-note-tracking: 0em;
+  --t-meta: 400 0.75rem/1.25 var(--text);
+  --t-meta-tracking: 0em;
+
+  --press-in: cubic-bezier(0.2, 0, 0, 1);
+  --spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+  --out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-colour: cubic-bezier(0.25, 0.1, 0.25, 1);
+  --press: 90ms;
+  --release: 150ms;
+  --quick: 140ms;
+  --slide: 150ms;
+  --move: 220ms;
+  --done-in: 150ms;
+  --dots-land: 120ms;
+  --dots-stagger: 60ms;
+  --dots-hop: 300ms;
+  --dots-loop: 900ms;
+  --dots-pulse: 1000ms;
+  --cross-fade: 120ms;
+  --flat-travel: 1px;
+  --dots-drop: 4px;
+  --dots-hop-height: 3px;
+  --done-scale: 0.8;
+  --pulse-low: 0.4;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #161616;
+    --ink: #FBFAF6;
+    --ink-2: #EDEAE2;
+    --ink-3: #D9D5CB;
+    --grey: #A5A29A;
+    --soft: #302F2B;
+    --soft-2: #3B3A36;
+    --soft-3: #474641;
+    --edge: #7F7C75;
+    --on-ink: #161616;
+    --red: #F0503A;
+    --red-rim: #B5382A;
+    --blue: #4C7BEA;
+    --green: #45AE74;
+    --yellow: #F7CD3A;
+    --yellow-rim: #C9A21F;
+    --yellow-edge: #F7CD3A;
+    --on-yellow: #161616;
+    --key-face: #474641;
+    --key-edge: #000000;
+    --on-key-edge: #FBFAF6;
+    --grey-hc: #C9C6BE;
+    --edge-hc: #A5A29A;
+    --red-hc: #FF6B57;
+    --red-rim-hc: #C0402D;
+    --blue-hc: #7FA2F2;
+    --green-hc: #5FC78D;
+  }
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --grey: var(--grey-hc);
+    --edge: var(--edge-hc);
+    --red: var(--red-hc);
+    --red-rim: var(--red-rim-hc);
+    --blue: var(--blue-hc);
+    --green: var(--green-hc);
+  }
+}

@@ -3,65 +3,49 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="theme-color" content="#F7F3EC" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#1C1B1A" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#FBFAF6" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#161616" media="(prefers-color-scheme: dark)">
   <meta name="color-scheme" content="light dark">
   <title>OpenStrudel</title>
+  <link rel="stylesheet" href="/bauspiel-tokens.css">
   <link rel="icon" type="image/png" href="/strudel-cream.png" media="(prefers-color-scheme: light)">
   <link rel="icon" type="image/png" href="/strudel-graphite.png" media="(prefers-color-scheme: dark)">
   <link rel="apple-touch-icon" href="/strudel-cream.png">
   <style>
-    /* Tokens: docs/design-system.md. Values are light / dark / light increased contrast / dark increased contrast. */
+    /* Bauspiel Bauhaus tokens: design/tokens.json -> /bauspiel-tokens.css */
     :root {
       color-scheme: light dark;
-      --canvas: #F7F3EC; --surface: #EEE9E1; --user-bubble: #E6DFD5; --separator: #DCD5CB;
-      --accent: #55504C; --accent-text: #262422; --secondary: #615B57;
-      --warning: #865021; --destructive: #A82029; --control-border: #86808C;
-      --text: rgb(0 0 0 / .85);
-      --hover: rgb(0 0 0 / .04); --pressed: rgb(0 0 0 / .08);
-      --selection: color-mix(in srgb, var(--accent) 14%, transparent);
-      --glass: rgb(255 253 248 / .72); --glass-edge: rgb(0 0 0 / .08);
-      --scrim: rgb(28 27 26 / .28); --shadow: 0 1px 2px rgb(0 0 0 / .06), 0 8px 24px rgb(0 0 0 / .08);
+      --canvas: var(--page); --surface: var(--soft); --user-bubble: var(--ink); --separator: var(--soft-3);
+      --accent: var(--ink); --accent-text: var(--ink); --secondary: var(--grey);
+      --warning: #9E6200; --destructive: var(--red); --control-border: var(--edge);
+      --fg: var(--ink);
+      --hover: var(--soft); --pressed: var(--soft-2);
+      --selection: var(--soft);
+      --glass: var(--page); --glass-edge: var(--edge);
+      --scrim: rgb(22 22 22 / .42); --shadow: none;
       --stroke: 0px;
-      --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23615B57' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 8l3-3 3 3M7 12l3 3 3-3'/%3E%3C/svg%3E");
+      --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23615F59' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 8l3-3 3 3M7 12l3 3 3-3'/%3E%3C/svg%3E");
 
-      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", Roboto, "Noto Sans", "Noto Sans Hebrew", "Helvetica Neue", Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji";
-      --font-display: ui-rounded, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Display", "Segoe UI", Roboto, sans-serif;
+      --font-sans: var(--text);
+      --font-display: var(--face);
       --font-mono: ui-monospace, Menlo, Consolas, "DejaVu Sans Mono", monospace;
-      --regular: 400; --medium: 510; --semibold: 590;
+      --regular: 400; --medium: 600; --semibold: 700;
 
       --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 24px; --space-6: 32px; --space-7: 48px; --space-8: 64px;
-      --radius-inline: 6px; --radius-control: 8px; --radius-card: 12px; --radius-bubble: 20px; --radius-composer: 24px;
-      --column: 560px; --gutter: 32px; --control: 32px; --sidebar: 260px; --bar: 52px;
+      --radius-inline: 1.5px; --radius-control: 3px; --radius-card: 6px; --radius-bubble: 6px; --radius-composer: 6px;
+      --column: 560px; --gutter: 32px; --control: 32px; --sidebar: 272px; --bar: 52px;
       --composer-space: 72px; --composer-edge: var(--space-5); --modal-edge: var(--space-5); --modal-top: max(var(--space-5), 12vh);
     }
     @media (prefers-color-scheme: dark) { :root {
-      --canvas: #1C1B1A; --surface: #262422; --user-bubble: #34302D; --separator: #3A3633;
-      --accent: #7B7570; --accent-text: #EDEAE6; --secondary: #ADA8A3;
-      --warning: #DFB681; --destructive: #FF8A91; --control-border: #7C7781;
-      --text: rgb(255 255 255 / .85); --hover: rgb(255 255 255 / .06); --pressed: rgb(255 255 255 / .1);
-      --selection: color-mix(in srgb, var(--accent) 32%, transparent);
-      --glass: rgb(38 36 34 / .72); --glass-edge: rgb(255 255 255 / .09);
-      --scrim: rgb(0 0 0 / .5); --shadow: 0 1px 2px rgb(0 0 0 / .3), 0 8px 24px rgb(0 0 0 / .3);
-      --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23ADA8A3' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 8l3-3 3 3M7 12l3 3 3-3'/%3E%3C/svg%3E");
+      --warning: var(--yellow);
+      --scrim: rgb(0 0 0 / .62);
+      --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23A5A29A' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 8l3-3 3 3M7 12l3 3 3-3'/%3E%3C/svg%3E");
     } }
-    @media (prefers-contrast: more) { :root {
-      --canvas: #FFFDF8; --surface: #EFE9E1; --user-bubble: #E0D8CC; --separator: #8F887F;
-      --accent: #2B2826; --accent-text: #14120F; --secondary: #45403C;
-      --warning: #6D3B12; --destructive: #850A12; --control-border: #6F6A74;
-      --text: #000000; --glass: var(--canvas); --glass-edge: var(--control-border); --stroke: 1px;
-    } }
-    @media (prefers-contrast: more) and (prefers-color-scheme: dark) { :root {
-      --canvas: #121110; --surface: #211F1D; --user-bubble: #3B3633; --separator: #77726D;
-      --accent: #7B7570; --accent-text: #FFFFFF; --secondary: #D2CEC9;
-      --warning: #F6D3A3; --destructive: #FFC7CB; --control-border: #8F8A94;
-      --text: #FFFFFF; --glass: var(--canvas); --glass-edge: var(--control-border);
-    } }
-    @media (prefers-reduced-transparency: reduce) { :root { --glass: var(--canvas); } }
+    @media (prefers-contrast: more) { :root { --stroke: 1px; } }
 
     * { box-sizing: border-box; }
     html, body { height: 100%; }
-    body { margin: 0; background: var(--canvas); color: var(--text); font: var(--regular) 13px/16px var(--font-sans); -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; font-optical-sizing: auto; }
+    body { margin: 0; background: var(--canvas); color: var(--fg); font: var(--regular) 13px/16px var(--font-sans); -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; font-optical-sizing: auto; }
     button, input, textarea, select { font: inherit; color: inherit; letter-spacing: inherit; }
     button { border: 0; background: none; padding: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; }
     button:disabled { cursor: default; }
@@ -76,26 +60,36 @@
     .sidebar { flex: 0 0 var(--sidebar); min-width: 0; display: flex; flex-direction: column; border-inline-end: 1px solid var(--separator); }
     .sidebar-bar { flex: none; height: var(--bar); display: flex; align-items: center; justify-content: flex-end; padding-inline: var(--space-3); }
     .icon-button { width: var(--control); height: var(--control); display: grid; place-items: center; border-radius: var(--radius-control); color: var(--secondary); transition: background-color .15s, transform .1s; }
-    .icon-button:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+    .icon-button:hover:not(:disabled) { background: var(--hover); color: var(--fg); }
     .icon-button:active:not(:disabled) { background: var(--pressed); transform: scale(.94); }
     .icon-button:disabled { opacity: .45; }
     .agent-list { flex: 1; min-height: 0; overflow-y: auto; padding: var(--space-2) var(--space-3); display: flex; flex-direction: column; gap: var(--space-1); }
-    .agent { display: flex; align-items: center; gap: var(--space-3); width: 100%; min-height: 56px; padding: 10px var(--space-3); border-radius: var(--radius-card); text-align: start; transition: background-color .15s; }
+    .agent { position: relative; display: flex; align-items: center; gap: var(--space-3); width: 100%; min-height: 54px; padding: 8px var(--space-3); border-radius: var(--radius-control); text-align: start; transition: background-color var(--quick), transform var(--press) var(--press-in); }
     .agent:hover { background: var(--hover); }
-    .agent:active { background: var(--pressed); }
-    .agent[aria-current=page] { background: var(--selection); }
+    .agent:active { background: var(--pressed); transform: translateY(var(--flat-travel)); }
+    .agent[aria-current=page] { background: var(--selection); box-shadow: inset var(--line-selection-bar) 0 0 var(--ink); }
     .agent-copy { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; }
-    .agent-name { display: block; font-weight: var(--medium); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .agent-sub { display: block; color: var(--secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .agent-name { display: block; font: var(--t-label); letter-spacing: var(--t-label-tracking); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .agent-sub { display: block; color: var(--secondary); font: var(--t-note); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .agent-sub:empty { display: none; }
     /* Interface labels hold user text in its own direction but line up with the interface. */
     .agent-name, .agent-sub, .row-title, .row-detail, .file-name, .details-name, .details-role { text-align: left; }
     [dir=rtl] :is(.agent-name, .agent-sub, .row-title, .row-detail, .file-name, .details-name, .details-role) { text-align: right; }
-    .avatar { flex: none; display: grid; place-items: center; }
+    .avatar { flex: none; display: grid; place-items: center; width: 38px; height: 38px; border-radius: var(--radius-card); background: var(--soft); }
     .character { display: block; object-fit: contain; filter: hue-rotate(var(--tone, 0deg)); transition: filter .4s cubic-bezier(.3, 1.3, .5, 1), opacity .4s cubic-bezier(.3, 1.3, .5, 1); user-select: none; -webkit-user-drag: none; }
     .offline .character, .character.offline { filter: hue-rotate(var(--tone, 0deg)) grayscale(1); opacity: .6; }
-    .side-bottom { flex: none; padding: var(--space-2) var(--space-3) var(--space-4); }
-    .device-row { display: flex; align-items: center; gap: var(--space-3); width: 100%; min-height: 56px; padding: 10px var(--space-3); border-radius: var(--radius-card); text-align: start; transition: background-color .15s; }
+    .side-bottom { flex: none; padding: var(--space-2) var(--space-3) var(--space-4); display: flex; flex-direction: column; gap: var(--space-1); }
+    .projects-door { position: relative; display: flex; align-items: center; gap: var(--space-3); width: 100%; min-height: 50px; padding: 8px var(--space-3); border-radius: var(--radius-control); text-align: start; transition: background-color var(--quick), transform var(--press) var(--press-in); }
+    .projects-door:hover { background: var(--hover); }
+    .projects-door:active { background: var(--pressed); transform: translateY(var(--flat-travel)); }
+    .projects-door[aria-current=page] { background: var(--selection); box-shadow: inset var(--line-selection-bar) 0 0 var(--ink); }
+    .projects-mark { width: 38px; height: 38px; border-radius: var(--radius-control); background: var(--ink); color: var(--on-ink); display: grid; place-items: center; flex: none; }
+    .sign-badge { flex: none; display: inline-flex; align-items: center; justify-content: center; font: var(--t-cap); min-width: 20px; height: 20px; padding: 0 6px; border-radius: var(--radius-control); }
+    .sign-badge.needs { background: var(--yellow); color: var(--on-yellow); border: 1.5px solid var(--yellow-edge); }
+    .sign-badge.working { background: var(--blue); color: var(--page); }
+    .sign-badge.done { background: var(--green); color: var(--page); }
+    .sign-badge.failed { background: var(--red); color: var(--page); }
+    .device-row { display: flex; align-items: center; gap: var(--space-3); width: 100%; min-height: 52px; padding: 8px var(--space-3); border-radius: var(--radius-control); text-align: start; transition: background-color var(--quick); }
     .device-row:hover { background: var(--hover); }
     .device-row:active { background: var(--pressed); }
     .device-icon { width: 36px; height: 36px; display: grid; place-items: center; color: var(--secondary); flex: none; }
@@ -129,8 +123,8 @@
     .messages[data-reply-dir=ltr] .message.person { direction: ltr; }
     .messages[data-reply-dir=rtl] .message.person { direction: rtl; }
     .reading, .bubble, .md { font-size: 15px; line-height: 22px; }
-    .bubble { max-width: 75%; padding: 9px var(--space-4); border-radius: var(--radius-bubble); background: var(--user-bubble); white-space: pre-wrap; overflow-wrap: anywhere; box-shadow: inset 0 0 0 var(--stroke) var(--separator); }
-    .message.other .bubble { background: var(--surface); }
+    .bubble { max-width: 75%; padding: 10px var(--space-4); border-radius: var(--radius-bubble); background: var(--user-bubble); color: var(--on-ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+    .message.other .bubble { background: var(--surface); color: var(--fg); box-shadow: inset 0 0 0 var(--stroke) var(--edge); }
     .message > .bubble + .bubble, .message > .files + .bubble { margin-top: var(--space-2); }
     .author { color: var(--secondary); font-size: 12px; line-height: 16px; margin: 0 0 var(--space-1); font-variant-numeric: tabular-nums; }
     .message .md { width: 100%; overflow-wrap: break-word; container-type: inline-size; }
@@ -144,7 +138,7 @@
     .files { display: flex; flex-direction: column; gap: var(--space-2); margin-top: var(--space-2); max-width: 100%; }
     .message.person .files { align-items: flex-end; }
     .file { display: flex; align-items: center; gap: var(--space-3); max-width: 320px; padding: var(--space-3); border-radius: var(--radius-card); background: var(--surface); text-align: start; box-shadow: inset 0 0 0 var(--stroke) var(--separator); transition: background-color .15s, transform .1s; }
-    .file:hover { background: color-mix(in srgb, var(--surface), var(--text) 4%); }
+    .file:hover { background: color-mix(in srgb, var(--surface), var(--fg) 4%); }
     .file:active { transform: scale(.98); }
     .file svg.icon { color: var(--secondary); }
     .file-name { display: block; font-weight: var(--medium); overflow-wrap: anywhere; }
@@ -176,7 +170,7 @@
     .md .copy { position: absolute; top: var(--space-1); inset-inline-end: var(--space-1); width: 28px; height: 28px; display: grid; place-items: center; border-radius: var(--radius-control); background: var(--surface); color: var(--secondary); opacity: 0; transition: opacity .15s, background-color .15s, transform .1s; }
     .md .copy svg.icon { width: 16px; height: 16px; }
     .md .code-block:hover .copy, .md .copy:focus-visible, .md .copy[data-copied] { opacity: 1; }
-    .md .copy:hover { background: color-mix(in srgb, var(--surface), var(--text) 6%); color: var(--text); }
+    .md .copy:hover { background: color-mix(in srgb, var(--surface), var(--fg) 6%); color: var(--fg); }
     .md .copy:active { transform: scale(.92); }
     .md .copy[data-copied] { color: var(--accent-text); }
     @media (hover: none) { .md .copy { opacity: 1; } }
@@ -216,19 +210,19 @@
     .empty h1 { margin: var(--space-4) 0 0; font: var(--semibold) 28px/34px var(--font-display); max-width: 100%; overflow-wrap: anywhere; }
     .empty p { margin: var(--space-2) 0 0; max-width: 360px; color: var(--secondary); line-height: 20px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 
-    /* Composer: Liquid Glass on the column edges, one tinted control. */
+    /* Composer: crisp flat Bauspiel block, zero blurry glass. */
     .composer-wrap { position: absolute; inset-inline: 0; bottom: 0; padding: 0 max(var(--gutter), calc((100% - var(--column)) / 2)) var(--composer-edge); pointer-events: none; }
-    .composer { pointer-events: auto; display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-2); min-height: 48px; padding: var(--space-2); border-radius: var(--radius-composer); background: var(--glass); -webkit-backdrop-filter: blur(20px) saturate(1.6); backdrop-filter: blur(20px) saturate(1.6); box-shadow: inset 0 0 0 1px var(--glass-edge), var(--shadow); transition: box-shadow .15s; }
+    .composer { pointer-events: auto; display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-2); min-height: 48px; padding: var(--space-2); border-radius: var(--radius-composer); background: var(--page); border: var(--line-capsule-edge) solid var(--edge); transition: border-color var(--quick); }
     .composer-model { flex: 1 0 100%; display: flex; justify-content: flex-end; padding-inline: var(--control); }
     .composer-model button { max-width: 100%; min-height: var(--control); padding: 0 var(--space-2); color: var(--secondary); background: transparent; border: 0; font-size: 12px; text-align: end; }
-    .composer:focus-within { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent), var(--shadow); }
+    .composer:focus-within { border-color: var(--ink); box-shadow: inset 0 0 0 0.5px var(--ink); }
     .composer textarea { flex: 1 1 0; min-width: 0; height: var(--control); max-height: 186px; padding: 5px var(--space-2); margin: 0; border: 0; outline: 0; resize: none; background: transparent; font-size: 15px; line-height: 22px; }
     .composer textarea::placeholder { color: var(--secondary); opacity: 1; white-space: nowrap; }
-    .send { flex: none; width: var(--control); height: var(--control); display: grid; place-items: center; border-radius: 50%; background: var(--accent-text); color: var(--canvas); transition: background-color .15s, color .15s, transform .1s; }
+    .send { flex: none; width: var(--control); height: var(--control); display: grid; place-items: center; border-radius: var(--radius-control); background: var(--ink); color: var(--on-ink); transition: background-color var(--quick), transform var(--press) var(--press-in); }
     .send svg.icon { width: 18px; height: 18px; stroke-width: 2.2; }
-    .send:hover:not(:disabled) { background: color-mix(in srgb, var(--accent-text), var(--canvas) 16%); }
-    .send:active:not(:disabled) { transform: scale(.92); }
-    .send:disabled { background: var(--hover); color: var(--secondary); opacity: .55; }
+    .send:hover:not(:disabled) { background: var(--ink-2); }
+    .send:active:not(:disabled) { background: var(--ink-3); transform: translateY(var(--flat-travel)); }
+    .send:disabled { background: var(--soft); color: var(--grey); }
     .send[data-mode=stop] svg.icon { fill: currentColor; }
     /* Attachments sit inside the glass above the text: 48-px tiles, 12 from the glass so their corners are concentric. */
     .composer-files { flex: 1 0 100%; display: flex; gap: var(--space-3); overflow-x: auto; padding: var(--space-1) var(--space-1) 0; scrollbar-width: none; }
@@ -244,14 +238,48 @@
     .attachment .remove svg.icon { width: 10px; height: 10px; stroke-width: 2.6; }
 
     /* Controls */
-    .primary, .secondary, .destructive { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); min-height: var(--control); padding: 0 var(--space-3); border-radius: var(--radius-control); font-weight: var(--medium); text-align: center; text-decoration: none; transition: background-color .15s, transform .1s; }
-    .primary { background: var(--accent-text); color: var(--canvas); }
-    .primary:hover:not(:disabled) { background: color-mix(in srgb, var(--accent-text), var(--canvas) 16%); }
-    .secondary { background: var(--surface); color: var(--text); box-shadow: inset 0 0 0 var(--stroke) var(--control-border); }
-    .destructive { background: var(--surface); color: var(--destructive); box-shadow: inset 0 0 0 var(--stroke) var(--control-border); }
-    .secondary:hover:not(:disabled), .destructive:hover:not(:disabled) { background: color-mix(in srgb, var(--surface), var(--text) 6%); }
-    :is(.primary, .secondary, .destructive):active:not(:disabled) { transform: scale(.97); }
+    .primary, .secondary, .destructive { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); min-height: var(--control); padding: 0 var(--space-4); border-radius: var(--radius-control); font: var(--t-label); letter-spacing: var(--t-label-tracking); text-align: center; text-decoration: none; transition: background-color var(--quick), transform var(--press) var(--press-in); }
+    .primary { background: var(--ink); color: var(--on-ink); }
+    .primary:hover:not(:disabled) { background: var(--ink-2); }
+    .secondary { background: var(--soft); color: var(--ink); box-shadow: inset 0 0 0 var(--stroke) var(--edge); }
+    .destructive { background: var(--soft); color: var(--red); box-shadow: inset 0 0 0 var(--stroke) var(--edge); }
+    .secondary:hover:not(:disabled), .destructive:hover:not(:disabled) { background: var(--soft-2); }
+    :is(.primary, .secondary, .destructive):active:not(:disabled) { transform: translateY(var(--flat-travel)); }
     :is(.primary, .secondary, .destructive):disabled { opacity: .45; }
+    .quiet-btn { display: inline-flex; align-items: center; min-height: var(--control); padding: 0 6px; font: var(--t-label); color: var(--ink); border-bottom: 2px solid var(--ink); }
+    .quiet-btn:hover { background: var(--soft-2); }
+
+    /* Projects workspace */
+    .projects-view { flex: 1; min-height: 0; overflow-y: auto; padding: var(--space-5) max(var(--gutter), calc((100% - 720px) / 2)) var(--space-7); display: flex; flex-direction: column; gap: var(--space-5); }
+    .projects-head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--space-3); }
+    .projects-head h1 { margin: 0; font: var(--t-display); letter-spacing: var(--t-display-tracking); }
+    .projects-head p { margin: 4px 0 0; color: var(--grey); font: var(--t-note); }
+    .projects-filters { display: flex; gap: 2px; padding: 2px; background: var(--soft); border-radius: var(--radius-control); width: fit-content; }
+    .projects-filters button { min-height: 30px; padding: 0 14px; border-radius: var(--radius-inline); font: var(--t-label-s); color: var(--grey); }
+    .projects-filters button[aria-pressed=true] { background: var(--page); color: var(--ink); box-shadow: inset 0 0 0 1px var(--edge); }
+    .projects-grid { display: flex; flex-direction: column; gap: var(--space-3); }
+    .project-card { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); border-radius: var(--radius-card); background: var(--soft); border: 1px solid transparent; text-align: start; transition: background-color var(--quick), transform var(--press) var(--press-in); }
+    .project-card.attention { border-color: var(--yellow-edge); }
+    .project-card.clickable:hover { background: var(--soft-2); }
+    .project-card.clickable:active { transform: translateY(var(--flat-travel)); }
+    .project-card-top { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+    .project-card-title { font: var(--t-head); margin: 0; }
+    .project-card-repo { color: var(--grey); font: var(--t-meta); }
+    .project-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .chip { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: var(--radius-control); background: var(--page); font: var(--t-cap); color: var(--ink); text-decoration: none; }
+    .chip.selected { background: var(--ink); color: var(--on-ink); }
+    .chip.dev { color: var(--blue); }
+    .chip.prod { color: var(--green); }
+    .progress-blocks { display: flex; gap: 4px; }
+    .progress-blocks span { width: 14px; height: 14px; border-radius: var(--radius-control); background: var(--soft-3); overflow: hidden; display: block; position: relative; }
+    .progress-blocks span > i { position: absolute; inset-block: 0; inset-inline-start: 0; display: block; background: var(--blue); }
+    .progress-blocks.waiting span > i { background: var(--yellow); }
+    .progress-blocks.done span > i { background: var(--green); }
+    .progress-blocks.failed span > i { background: var(--red); }
+    .project-card .secondary { background: var(--page); border: 1px solid var(--edge); }
+    .project-card .secondary:hover:not(:disabled) { background: var(--soft-2); }
+    .project-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+    .project-log { margin: 0; padding: 10px; border-radius: var(--radius-control); background: var(--page); font: 400 12px/18px var(--font-mono); white-space: pre-wrap; overflow-x: auto; max-height: 220px; }
     .field { display: block; width: 100%; min-height: var(--control); margin: 0; padding: 7px var(--space-2); border: 1px solid var(--control-border); border-radius: var(--radius-control); background: transparent; line-height: 16px; }
     .field:focus { outline: 2px solid var(--accent); outline-offset: -1px; border-color: var(--accent); }
     textarea.field { resize: vertical; line-height: 20px; padding-block: 6px; }
@@ -275,7 +303,7 @@
     /* Anchored to the top, so a page that changes height grows downward instead of jumping. */
     .modal-backdrop { position: fixed; inset: 0; z-index: 3; display: none; place-items: start center; padding: var(--modal-top) var(--space-5) var(--space-5); background: var(--scrim); }
     .modal-backdrop.open { display: grid; animation: fade .15s ease-out; }
-    .modal { width: min(480px, 100%); max-height: min(720px, calc(100dvh - var(--modal-top) - var(--space-5))); overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--glass-edge); border-radius: var(--radius-composer); background: var(--canvas); box-shadow: 0 24px 64px rgb(0 0 0 / .24); }
+    .modal { width: min(520px, 100%); max-height: min(740px, calc(100dvh - var(--modal-top) - var(--space-5))); overflow-y: auto; overscroll-behavior: contain; border: 1.5px solid var(--edge); border-radius: var(--r-box); background: var(--page); }
     .modal-backdrop.open .modal { animation: rise .2s cubic-bezier(.2, .8, .2, 1); }
     @keyframes fade { from { opacity: 0; } }
     @keyframes rise { from { opacity: 0; transform: translateY(8px) scale(.98); } }
@@ -308,7 +336,7 @@
     .document { white-space: pre-wrap; overflow-wrap: anywhere; }
     .code-display { font: var(--semibold) 24px/32px var(--font-mono); user-select: all; font-variant-numeric: tabular-nums; }
     .group { display: flex; flex-direction: column; border-radius: var(--radius-card); background: var(--surface); overflow: hidden; box-shadow: inset 0 0 0 var(--stroke) var(--separator); }
-    .row { display: flex; align-items: center; gap: var(--space-3); width: 100%; min-height: 44px; padding: var(--space-2) var(--space-3); text-align: start; color: var(--text); text-decoration: none; transition: background-color .15s; }
+    .row { display: flex; align-items: center; gap: var(--space-3); width: 100%; min-height: 44px; padding: var(--space-2) var(--space-3); text-align: start; color: var(--fg); text-decoration: none; transition: background-color .15s; }
     .row + .row { box-shadow: inset 0 1px 0 var(--separator); }
     .group > .row:focus-visible { outline-offset: -2px; border-radius: var(--radius-card); }
     button.row:hover, a.row:hover { background: var(--hover); }
@@ -362,7 +390,7 @@
     .character-choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2); }
     .character-choice { display: grid; place-items: center; min-height: 64px; padding: var(--space-1); border-radius: var(--radius-card); background: var(--surface); transition: box-shadow .15s, transform .1s; }
     .character-choice .character { width: 48px; height: 48px; }
-    .character-choice:hover { background: color-mix(in srgb, var(--surface), var(--text) 4%); }
+    .character-choice:hover { background: color-mix(in srgb, var(--surface), var(--fg) 4%); }
     .character-choice:active { transform: scale(.96); }
     .character-choice[aria-pressed=true] { box-shadow: inset 0 0 0 2px var(--accent); }
     .tone-choices { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); justify-items: center; }
@@ -389,7 +417,7 @@
     body.locked .modal-actions { position: static; margin: 0; padding: var(--space-3) 0 0; background: none; }
     body.locked .modal-actions > .primary { flex: 1; min-height: 44px; border-radius: var(--radius-composer); }
     .language-line { align-self: center; display: flex; align-items: center; gap: var(--space-2); margin-top: var(--space-5); color: var(--secondary); }
-    .language-line .field { width: auto; border-color: transparent; color: var(--text); }
+    .language-line .field { width: auto; border-color: transparent; color: var(--fg); }
     .language-line .field:hover { border-color: var(--separator); }
 
     @media (max-width: 700px) {
@@ -409,6 +437,7 @@
   <main class="app">
     <aside class="sidebar">
       <div class="sidebar-bar"><button class="icon-button" id="new-employee" data-i18n-aria-label="Новый сотрудник" aria-label="New assistant" data-i18n-title="Новый сотрудник" title="New assistant" data-icon="plus"></button></div>
+      <div style="padding: 0 var(--space-3) var(--space-1)"><button class="projects-door" id="projects-door" type="button"><span class="projects-mark" data-icon="projects"></span><span class="agent-copy"><span class="agent-name" data-i18n="Проекты">Projects</span><span class="agent-sub" id="projects-door-sub">Prompt to ship</span></span><span class="sign-badge" id="projects-door-badge" hidden></span></button></div>
       <nav class="agent-list" id="agents" data-i18n-aria-label="Сотрудники" aria-label="Assistants"></nav>
       <div class="side-bottom"><button class="device-row" id="settings" data-i18n-title="Устройства и настройки" title="Devices and settings"><span class="device-icon" data-icon="gear"></span><span class="agent-copy"><span class="agent-name" id="device-name" dir="auto">OpenStrudel</span><span class="agent-sub" data-i18n="Устройства и настройки">Devices and settings</span></span></button></div>
     </aside>
@@ -419,6 +448,7 @@
         <div class="top-actions"><select id="imported-chat" class="field" data-i18n-aria-label="Выбрать переписку" aria-label="Choose a conversation" hidden></select></div>
       </header>
       <div id="connection-notice" class="connection-notice" role="status" aria-live="polite"></div>
+      <section class="projects-view" id="projects-view" hidden></section>
       <div class="messages" id="messages" role="log" aria-live="polite" aria-relevant="additions text"></div>
       <div class="composer-wrap" id="composer-wrap"><form class="composer" id="composer"><div class="composer-files" id="composer-files" hidden></div><button type="button" class="icon-button" id="attach" data-i18n-aria-label="Прикрепить файл" aria-label="Attach file" data-i18n-title="Прикрепить фото или файл до 25 МБ" title="Attach a photo or file up to 25 MB" data-icon="plus" disabled></button><textarea dir="auto" id="draft" rows="1"></textarea><button type="button" class="icon-button" id="send-mode" hidden></button><button class="send" id="send" data-i18n-aria-label="Отправить" aria-label="Send" data-i18n-title="Отправить" title="Send" data-icon="arrowUp" disabled></button><div class="composer-model" id="composer-model" hidden><button type="button" id="conversation-model" data-i18n-aria-label="Модель и скорость" aria-label="Model and speed"></button></div></form></div>
     </section>
@@ -428,9 +458,10 @@
   <script src="/markdown.js"></script>
   <script src="/agent-characters.js"></script>
   <script>const $ = (id) => document.getElementById(id);
-    const state = { profiles: [], selected: null, messages: [], pending: [], attachments: [], sendMode: 'steer', telegram: null, loading: false };
+    const state = { profiles: [], selected: null, view: 'chat', projectsData: null, projectsFilter: 'all', activeProjectId: null, messages: [], pending: [], attachments: [], sendMode: 'steer', telegram: null, loading: false };
     const ICONS = {
       plus: ['M10 4.5v11M4.5 10h11'],
+      projects: ['M3.5 6.5 10 3l6.5 3.5L10 10 3.5 6.5Z', 'M3.5 10 10 13.5 16.5 10', 'M3.5 13.5 10 17l6.5-3.5'],
       gear: ['M7.98 4.14 8.59 2.02h2.82l.61 2.12.7.29 1.93-1.07 1.99 1.99-1.07 1.93.29.7 2.12.61v2.82l-2.12.61-.29.7 1.07 1.93-1.99 1.99-1.93-1.07-.7.29-.61 2.12H8.59l-.61-2.12-.7-.29-1.93 1.07-1.99-1.99 1.07-1.93-.29-.7-2.12-.61V8.59l2.12-.61.29-.7-1.07-1.93 1.99-1.99 1.93 1.07Z', 'M12.6 10a2.6 2.6 0 1 1-5.2 0 2.6 2.6 0 1 1 5.2 0Z'],
       sidebar: ['M4.5 4h11A2.5 2.5 0 0 1 18 6.5v7a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 2 13.5v-7A2.5 2.5 0 0 1 4.5 4Z', 'M7.5 4.5v11'],
       arrowUp: ['M10 15.5V4.5', 'M5.5 9 10 4.5 14.5 9'],
@@ -526,7 +557,7 @@
         if (name.textContent !== entry.name) name.textContent = entry.name;
         const preview = offline ? t("Нет связи") : entry.preview;
         if (sub.textContent !== preview) sub.textContent = preview;
-        const current = (state.selected || null) === entry.id;
+        const current = state.view === 'chat' && (state.selected || null) === entry.id;
         if (current) row.setAttribute('aria-current', 'page'); else row.removeAttribute('aria-current');
         row.tabIndex = current ? 0 : -1;
         if (root.children[index] !== row) root.insertBefore(row, root.children[index] || null);
@@ -546,6 +577,13 @@
       target.focus();
     });
     function paintHeader() {
+      if (state.view === 'projects') {
+        $('active-avatar').hidden = true;
+        $('active-name').textContent = t("Проекты");
+        $('active-details').disabled = true;
+        return;
+      }
+      $('active-avatar').hidden = false;
       const profile = activeProfile();
       const avatar = $('active-avatar'), look = JSON.stringify(profile ? agentAppearance(profile) : null);
       if (avatar.dataset.look !== look) { avatar.replaceChildren(characterImage(profile ? agentAppearance(profile) : null, 24)); avatar.dataset.look = look; }
@@ -815,8 +853,233 @@
       renderMessages(opened); paintHeader(); renderImportedChats(); void refreshConversationModel();
       if (opened && !state.messages.length && matchMedia('(pointer: fine)').matches && !$('modal').classList.contains('open')) $('draft').focus({ preventScroll: true });
     }
-    async function selectAgent(id) { notify(''); try { saveDraft(); state.chat = null; state.selected = id; state.messages=[]; state.interactions=[]; paintHeader(); restoreDraft(); renderImportedChats(); renderAgents(); await loadConversation(); } catch(e) { renderMessages(); notify(e.message, true); } }
-    async function refresh() { try { const [health, profiles, integrations, devices] = await Promise.all([api('/health'), api('/v1/profiles'), api('/v1/integrations'), api('/v1/devices').catch(() => null)]); state.unreachable=false; state.homeId=health.homeId;state.nodeId=health.nodeId;state.archiveEncryption=health.agentArchiveEncryption; state.hostingOrigin=health.hostingOrigin; state.archiveVersion = health.agentArchiveVersion; state.appearanceVersion=health.agentAppearanceVersion; state.turnControl=health.turnControlVersion===1; state.conversationModels=health.conversationModelsVersion===1; state.importedChats = profiles.importedConversations || []; state.profiles = profiles.profiles || []; state.telegram = integrations.telegram; if (devices?.devices) state.devices = devices.devices; renderAgents(); paintHeader(); await loadConversation(); if ($('connection-notice').hasAttribute('data-loading')) notify(''); } catch (error) { state.unreachable = !error.status || error.status >= 500; await checkOutbox();renderAgents();paintHeader();renderMessages();notify(error.message, true); if(error.moved && !state.showedMoved) { state.showedMoved=true; const page=modalPage(t("Подключение изменилось"),t("Приложения переподключатся автоматически. Для браузера создайте новое приглашение на новом устройстве.")); const link=element('a',t("Открыть устройство")); const url=new URL(error.moved.url); if(url.protocol==='https:') { link.href=url.href;link.rel='noreferrer';page.content.append(link); } } } }
+    async function selectAgent(id) { state.view = 'chat'; state.activeProjectId = null; syncView(); notify(''); try { saveDraft(); state.chat = null; state.selected = id; state.messages=[]; state.interactions=[]; paintHeader(); restoreDraft(); renderImportedChats(); renderAgents(); await loadConversation(); } catch(e) { renderMessages(); notify(e.message, true); } }
+    function syncView() {
+      const proj = state.view === 'projects';
+      $('projects-view').hidden = !proj;
+      $('messages').hidden = proj;
+      $('composer-wrap').hidden = proj;
+      $('projects-door').toggleAttribute('aria-current', proj);
+      if (proj) $('projects-door').setAttribute('aria-current', 'page'); else $('projects-door').removeAttribute('aria-current');
+      if (proj) { $('active-avatar').hidden = true; $('active-name').textContent = t("Проекты"); $('active-details').disabled = true; $('imported-chat').hidden = true; }
+      else { $('active-avatar').hidden = false; paintHeader(); }
+      renderAgents();
+    }
+    const PROJ_PROGRESS = { queued:.1, cloning:.22, coding:.45, verifying:.65, pr_opened:.72, preview_deploying:.8, awaiting_ship:.88, shipping:.94, dispatched:.96, completed:1, failed:1, rolled_back:1 };
+    const TARGET_LABEL = { xcode_cloud:'TestFlight', openstrudel_update:'Home', container_host:'Dev+Prod', gh_actions:'Actions', package:'Package', vercel:'Vercel', pages:'Pages', pr_only:'PR' };
+    const targetBadge = tgt => tgt.name + ' · ' + (TARGET_LABEL[tgt.kind] || tgt.kind);
+    function progressBar(stateName) {
+      const frac = PROJ_PROGRESS[stateName] ?? .15;
+      const tone = stateName==='awaiting_ship'?'waiting':stateName==='completed'?'done':stateName==='failed'?'failed':'working';
+      const wrap = element('div', '', 'progress-blocks ' + tone);
+      for (let i = 0; i < 10; i++) {
+        const part = Math.max(0, Math.min(1, frac * 10 - i));
+        const cell = document.createElement('span');
+        if (part > 0) { const fill = document.createElement('i'); fill.style.width = (part * 100) + '%'; cell.append(fill); }
+        wrap.append(cell);
+      }
+      return wrap;
+    }
+    async function loadProjects(quiet = true) {
+      try {
+        const data = await api('/v1/projects');
+        state.projectsData = data;
+        updateProjectsDoor();
+        if (state.view === 'projects') renderProjects();
+      } catch (e) {
+        if (!quiet) notify(e.message, true);
+      }
+    }
+    function updateProjectsDoor() {
+      const data = state.projectsData;
+      const apps = data?.apps || [];
+      const waiting = (data?.proposals || []).length + apps.filter(a => a.activeRun?.state === 'awaiting_ship').length;
+      const running = apps.filter(a => a.activeRun && !['completed','failed','rolled_back','awaiting_ship'].includes(a.activeRun.state)).length;
+      const sub = $('projects-door-sub'), badge = $('projects-door-badge');
+      sub.textContent = waiting ? t("Ждёт решения: {0}", waiting) : running ? t("Идёт сборка: {0}", running) : apps.length ? t("Проектов: {0}", apps.length) : t("Prompt to ship");
+      badge.hidden = !(waiting || running);
+      if (waiting) { badge.className = 'sign-badge needs'; badge.textContent = '! ' + waiting; }
+      else if (running) { badge.className = 'sign-badge working'; badge.textContent = String(running); }
+    }
+    function renderProjects() {
+      const root = $('projects-view');
+      const data = state.projectsData || { apps: [], proposals: [], runs: [] };
+      root.replaceChildren();
+      if (state.activeProjectId) {
+        const app = (data.apps || []).find(a => a.id === state.activeProjectId);
+        if (app) { renderProjectDetail(root, app); return; }
+        state.activeProjectId = null;
+      }
+      const head = element('div', '', 'projects-head');
+      const titleBox = element('div');
+      titleBox.append(element('h1', t("Проекты")), element('p', t("Выберите проект, опишите задачу, проверьте план и выкатите обновление.")));
+      const refreshBtn = element('button', t("Обновить"), 'secondary'); refreshBtn.onclick = () => void loadProjects(false);
+      head.append(titleBox, refreshBtn); root.append(head);
+
+      const waitingProposals = data.proposals || [];
+      const awaitingShip = (data.apps || []).filter(a => a.activeRun?.state === 'awaiting_ship');
+      if (waitingProposals.length || awaitingShip.length) {
+        const sec = element('div', '', 'projects-grid');
+        for (const p of waitingProposals) {
+          const card = element('div', '', 'project-card attention');
+          const top = element('div', '', 'project-card-top');
+          top.append(element('h3', p.appId + ' · v' + p.version, 'project-card-title'), element('span', '! ' + p.provider.toUpperCase(), 'sign-badge needs'));
+          card.append(top, element('div', p.goal), element('div', p.repo + ' · ' + p.targets.join(', '), 'project-card-repo'));
+          const actions = element('div', '', 'project-actions');
+          const ok = element('button', t("Одобрить и собрать"), 'primary');
+          ok.onclick = async () => { ok.disabled = true; try { await api('/v1/projects/proposals/' + encodeURIComponent(p.id) + '/decide', { method:'POST', body: JSON.stringify({ version: p.version, action: 'approve' }) }); await loadProjects(false); } catch(e) { notify(e.message, true); ok.disabled = false; } };
+          const cancel = element('button', t("Отменить"), 'secondary');
+          cancel.onclick = async () => { cancel.disabled = true; try { await api('/v1/projects/proposals/' + encodeURIComponent(p.id) + '/decide', { method:'POST', body: JSON.stringify({ version: p.version, action: 'cancel' }) }); await loadProjects(false); } catch(e) { notify(e.message, true); cancel.disabled = false; } };
+          actions.append(ok, cancel); card.append(actions); sec.append(card);
+        }
+        for (const app of awaitingShip) {
+          const run = app.activeRun;
+          const card = element('div', '', 'project-card attention');
+          const top = element('div', '', 'project-card-top');
+          top.append(element('h3', app.name + ' · Ready to ship', 'project-card-title'), element('span', '! SHIP', 'sign-badge needs'));
+          card.append(top);
+          if (run.diffSummary) card.append(element('div', run.diffSummary));
+          card.append(progressBar(run.state));
+          const actions = element('div', '', 'project-actions');
+          const ship = element('button', t("Выкатить в прод"), 'primary');
+          ship.onclick = async () => { ship.disabled = true; try { await api('/v1/projects/runs/' + encodeURIComponent(run.id) + '/ship', { method:'POST', body: '{}' }); await loadProjects(false); } catch(e) { notify(e.message, true); ship.disabled = false; } };
+          actions.append(ship);
+          if (run.previewUrl) { const a = element('a', 'Preview', 'secondary'); a.href = run.previewUrl; a.target = '_blank'; a.rel = 'noreferrer'; actions.append(a); }
+          if (run.pullUrl) { const a = element('a', 'PR', 'secondary'); a.href = run.pullUrl; a.target = '_blank'; a.rel = 'noreferrer'; actions.append(a); }
+          card.append(actions); sec.append(card);
+        }
+        root.append(sec);
+      }
+
+      const filters = element('div', '', 'projects-filters');
+      for (const [key, label] of [['all', t("Все")], ['waiting', t("Ждут")], ['running', t("В работе")]]) {
+        const b = element('button', label); b.type = 'button'; b.setAttribute('aria-pressed', String(state.projectsFilter === key));
+        b.onclick = () => { state.projectsFilter = key; renderProjects(); };
+        filters.append(b);
+      }
+      root.append(filters);
+
+      const grid = element('div', '', 'projects-grid');
+      const list = (data.apps || []).filter(app => {
+        if (state.projectsFilter === 'waiting') return app.pendingProposals.length || app.activeRun?.state === 'awaiting_ship';
+        if (state.projectsFilter === 'running') return app.activeRun && !['completed','failed','rolled_back','awaiting_ship'].includes(app.activeRun.state);
+        return true;
+      });
+      if (!list.length) {
+        const empty = element('div', '', 'project-card');
+        empty.append(element('h3', t("Нет проектов по фильтру"), 'project-card-title'), element('div', t("Подключите GitHub App или проект на OpenStrudel Home."), 'project-card-repo'));
+        grid.append(empty);
+      }
+      for (const app of list) {
+        const card = element('button', '', 'project-card clickable'); card.type = 'button'; card.dataset.projectId = app.id;
+        const top = element('div', '', 'project-card-top');
+        const info = element('div'); info.append(element('h3', app.name, 'project-card-title'), element('div', app.repo, 'project-card-repo'));
+        const badge = element('span', '', 'sign-badge');
+        if (app.pendingProposals.length || app.activeRun?.state === 'awaiting_ship') { badge.className = 'sign-badge needs'; badge.textContent = '!'; }
+        else if (app.activeRun && !['completed','failed','rolled_back'].includes(app.activeRun.state)) { badge.className = 'sign-badge working'; badge.textContent = app.activeRun.state; }
+        else if (app.recentRuns[0]?.state === 'failed') { badge.className = 'sign-badge failed'; badge.textContent = '×'; }
+        else { badge.className = 'sign-badge done'; badge.textContent = '✓'; }
+        top.append(info, badge); card.append(top);
+        const chips = element('div', '', 'project-chips');
+        for (const tgt of (app.targets || []).slice(0, 5)) chips.append(element('span', targetBadge(tgt), 'chip'));
+        if (app.environments?.devUrl) chips.append(element('span', 'DEV', 'chip dev'));
+        if (app.environments?.prodUrl) chips.append(element('span', 'PROD', 'chip prod'));
+        card.append(chips);
+        if (app.activeRun) card.append(progressBar(app.activeRun.state));
+        card.onclick = () => { state.activeProjectId = app.id; renderProjects(); };
+        grid.append(card);
+      }
+      root.append(grid);
+    }
+    function renderProjectDetail(root, app) {
+      const backBtn = element('button', '← ' + t("Все проекты"), 'secondary'); backBtn.onclick = () => { state.activeProjectId = null; renderProjects(); };
+      const head = element('div', '', 'projects-head');
+      const titleBox = element('div'); titleBox.append(element('h1', app.name), element('p', app.repo + ' · ' + app.defaultBranch));
+      head.append(titleBox, backBtn); root.append(head);
+
+      if (app.environments?.devUrl || app.environments?.prodUrl) {
+        const envs = element('div', '', 'project-actions');
+        if (app.environments.devUrl) { const a = element('a', 'Dev Preview ↗', 'secondary'); a.href = app.environments.devUrl; a.target = '_blank'; a.rel = 'noreferrer'; envs.append(a); }
+        if (app.environments.prodUrl) { const a = element('a', 'Production ↗', 'secondary'); a.href = app.environments.prodUrl; a.target = '_blank'; a.rel = 'noreferrer'; envs.append(a); }
+        root.append(envs);
+      }
+
+      const composer = element('div', '', 'project-card');
+      composer.append(element('h3', t("Что изменить?"), 'project-card-title'));
+      const goalInput = element('textarea', '', 'field'); goalInput.rows = 3; goalInput.placeholder = t("Опишите задачу для проекта…"); goalInput.id = 'project-goal-input';
+      const chosenTargets = new Set([app.targets[0]?.name].filter(Boolean));
+      const targetRow = element('div', '', 'project-chips');
+      for (const tgt of app.targets || []) {
+        const b = element('button', targetBadge(tgt), 'chip' + (chosenTargets.has(tgt.name) ? ' selected' : ''));
+        b.type = 'button';
+        b.onclick = () => { if (chosenTargets.has(tgt.name) && chosenTargets.size > 1) chosenTargets.delete(tgt.name); else chosenTargets.add(tgt.name); b.classList.toggle('selected', chosenTargets.has(tgt.name)); };
+        targetRow.append(b);
+      }
+      let chosenProvider = app.allowedProviders?.[0] || 'codex';
+      const provRow = element('div', '', 'projects-filters');
+      for (const p of app.allowedProviders || ['codex', 'claude']) {
+        const b = element('button', p === 'claude' ? 'Claude Code' : 'Codex'); b.type = 'button'; b.setAttribute('aria-pressed', String(chosenProvider === p));
+        b.onclick = () => { chosenProvider = p; [...provRow.children].forEach(c => c.setAttribute('aria-pressed', String(c === b))); };
+        provRow.append(b);
+      }
+      const proposeBtn = element('button', t("Предложить план"), 'primary'); proposeBtn.id = 'project-propose-btn';
+      proposeBtn.onclick = async () => {
+        const goal = goalInput.value.trim(); if (!goal) return;
+        proposeBtn.disabled = true;
+        try {
+          await api('/v1/projects/' + encodeURIComponent(app.id) + '/propose', { method:'POST', body: JSON.stringify({ goal, targets: [...chosenTargets], provider: chosenProvider }) });
+          goalInput.value = '';
+          await loadProjects(false);
+        } catch (e) { notify(e.message, true); } finally { proposeBtn.disabled = false; }
+      };
+      composer.append(goalInput, targetRow, provRow, proposeBtn);
+      root.append(composer);
+
+      for (const p of app.pendingProposals || []) {
+        const card = element('div', '', 'project-card attention');
+        card.append(element('h3', 'Plan v' + p.version + ' · ' + p.provider.toUpperCase(), 'project-card-title'), element('div', p.goal));
+        const actions = element('div', '', 'project-actions');
+        const ok = element('button', t("Одобрить и собрать"), 'primary');
+        ok.onclick = async () => { ok.disabled = true; await api('/v1/projects/proposals/' + encodeURIComponent(p.id) + '/decide', { method:'POST', body: JSON.stringify({ version: p.version, action: 'approve' }) }); await loadProjects(false); };
+        const cancel = element('button', t("Отменить"), 'secondary');
+        cancel.onclick = async () => { cancel.disabled = true; await api('/v1/projects/proposals/' + encodeURIComponent(p.id) + '/decide', { method:'POST', body: JSON.stringify({ version: p.version, action: 'cancel' }) }); await loadProjects(false); };
+        actions.append(ok, cancel); card.append(actions); root.append(card);
+      }
+
+      for (const run of app.recentRuns || []) {
+        const card = element('div', '', 'project-card');
+        const top = element('div', '', 'project-card-top');
+        top.append(element('h3', run.state + ' · ' + run.provider.toUpperCase(), 'project-card-title'), element('span', run.targets.join(', '), 'project-card-repo'));
+        card.append(top, progressBar(run.state));
+        if (run.detail) card.append(element('div', run.detail));
+        if (run.diffSummary) card.append(element('div', run.diffSummary, 'project-card-repo'));
+        const actions = element('div', '', 'project-actions');
+        if (run.state === 'awaiting_ship') {
+          const ship = element('button', t("Выкатить в прод"), 'primary');
+          ship.onclick = async () => { ship.disabled = true; await api('/v1/projects/runs/' + encodeURIComponent(run.id) + '/ship', { method:'POST', body: '{}' }); await loadProjects(false); };
+          actions.append(ship);
+        }
+        if (run.previewUrl) { const a = element('a', 'Preview ↗', 'secondary'); a.href = run.previewUrl; a.target = '_blank'; a.rel = 'noreferrer'; actions.append(a); }
+        if (run.prodUrl) { const a = element('a', 'Prod ↗', 'secondary'); a.href = run.prodUrl; a.target = '_blank'; a.rel = 'noreferrer'; actions.append(a); }
+        if (run.pullUrl) { const a = element('a', 'PR #' + (run.pullNumber || ''), 'secondary'); a.href = run.pullUrl; a.target = '_blank'; a.rel = 'noreferrer'; actions.append(a); }
+        if (['completed','dispatched','failed'].includes(run.state)) {
+          const rb = element('button', t("Откатить"), 'quiet-btn');
+          rb.onclick = async () => { if (!confirm(t("Откатить эту выкатку?"))) return; rb.disabled = true; await api('/v1/projects/runs/' + encodeURIComponent(run.id) + '/rollback', { method:'POST', body: JSON.stringify({ reason: 'Owner rollback from Web UI' }) }); await loadProjects(false); };
+          actions.append(rb);
+        }
+        if (actions.children.length) card.append(actions);
+        if (run.checksOutput || run.events?.length) {
+          const details = document.createElement('details');
+          details.append(element('summary', t("Журнал и проверки")));
+          const logText = [run.checksOutput, ...(run.events || []).map(e => '[' + e.phase + '] ' + e.message)].filter(Boolean).join('\n');
+          details.append(element('pre', logText, 'project-log'));
+          card.append(details);
+        }
+        root.append(card);
+      }
+    }
+    $('projects-door').onclick = () => { state.view = 'projects'; state.activeProjectId = null; syncView(); void loadProjects(false); };
+    async function refresh() { try { const [health, profiles, integrations, devices] = await Promise.all([api('/health'), api('/v1/profiles'), api('/v1/integrations'), api('/v1/devices').catch(() => null)]); state.unreachable=false; state.homeId=health.homeId;state.nodeId=health.nodeId;state.archiveEncryption=health.agentArchiveEncryption; state.hostingOrigin=health.hostingOrigin; state.archiveVersion = health.agentArchiveVersion; state.appearanceVersion=health.agentAppearanceVersion; state.turnControl=health.turnControlVersion===1; state.conversationModels=health.conversationModelsVersion===1; state.importedChats = profiles.importedConversations || []; state.profiles = profiles.profiles || []; state.telegram = integrations.telegram; if (devices?.devices) state.devices = devices.devices; renderAgents(); paintHeader(); await loadConversation(); void loadProjects(true); if ($('connection-notice').hasAttribute('data-loading')) notify(''); } catch (error) { state.unreachable = !error.status || error.status >= 500; await checkOutbox();renderAgents();paintHeader();renderMessages();notify(error.message, true); if(error.moved && !state.showedMoved) { state.showedMoved=true; const page=modalPage(t("Подключение изменилось"),t("Приложения переподключатся автоматически. Для браузера создайте новое приглашение на новом устройстве.")); const link=element('a',t("Открыть устройство")); const url=new URL(error.moved.url); if(url.protocol==='https:') { link.href=url.href;link.rel='noreferrer';page.content.append(link); } } } }
     /* The reply the employee is working on now; an empty field turns Send into Stop for it, as on the Mac. */
     const runningMessage = () => state.turnControl ? state.messages.find(m => m.channel === 'api' && m.direction === 'inbound' && m.status === 'running' && !m.replyToId) : null;
     /* The empty field follows the interface so its placeholder lines up; typed text takes its own direction.

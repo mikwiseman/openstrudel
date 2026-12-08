@@ -320,6 +320,8 @@ export class HttpApi {
     if (request.method === "GET" && ["/strudel-cream.png", "/strudel-graphite.png"].includes(path)) { await this.asset(response, path.slice(1), "image/png"); return; }
     if (request.method === "GET" && path === "/agent-characters.js") { await this.asset(response, "agent-characters.js", "text/javascript; charset=utf-8"); return; }
     if (request.method === "GET" && path === "/markdown.js") { await this.asset(response, "markdown.js", "text/javascript; charset=utf-8"); return; }
+    if (request.method === "GET" && path === "/bauspiel-tokens.css") { await this.asset(response, "bauspiel-tokens.css", "text/css; charset=utf-8"); return; }
+    if (request.method === "GET" && /^\/fonts\/GeologicaBauspiel-(Bold|ExtraBold)\.woff2$/.test(path)) { await this.asset(response, path.slice(1), "font/woff2"); return; }
     if (request.method === "GET" && /^\/characters\/(main|coil|fold|knot|curl|wave|pillow)\.png$/.test(path)) { await this.asset(response, path.slice(1), "image/png"); return; }
     if (DAILY_METRICS_PATHS.includes(path)) { await this.handleDailyMetrics(request, response, path); return; }
     let counted = false;
@@ -342,6 +344,24 @@ export class HttpApi {
           const event=request.headers["x-github-event"],signature=request.headers["x-hub-signature-256"];
           if(project) await receiveProjectDelivery(this.store,project[1]!,typeof event==="string"?event:undefined,body,typeof signature==="string"?signature:undefined);
           else await receiveCloudStatus(this.store,typeof event==="string"?event:undefined,body,typeof signature==="string"?signature:undefined);
+          // Correlate verified GitHub delivery status onto AppUpdater runs as well.
+          try {
+            const payload = JSON.parse(body.toString("utf8")) as any;
+            const repoName = project?.[1] ?? payload?.repository?.full_name;
+            const sha = payload?.sha ?? payload?.deployment?.sha ?? payload?.workflow_run?.head_sha;
+            const rawState = payload?.state ?? payload?.deployment_status?.state ?? payload?.workflow_run?.conclusion;
+            const liveUrl = payload?.target_url ?? payload?.deployment_status?.environment_url ?? payload?.deployment_status?.target_url ?? payload?.workflow_run?.html_url;
+            if (repoName && rawState && this.messages.appUpdater) {
+              const state = ["success"].includes(rawState) ? "completed" : ["failure", "error", "cancelled", "timed_out"].includes(rawState) ? "failed" : "dispatched";
+              this.messages.appUpdater.ingestDeliveryEvent({
+                repo: String(repoName),
+                ...(typeof sha === "string" ? { commitSha: sha } : {}),
+                state,
+                detail: String(payload?.description ?? payload?.deployment_status?.description ?? `${String(event ?? "webhook")}: ${rawState}`),
+                ...(typeof liveUrl === "string" && /^https:\/\//.test(liveUrl) ? { url: liveUrl } : {}),
+              });
+            }
+          } catch { /* best-effort correlation after verified webhook */ }
           this.send(response,200,{accepted:true});return;
         }
         if (this.gmailPush && this.gmailPush.config.sourceId === sourceHook[1]) {
@@ -445,6 +465,93 @@ export class HttpApi {
         const result = request.method === "GET" ? this.messages.projects.read(canManageAccount)
           : await this.messages.projects.save(await this.body(request), canManageAccount);
         this.send(response, 200, result); return;
+      }
+      // Universal prompt-to-ship Projects API (iOS, macOS, Android, Web)
+      if (path === "/v1/projects" && request.method === "GET") {
+        if (!canManageAccount) throw new HomeError("Проекты доступны владельцу устройства.", 403);
+        if (!this.messages.appUpdater) { this.send(response, 200, { apps: [], proposals: [], runs: [] }); return; }
+        this.send(response, 200, await this.messages.appUpdater.overview()); return;
+      }
+      if (path === "/v1/projects" && request.method === "POST") {
+        if (!canManageAccount) throw new HomeError("Проекты настраивает владелец устройства.", 403);
+        if (!this.messages.appUpdater) throw new HomeError("Project updater unavailable.", 503);
+        const body = await this.body(request, 64 * 1024);
+        const appId = typeof body.id === "string" ? body.id.trim() : "";
+        const spec = body.spec as any;
+        if (!appId || !spec || typeof spec !== "object") throw new HomeError("Provide id and spec.");
+        this.messages.appUpdater.registerApp(appId, spec);
+        this.send(response, 200, await this.messages.appUpdater.overview()); return;
+      }
+      const projectPropose = path.match(/^\/v1\/projects\/([a-z0-9][a-z0-9-]{0,48})\/propose$/);
+      if (projectPropose && request.method === "POST") {
+        if (!canManageAccount) throw new HomeError("Изменять проекты может владелец устройства.", 403);
+        if (!this.messages.appUpdater) throw new HomeError("Project updater unavailable.", 503);
+        const body = await this.body(request, 64 * 1024);
+        const mainConv = this.store.getOrCreateConversation({ channel: "api", externalId: "main", title: "OpenStrudel" });
+        const conversationId = typeof body.conversationId === "string" && body.conversationId.trim() ? body.conversationId.trim() : mainConv.id;
+        const turn = {
+          conversationId,
+          messageId: `ui_${Date.now()}`,
+          channel: "api" as const,
+          byOwner: true,
+          access: true,
+          ...(typeof body.deviceId === "string" ? { deviceId: body.deviceId } : {}),
+        };
+        const proposal = this.messages.appUpdater.propose(turn, {
+          appId: projectPropose[1]!,
+          goal: typeof body.goal === "string" ? body.goal : "",
+          targets: Array.isArray(body.targets) ? body.targets.map(String) : undefined,
+          provider: body.provider === "claude" ? "claude" : body.provider === "codex" ? "codex" : undefined,
+          replaces: typeof body.replaces === "string" ? body.replaces : null,
+        });
+        if (body.autoApprove === true) {
+          const decided = await this.messages.appUpdater.approveOrCancel(turn, { proposalId: proposal.id, version: proposal.version, action: "approve" });
+          this.send(response, 200, decided); return;
+        }
+        this.send(response, 201, { proposal }); return;
+      }
+      const proposalDecide = path.match(/^\/v1\/projects\/proposals\/([a-zA-Z0-9_-]+)\/decide$/);
+      if (proposalDecide && request.method === "POST") {
+        if (!canManageAccount) throw new HomeError("Подтверждать планы может владелец устройства.", 403);
+        if (!this.messages.appUpdater) throw new HomeError("Project updater unavailable.", 503);
+        const body = await this.body(request, 64 * 1024);
+        const existing = this.messages.appUpdater.getProposal(proposalDecide[1]!);
+        if (!existing) throw new HomeError("План не найден.", 404);
+        const turn = { conversationId: existing.conversationId, messageId: `ui_${Date.now()}`, channel: "api" as const, byOwner: true, access: true };
+        if (body.action === "edit") {
+          const updated = this.messages.appUpdater.propose(turn, {
+            appId: existing.appId,
+            goal: typeof body.goal === "string" ? body.goal : existing.goal,
+            targets: Array.isArray(body.targets) ? body.targets.map(String) : existing.targets,
+            provider: body.provider === "claude" ? "claude" : body.provider === "codex" ? "codex" : existing.provider,
+            replaces: existing.id,
+          });
+          this.send(response, 200, { proposal: updated }); return;
+        }
+        const decided = await this.messages.appUpdater.approveOrCancel(turn, {
+          proposalId: existing.id,
+          version: typeof body.version === "number" ? body.version : existing.version,
+          action: body.action === "cancel" ? "cancel" : "approve",
+        });
+        this.send(response, 200, decided); return;
+      }
+      const projectRun = path.match(/^\/v1\/projects\/runs\/([a-zA-Z0-9_-]+)$/);
+      if (projectRun && request.method === "GET") {
+        if (!canManageAccount) throw new HomeError("Статус сборок доступен владельцу устройства.", 403);
+        const job = this.messages.appUpdater?.getJob(projectRun[1]!);
+        if (!job) throw new HomeError("Запуск не найден.", 404);
+        this.send(response, 200, { run: job }); return;
+      }
+      const projectRunAction = path.match(/^\/v1\/projects\/runs\/([a-zA-Z0-9_-]+)\/(ship|rollback)$/);
+      if (projectRunAction && request.method === "POST") {
+        if (!canManageAccount) throw new HomeError("Управлять выкаткой может владелец устройства.", 403);
+        if (!this.messages.appUpdater) throw new HomeError("Project updater unavailable.", 503);
+        const body = await this.body(request, 32 * 1024);
+        const turn = { conversationId: "*", messageId: `ui_${Date.now()}`, channel: "api" as const, byOwner: true, access: true };
+        const run = projectRunAction[2] === "ship"
+          ? await this.messages.appUpdater.shipJob(turn, projectRunAction[1]!)
+          : await this.messages.appUpdater.rollbackJob(turn, projectRunAction[1]!, typeof body.reason === "string" ? body.reason : undefined);
+        this.send(response, 200, { run }); return;
       }
       const employeeProject = path.match(/^\/v1\/profiles\/([^/]+)\/project$/);
       if (employeeProject && request.method === "POST") {

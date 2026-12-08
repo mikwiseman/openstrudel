@@ -1,16 +1,16 @@
 import SwiftUI
 
-/// Semantic colors with light, dark and increased-contrast variants (docs/design-system.md).
-/// The canvas is warm paper; sheets, forms and popovers keep system backgrounds.
+/// Semantic colors backed by Bauspiel (design/tokens.json) with light, dark and high-contrast variants.
+/// Warm lime-wash paper (#FBFAF6 / #161616), soft warm blocks (#E9E5DA / #302F2B), and four functional signs.
 enum AppTheme {
     static let canvas = Color("CanvasColor")
     /// A quiet fill on the paper: code blocks, file chips, source capsules, secondary buttons, other people's messages.
     static let surface = Color("SurfaceColor")
-    /// The face of a card or a data tile: white on the paper, a step above the canvas in dark.
+    /// The face of a card or a data tile: warm block on the paper.
     static let tile = Color("TileColor")
     /// The person's bubble is ink, light in dark; its words use `canvas`.
     static let userBubble = Color("UserBubbleColor")
-    /// Hairlines and rules only, never an input border.
+    /// Hairlines and contrast edges.
     static let separator = Color("SeparatorColor")
     /// The neutral system accent: focus, switches and checkboxes.
     static let accent = Color("AccentColor")
@@ -19,11 +19,13 @@ enum AppTheme {
     static let secondaryText = Color("SecondaryText")
     /// Times and date lines that only place a thing in the day.
     static let faint = Color("FaintText")
-    /// The one signal colour: something new, someone working, the arrow of a story's view.
+    /// Blue Bauhaus signal: something new, someone working, live build, the arrow of a story's view.
     static let signal = Color("SignalColor")
-    /// The signal as words or a glyph: a darker step in light, so it reads at 4.5 : 1 on the paper. Dots and rings keep `signal`.
+    /// Signal text at >= 4.5:1 on paper.
     static let signalText = Color("SignalText")
+    /// Amber/yellow attention text.
     static let warning = Color("WarningText")
+    /// Red voice / destructive text.
     static let destructive = Color("DestructiveText")
 }
 
@@ -36,48 +38,40 @@ extension AgentAppearance {
     }
 }
 
-/// One superfamily: SF for the interface and reading, SF Rounded for display, SF Mono for code.
-/// Hebrew falls back to SF Hebrew and SF Hebrew Rounded by itself.
+/// Bauspiel typography: Geologica Bauspiel Bold for display, headlines, labels and buttons;
+/// Geologica Bauspiel Light on iOS and SF Regular on macOS for reading; SF Mono for code.
 enum AppTypography {
-    /// Page titles, welcome and onboarding: SF semibold, set tight with `displayTracking`.
+    /// Page titles, welcome and onboarding: Geologica Bauspiel Bold.
     static var display: Font {
-        #if os(macOS)
-        .system(size: 26, weight: .semibold)
-        #else
-        .system(.title, weight: .semibold)
-        #endif
+        Bauspiel.Typography.display.font()
     }
-    /// Editorial headlines and tile titles: New York medium.
+    /// Editorial headlines and tile titles: Geologica Bauspiel Bold at the requested editorial size.
     static func serif(_ mac: CGFloat, _ style: Font.TextStyle, weight: Font.Weight = .medium) -> Font {
         #if os(macOS)
-        .system(size: mac, weight: weight, design: .serif)
+        .custom(weight == .bold || weight == .heavy ? Bauspiel.Typography.labelFaceBoldText : Bauspiel.Typography.labelFace, size: mac)
         #else
-        .system(style, design: .serif, weight: weight)
+        let size: CGFloat = switch style {
+        case .largeTitle: 32
+        case .title: 26
+        case .title2: 22
+        case .title3: 19
+        case .headline: 17
+        default: 16
+        }
+        return .custom(weight == .bold || weight == .heavy ? Bauspiel.Typography.labelFaceBoldText : Bauspiel.Typography.labelFace, size: size, relativeTo: style)
         #endif
     }
-    /// The small sentence-case label over a tile or a section.
+    /// The small label over a tile or a section: Geologica Bauspiel Bold.
     static var label: Font {
-        #if os(macOS)
-        .system(size: 12, weight: .semibold)
-        #else
-        .caption.weight(.semibold)
-        #endif
+        Bauspiel.Typography.smallLabel.font()
     }
-    /// Sheet and pane titles inside content.
+    /// Sheet and pane titles inside content: Geologica Bauspiel Bold.
     static var title: Font {
-        #if os(macOS)
-        .title2.weight(.semibold)
-        #else
-        .title3.weight(.semibold)
-        #endif
+        Bauspiel.Typography.title.font()
     }
     /// Messages, the composer and long editable text. Pair with `readingLineSpacing`.
     static var reading: Font {
-        #if os(macOS)
-        .system(size: 15)
-        #else
-        .body
-        #endif
+        Bauspiel.Typography.wordsSmall.font()
     }
     static var readingLineSpacing: CGFloat {
         #if os(macOS)
@@ -87,14 +81,12 @@ enum AppTypography {
         #endif
     }
     /// Rows, labels, buttons and settings.
-    static let interface: Font = .body
+    static var interface: Font {
+        Bauspiel.Typography.body.font()
+    }
     /// Time clusters, status, file sizes and captions.
     static var meta: Font {
-        #if os(macOS)
-        .subheadline
-        #else
-        .footnote
-        #endif
+        Bauspiel.Typography.meta.font()
     }
     /// Code blocks and inline code. Pair with `codeLineSpacing`.
     static var code: Font {
@@ -115,7 +107,7 @@ enum AppTypography {
     // Earlier names, kept until every surface reads the roles above.
     static var welcome: Font { display }
     static var emptyTitle: Font { display }
-    static var sidebarTitle: Font { interface.weight(.medium) }
+    static var sidebarTitle: Font { Bauspiel.Typography.label.font() }
     static var sidebarDetail: Font { interface }
     static var chat: Font { reading }
 }
@@ -125,16 +117,16 @@ enum Layout {
     static let column: CGFloat = 560
 }
 
-/// Concentric radii: an inner shape's radius is the outer radius minus the padding between them.
+/// Crisp Bauspiel radii: 1.5 / 3 / 6 / 12 pt flat blocks, zero pillowy rounding.
 enum Radius {
-    static let control: CGFloat = 8
-    static let card: CGFloat = 12
-    static let bubble: CGFloat = 24
+    static let control: CGFloat = Bauspiel.Radius.block
+    static let card: CGFloat = Bauspiel.Radius.large
+    static let bubble: CGFloat = Bauspiel.Radius.large
     /// The corner of a bubble that points at its author.
-    static let bubbleTail: CGFloat = 8
-    static let composer: CGFloat = 26
-    /// Cards in the transcript: questions, approvals, files.
-    static let cardTile: CGFloat = 28
+    static let bubbleTail: CGFloat = Bauspiel.Radius.small
+    static let composer: CGFloat = Bauspiel.Radius.large
+    /// Cards in the transcript and home: questions, approvals, files.
+    static let cardTile: CGFloat = Bauspiel.Radius.large
 }
 
 enum AvatarSize {
@@ -186,9 +178,9 @@ extension View {
         }
     }
 
-    /// The soft two-layer shadow under a tile or a card; none where the reader asked for more contrast.
+    /// Bauspiel is flat colour on warm paper: zero blurry drop shadows.
     func tileShadow(_ strength: Double = 1) -> some View {
-        shadow(color: .black.opacity(0.10 * strength), radius: 13, y: 10).shadow(color: .black.opacity(0.05 * strength), radius: 2, y: 1)
+        self
     }
 }
 
@@ -243,14 +235,15 @@ private struct ReadableActionButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         let destructive = configuration.role == .destructive
-        let shape = RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: Bauspiel.Radius.block, style: .continuous)
         configuration.label
+            .bauspiel(Bauspiel.Typography.label)
             .fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, 8)
+            .padding(.horizontal, 12)
             .padding(.vertical, 12)
             .frame(maxWidth: .infinity, minHeight: 44)
-            .foregroundStyle(destructive ? AppTheme.destructive : AppTheme.accentText)
-            .background((destructive ? AppTheme.destructive : AppTheme.accent).opacity(configuration.isPressed ? 0.22 : 0.10), in: shape)
+            .foregroundStyle(destructive ? AppTheme.destructive : Bauspiel.Palette.ink)
+            .background(configuration.isPressed ? Bauspiel.Palette.soft3 : Bauspiel.Palette.soft, in: shape)
             .contentShape(shape)
             .opacity(isEnabled ? 1 : 0.5)
     }

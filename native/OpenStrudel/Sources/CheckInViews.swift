@@ -228,7 +228,11 @@ private struct PersonCard: View {
         .padding(TileMetrics.padding)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(AppTheme.tile, in: shape)
-        .overlay { shape.strokeBorder(contrast == .increased ? AnyShapeStyle(AppTheme.separator) : AnyShapeStyle(.white.opacity(0.18)), lineWidth: 1) }
+        .overlay {
+            if contrast == .increased {
+                shape.strokeBorder(Bauspiel.Palette.edge, lineWidth: Bauspiel.Line.contrastEdge)
+            }
+        }
         .tileShadow()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(person.name)

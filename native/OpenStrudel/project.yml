@@ -17,7 +17,7 @@ settings:
   SWIFT_VERSION: "6.0"
   DEVELOPMENT_TEAM: R4A779QVVY
   MARKETING_VERSION: "1.0"
-  CURRENT_PROJECT_VERSION: 73
+  CURRENT_PROJECT_VERSION: 74
   ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
 targets:
   OpenStrudel iOS:
@@ -60,6 +60,11 @@ targets:
         UILaunchScreen:
           # The paper from the first frame: no white flash before the home.
           UIColorName: CanvasColor
+        UIAppFonts:
+          - GeologicaBauspiel-Bold.ttf
+          - GeologicaBauspiel-ExtraBold.ttf
+          - GeologicaBauspiel-Light.ttf
+          - GeologicaBauspiel-Medium.ttf
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
         UISupportedInterfaceOrientations:
@@ -81,6 +86,16 @@ targets:
       - path: Localizations
         buildPhase: resources
       - path: ../../scripts/cloud-init.sh
+        buildPhase: resources
+      - path: ../../design/fonts/GeologicaBauspiel-Bold.ttf
+        buildPhase: resources
+      - path: ../../design/fonts/GeologicaBauspiel-ExtraBold.ttf
+        buildPhase: resources
+      - path: ../../design/fonts/GeologicaBauspiel-Light.ttf
+        buildPhase: resources
+      - path: ../../design/fonts/GeologicaBauspiel-Medium.ttf
+        buildPhase: resources
+      - path: ../../design/fonts/OFL.txt
         buildPhase: resources
     settings:
       PRODUCT_BUNDLE_IDENTIFIER: is.openstrudel.ios
@@ -117,6 +132,7 @@ targets:
       path: macOS-Info.plist
       properties:
         CFBundleDisplayName: OpenStrudel
+        ATSApplicationFontsPath: "."
         SUFeedURL: https://waiwai.is/openstrudel/updates/appcast.xml
         NSLocalNetworkUsageDescription: Connect to your Mac or server to open your assistants and conversations.
         NSMicrophoneUsageDescription: Record speech and transcribe it with your chosen service.
@@ -155,6 +171,16 @@ targets:
         buildPhase: resources
       - path: ../../scripts/agentmetal-firewall.sh
         buildPhase: resources
+      - path: ../../design/fonts/GeologicaBauspiel-Bold.ttf
+        buildPhase: resources
+      - path: ../../design/fonts/GeologicaBauspiel-ExtraBold.ttf
+        buildPhase: resources
+      - path: ../../design/fonts/GeologicaBauspiel-Light.ttf
+        buildPhase: resources
+      - path: ../../design/fonts/GeologicaBauspiel-Medium.ttf
+        buildPhase: resources
+      - path: ../../design/fonts/OFL.txt
+        buildPhase: resources
     settings:
       PRODUCT_BUNDLE_IDENTIFIER: is.openstrudel.mac
       ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
@@ -175,6 +201,9 @@ targets:
       - path: Sources/MessagePages.swift
       - path: Sources/MessageContent.swift
       - path: Sources/AppTheme.swift
+      - path: Sources/BauspielTokens.swift
+      - path: Sources/BauspielBlocks.swift
+      - path: Sources/ProjectsModel.swift
       - path: Sources/ChatMedia.swift
       - path: Sources/AttachmentImport.swift
       - path: Sources/ComposerTextField.swift

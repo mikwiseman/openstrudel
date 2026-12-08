@@ -23,6 +23,7 @@ const job = z.object({
   goal:z.string().trim().min(1).max(12000), change:z.boolean(), release:z.enum(["project","aigid"]),
   gitToken:z.string().min(1), files:z.array(attachment).max(24),
   selection:z.object({model:z.string().nullable().optional(),reasoningEffort:z.string().nullable().optional()}),
+  provider:z.enum(["codex","claude"]).optional(),
 });
 export type WorkerJob = z.infer<typeof job>;
 export const validateWorkerJob = (value:unknown) => job.parse(value);

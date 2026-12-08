@@ -13,13 +13,9 @@ enum NewsType {
     static var quiet: Font { ReaderLine.font }
     /// The small name over a group of stories.
     static var head: Font { ReaderLine.font.weight(.semibold) }
-    /// The day at the top of a desk's page.
+    /// The day at the top of a desk's page: Geologica Bauspiel Bold.
     static var dayTitle: Font {
-        #if os(macOS)
-        .system(size: 28, weight: .semibold)
-        #else
-        .system(.title, weight: .semibold)
-        #endif
+        Bauspiel.Typography.display.font()
     }
 }
 
@@ -166,9 +162,9 @@ struct SourceCapsule: View {
             if let symbol { Image(systemName: symbol).imageScale(.small).foregroundStyle(AppTheme.secondaryText) }
             Text(title).lineLimit(1)
         }
-        .font(NewsType.quiet.weight(.medium)).foregroundStyle(.primary)
+        .font(Bauspiel.Typography.smallLabel.font()).foregroundStyle(Bauspiel.Palette.ink)
         .padding(.horizontal, 12).padding(.vertical, 6)
-        .background(AppTheme.surface, in: Capsule())
+        .background(Bauspiel.Palette.soft, in: RoundedRectangle(cornerRadius: Bauspiel.Radius.block, style: .continuous))
     }
 }
 
@@ -194,7 +190,7 @@ private struct NewsPicture: View {
                 // a wide column would otherwise round a frame wider than the picture and leave its corners square.
                 Image(decorative: image, scale: 1).resizable()
                     .aspectRatio(CGFloat(image.width) / CGFloat(max(image.height, 1)), contentMode: .fit)
-                    .clipShape(.rect(cornerRadius: 28, style: .continuous))
+                    .clipShape(.rect(cornerRadius: Bauspiel.Radius.large, style: .continuous))
                     .tileShadow()
                     .frame(maxHeight: maxHeight)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -677,7 +673,7 @@ private struct NewsLeadStory: View {
         Button(action: open) {
             VStack(alignment: .leading, spacing: 0) {
                 Tile(label: (developed ? "↻ " : "") + newsLine(story, locale: words.language.locale), skin: shown.map { .picture($0) } ?? .paper(tint),
-                     side: .infinity, height: inWords ? nil : NewsLayout.lead, grows: inWords, radius: 40) {
+                     side: .infinity, height: inWords ? nil : NewsLayout.lead, grows: inWords, radius: Bauspiel.Radius.large) {
                     if let figure {
                         VStack(alignment: .leading, spacing: 0) {
                             Text(figure.value).font(.system(size: NewsLayout.leadFigure, weight: .semibold)).tracking(-2).monospacedDigit()
@@ -748,7 +744,7 @@ struct NewsRow: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if let shown {
                     Image(decorative: shown, scale: 1).resizable().scaledToFill()
-                        .frame(width: 72, height: 72).clipShape(.rect(cornerRadius: 18, style: .continuous))
+                        .frame(width: 72, height: 72).clipShape(.rect(cornerRadius: Bauspiel.Radius.large, style: .continuous))
                         .padding(.top, 4).transition(.opacity)
                 }
             }
@@ -788,7 +784,7 @@ private struct NewsAnalysisShelf: View {
 
     private func card(_ item: NewsDesk.Item) -> some View {
         Button { open(item.id) } label: {
-            Tile(label: item.story.section, skin: .ink, side: .infinity, height: 164, radius: 32) {
+            Tile(label: item.story.section, skin: .ink, side: .infinity, height: 164, radius: Bauspiel.Radius.large) {
                 Spacer(minLength: 8)
                 FittedTitle(text: item.story.title, sizes: [21, 19.5, 18, 16.5, 15, 14], lines: 4, most: 5, tracking: -0.2)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -958,7 +954,7 @@ struct NewsDock: View {
                         .frame(width: AskCapsule.height, height: AskCapsule.height)
                 }
             }
-            .contentShape(Capsule())
+            .contentShape(RoundedRectangle(cornerRadius: Bauspiel.Radius.large, style: .continuous))
             .dockGlass()
         }
         .buttonStyle(TilePressStyle())
@@ -973,10 +969,10 @@ struct NewsDock: View {
                 Image(systemName: "square.and.pencil").font(.system(size: AskCapsule.height * 0.33, weight: .medium))
                 Text(post).font(AppTypography.reading.weight(.medium)).lineLimit(1)
             }
-            .foregroundStyle(AppTheme.canvas)
+            .foregroundStyle(Bauspiel.Palette.onInk)
             .padding(.horizontal, 20).frame(minHeight: AskCapsule.height)
-            .background(AppTheme.accentText, in: Capsule())
-            .contentShape(Capsule())
+            .background(Bauspiel.Palette.ink, in: RoundedRectangle(cornerRadius: Bauspiel.Radius.large, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: Bauspiel.Radius.large, style: .continuous))
             // The action keeps its whole name.
             .fixedSize()
         }
@@ -1241,9 +1237,9 @@ struct NewsNumbers: View {
             HStack(alignment: .top, spacing: TileMetrics.gap) {
                 ForEach(Array(numbers.enumerated()), id: \.offset) { index, number in
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(number.value).font(.system(size: TileMetrics.side * 0.2, weight: .semibold)).tracking(-1).monospacedDigit()
+                        Text(number.value).font(.custom(Bauspiel.Typography.labelFace, size: TileMetrics.side * 0.21)).tracking(-0.8).monospacedDigit()
                             .lineLimit(1).minimumScaleFactor(0.5)
-                        Text(number.label).font(AppTypography.label.weight(.regular)).opacity(0.66).lineLimit(4).multilineTextAlignment(.leading)
+                        Text(number.label).font(AppTypography.meta).opacity(0.72).lineLimit(4).multilineTextAlignment(.leading)
                             .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 0)
                     }

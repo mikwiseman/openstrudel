@@ -1,0 +1,193 @@
+#!/usr/bin/env bash
+# Dual-environment personal project deployer (evolved from BBF hackathon bbf-deploy).
+# Keeps production live while building & verifying changes in an isolated -dev container,
+# promotes verified image digests with data snapshots + HTTP healthcheck, and supports 1-command rollback.
+#
+# Usage:
+#   app-deploy <slug> dev      <owner/repo> <ref|pr:N>
+#   app-deploy <slug> prod     <owner/repo> <ref|pr:N>
+#   app-deploy <slug> rollback <owner/repo> [prev]
+set -euo pipefail
+
+SLUG="${1:?slug required}"
+ACTION="${2:?action (dev|prod|rollback) required}"
+REPO="${3:-}"
+REF="${4:-main}"
+
+if ! [[ "$SLUG" =~ ^[a-z0-9][a-z0-9-]{0,48}$ ]]; then
+  echo '{"ok":false,"detail":"Invalid project slug"}' >&2
+  exit 1
+fi
+
+DOMAIN="${APPS_DOMAIN:-apps.waiwai.is}"
+NET="${APPS_NETWORK:-apps}"
+BASE="${APPS_ROOT:-/srv/apps}"
+LOCKS="$BASE/locks"
+STATUS_DIR="$BASE/status"
+mkdir -p "$LOCKS" "$STATUS_DIR" "$BASE/$SLUG/dev/data" "$BASE/$SLUG/prod/data"
+
+exec 9>"$LOCKS/$SLUG.lock"
+flock -x 9
+
+docker network inspect "$NET" >/dev/null 2>&1 || docker network create "$NET" >/dev/null
+
+healthcheck() {
+  local cname="$1"
+  local deadline=$((SECONDS + 90))
+  while [ "$SECONDS" -lt "$deadline" ]; do
+    local running
+    running=$(docker inspect -f '{{.State.Running}}' "$cname" 2>/dev/null || echo false)
+    if [ "$running" != "true" ]; then
+      return 1
+    fi
+    local ip
+    ip=$(docker inspect -f "{{with index .NetworkSettings.Networks \"$NET\"}}{{.IPAddress}}{{end}}" "$cname" 2>/dev/null || true)
+    if [ -n "$ip" ]; then
+      local code
+      code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 3 "http://$ip:8080/" 2>/dev/null || echo 000)
+      if [[ "$code" =~ ^[1-4][0-9][0-9]$ ]]; then
+        return 0
+      fi
+    fi
+    sleep 1
+  done
+  return 1
+}
+
+write_status() {
+  local env="$1" state="$2" url="$3" digest="$4" prev="$5"
+  local file="$STATUS_DIR/$SLUG.json"
+  python3 - "$file" "$SLUG" "$REPO" "$env" "$state" "$url" "$digest" "$prev" <<'PY'
+import json, sys, time
+from pathlib import Path
+path, slug, repo, env, state, url, digest, prev = sys.argv[1:]
+p = Path(path)
+doc = json.loads(p.read_text()) if p.exists() else {"slug": slug, "repo": repo, "dev": {}, "prod": {}}
+doc["repo"] = repo or doc.get("repo", "")
+doc[env] = {"state": state, "url": url, "digest": digest, "previousDigest": prev, "updatedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+p.write_text(json.dumps(doc, indent=2) + "\n")
+PY
+}
+
+start_container() {
+  local cname="$1" img="$2" datadir="$3"
+  docker rm -f "$cname" >/dev/null 2>&1 || true
+  docker run -d \
+    --name "$cname" \
+    --network "$NET" \
+    --restart unless-stopped \
+    --memory 2g --cpus 2 --pids-limit 512 \
+    --security-opt no-new-privileges \
+    -e PORT=8080 \
+    -e DATA_DIR=/data \
+    -v "$datadir:/data" \
+    "$img" >/dev/null
+}
+
+build_ref() {
+  local tag="$1"
+  local tmp
+  tmp=$(mktemp -d)
+  trap 'rm -rf "$tmp"' RETURN
+  local clone_url="https://github.com/$REPO.git"
+  if [ -n "${GH_TOKEN:-}" ]; then
+    clone_url="https://x-access-token:${GH_TOKEN}@github.com/$REPO.git"
+  fi
+  git -c core.hooksPath=/dev/null clone --quiet --depth=1 "$clone_url" "$tmp/src"
+  if [[ "$REF" == pr:* ]]; then
+    local pr_num="${REF#pr:}"
+    git -C "$tmp/src" fetch --quiet --depth=1 origin "pull/$pr_num/head:pr-$pr_num"
+    git -C "$tmp/src" checkout --quiet "pr-$pr_num"
+  elif [ -n "$REF" ] && [ "$REF" != "main" ]; then
+    git -C "$tmp/src" fetch --quiet --depth=1 origin "$REF" || true
+    git -C "$tmp/src" checkout --quiet FETCH_HEAD || git -C "$tmp/src" checkout --quiet "$REF"
+  fi
+  if [ ! -f "$tmp/src/Dockerfile" ]; then
+    if [ -f "$tmp/src/index.html" ]; then
+      cat >"$tmp/src/Dockerfile" <<'EOF'
+FROM caddy:2-alpine
+COPY . /srv
+CMD ["caddy", "file-server", "--root", "/srv", "--listen", ":8080"]
+EOF
+    else
+      echo '{"ok":false,"detail":"No Dockerfile or index.html in repository root"}' >&2
+      exit 1
+    fi
+  fi
+  timeout 600 docker build --quiet -t "$tag" "$tmp/src" >/dev/null
+  docker image inspect -f '{{.Id}}' "$tag"
+}
+
+if [ "$ACTION" = "rollback" ]; then
+  if ! docker image inspect "apps/$SLUG:prev" >/dev/null 2>&1; then
+    echo '{"ok":false,"detail":"No previous production image available to roll back."}' >&2
+    exit 1
+  fi
+  if [ -d "$BASE/$SLUG/prod/data.before" ]; then
+    rsync -a --delete "$BASE/$SLUG/prod/data.before/" "$BASE/$SLUG/prod/data/"
+  fi
+  start_container "$SLUG" "apps/$SLUG:prev" "$BASE/$SLUG/prod/data"
+  if ! healthcheck "$SLUG"; then
+    echo '{"ok":false,"detail":"Rollback container failed health check."}' >&2
+    exit 1
+  fi
+  docker tag "apps/$SLUG:prev" "apps/$SLUG:live"
+  digest=$(docker image inspect -f '{{.Id}}' "apps/$SLUG:live")
+  url="https://$SLUG.$DOMAIN"
+  write_status prod rolled_back "$url" "$digest" ""
+  printf '{"ok":true,"url":"%s","digest":"%s","detail":"Rolled back %s to previous verified release."}\n' "$url" "$digest" "$SLUG"
+  exit 0
+fi
+
+if [ "$ACTION" = "dev" ]; then
+  cname="${SLUG}-dev"
+  tag="apps/$SLUG:dev"
+  digest=$(build_ref "$tag")
+  start_container "$cname" "$tag" "$BASE/$SLUG/dev/data"
+  if ! healthcheck "$cname"; then
+    logs=$(docker logs --tail 30 "$cname" 2>&1 | tr '\n' ' ' | sed 's/"/\\"/g')
+    write_status dev failed "https://$cname.$DOMAIN" "$digest" ""
+    printf '{"ok":false,"detail":"Dev container failed GET / healthcheck: %s"}\n' "${logs:0:350}" >&2
+    exit 1
+  fi
+  url="https://$cname.$DOMAIN"
+  write_status dev live "$url" "$digest" ""
+  printf '{"ok":true,"url":"%s","digest":"%s","detail":"Dev preview online at %s"}\n' "$url" "$digest" "$url"
+  exit 0
+fi
+
+if [ "$ACTION" = "prod" ]; then
+  tag="apps/$SLUG:candidate"
+  prev_digest=$(docker image inspect -f '{{.Id}}' "apps/$SLUG:live" 2>/dev/null || echo "")
+  if [ -n "$prev_digest" ]; then
+    docker tag "apps/$SLUG:live" "apps/$SLUG:prev"
+  fi
+  # Promote the already-verified dev image when deploying the same candidate, otherwise build fresh.
+  if [ "$REF" = "promote" ] && docker image inspect "apps/$SLUG:dev" >/dev/null 2>&1; then
+    docker tag "apps/$SLUG:dev" "$tag"
+    digest=$(docker image inspect -f '{{.Id}}' "$tag")
+  else
+    digest=$(build_ref "$tag")
+  fi
+  mkdir -p "$BASE/$SLUG/prod/data.before"
+  rsync -a --delete "$BASE/$SLUG/prod/data/" "$BASE/$SLUG/prod/data.before/"
+  start_container "$SLUG" "$tag" "$BASE/$SLUG/prod/data"
+  if ! healthcheck "$SLUG"; then
+    logs=$(docker logs --tail 30 "$SLUG" 2>&1 | tr '\n' ' ' | sed 's/"/\\"/g')
+    if [ -n "$prev_digest" ]; then
+      rsync -a --delete "$BASE/$SLUG/prod/data.before/" "$BASE/$SLUG/prod/data/"
+      start_container "$SLUG" "apps/$SLUG:prev" "$BASE/$SLUG/prod/data"
+    fi
+    write_status prod rolled_back "https://$SLUG.$DOMAIN" "$prev_digest" "$digest"
+    printf '{"ok":false,"detail":"Production healthcheck failed; restored previous live version. %s"}\n' "${logs:0:300}" >&2
+    exit 1
+  fi
+  docker tag "$tag" "apps/$SLUG:live"
+  url="https://$SLUG.$DOMAIN"
+  write_status prod live "$url" "$digest" "$prev_digest"
+  printf '{"ok":true,"url":"%s","digest":"%s","previousDigest":"%s","detail":"Production live at %s"}\n' "$url" "$digest" "$prev_digest" "$url"
+  exit 0
+fi
+
+echo '{"ok":false,"detail":"Unknown action; expected dev, prod, or rollback"}' >&2
+exit 1

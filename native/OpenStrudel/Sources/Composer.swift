@@ -25,8 +25,8 @@ private enum ComposerMetrics {
     /// Where typed, queued and placeholder text starts.
     static var textEdge: CGFloat { padding + controlTarget + spacing }
     static let tile: CGFloat = 48
-    /// 24 − 12 = 12, so attachment tiles are concentric with the glass.
-    static let tileInset: CGFloat = Radius.composer - Radius.card
+    /// Crisp Bauhaus inset inside the composer block.
+    static let tileInset: CGFloat = 10
     static let trayHeight: CGFloat = 168
     static let lines = 8
 }
@@ -87,13 +87,15 @@ struct Composer: View {
     private var hasContent: Bool { !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !files.isEmpty }
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Radius.composer, style: .continuous)
         composerContents
-        .glassEffect(.regular, in: .rect(cornerRadius: Radius.composer, style: .continuous))
+        .background(Bauspiel.Palette.page, in: shape)
         .overlay {
-            if dropTargeted {
-                RoundedRectangle(cornerRadius: Radius.composer, style: .continuous)
-                    .strokeBorder(AppTheme.accentText, lineWidth: 2).allowsHitTesting(false)
-            }
+            shape.strokeBorder(
+                dropTargeted || focused ? Bauspiel.Palette.ink : Bauspiel.Palette.edge,
+                lineWidth: dropTargeted || focused ? 2 : Bauspiel.Line.capsuleEdge
+            )
+            .allowsHitTesting(false)
         }
         .onDrop(of: [.fileURL, .image], isTargeted: $dropTargeted) { providers in
             guard voice.phase == .idle else { return false }
@@ -329,7 +331,11 @@ struct Composer: View {
                 Button {
                     focused = true
                     Task { await startDictation() }
-                } label: { controlGlyph("mic") }
+                } label: {
+                    Image(systemName: "mic.fill").font(ComposerMetrics.glyph)
+                        .foregroundStyle(Bauspiel.Palette.red)
+                        .frame(width: controlTarget, height: controlTarget).contentShape(Rectangle())
+                }
                     .buttonStyle(.borderless).accessibilityLabel(L("Голосовой ввод")).accessibilityIdentifier("voiceInput")
                 // The ink circle arrives with something to send, or with an answer to stop.
                 if hasContent || canStop { sendButton.transition(.scale(scale: 0.6).combined(with: .opacity)) }
@@ -433,25 +439,24 @@ struct Composer: View {
 
 }
 
-/// The one filled control: an ink circle with a canvas-coloured glyph, and the system's
-/// quiet fill and tertiary glyph while there is nothing to send. A custom style, because
-/// AppKit greys prominent buttons out whenever the window is inactive.
+/// Crisp Bauspiel ink square block for sending or stopping.
 private struct SendButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Bauspiel.Radius.block, style: .continuous)
         configuration.label
-            .foregroundStyle(isEnabled ? AnyShapeStyle(AppTheme.canvas) : AnyShapeStyle(.tertiary))
+            .foregroundStyle(isEnabled ? Bauspiel.Palette.onInk : Bauspiel.Palette.grey)
             .frame(width: ComposerMetrics.send, height: ComposerMetrics.send)
-            .background(fill(pressed: configuration.isPressed), in: Circle())
+            .background(fill(pressed: configuration.isPressed), in: shape)
             .frame(width: controlTarget, height: controlTarget)
             .contentShape(Rectangle())
+            .modifier(BauspielFlatPress(pressed: configuration.isPressed && isEnabled))
     }
 
-    private func fill(pressed: Bool) -> AnyShapeStyle {
-        guard isEnabled else { return AnyShapeStyle(.quaternary) }
-        // Pressing moves the ink a step toward the canvas in both appearances.
-        return AnyShapeStyle(pressed ? AppTheme.accentText.mix(with: AppTheme.canvas, by: 0.25) : AppTheme.accentText)
+    private func fill(pressed: Bool) -> Color {
+        guard isEnabled else { return Bauspiel.Palette.soft }
+        return pressed ? Bauspiel.Palette.ink3 : Bauspiel.Palette.ink
     }
 }
 
@@ -486,9 +491,15 @@ private struct VoiceRecordingRow: View {
             if voice.phase == .recording {
                 waveform
                 Text(String(format: "%d:%02d", voice.seconds / 60, voice.seconds % 60))
-                    .font(AppTypography.meta.monospacedDigit()).foregroundStyle(AppTheme.secondaryText)
+                    .bauspiel(Bauspiel.Typography.timer).foregroundStyle(Bauspiel.Palette.red)
                 HStack(spacing: 0) {
-                    Button { voice.finish(send: false) } label: { ControlGlyph(name: "stop.fill", font: ComposerMetrics.glyph) }
+                    Button { voice.finish(send: false) } label: {
+                        Image(systemName: "stop.fill").font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(Bauspiel.Palette.page)
+                            .frame(width: ComposerMetrics.send, height: ComposerMetrics.send)
+                            .background(Bauspiel.Palette.red, in: RoundedRectangle(cornerRadius: Bauspiel.Radius.block, style: .continuous))
+                            .frame(width: controlTarget, height: controlTarget).contentShape(Rectangle())
+                    }
                         .buttonStyle(.borderless).accessibilityLabel(L("Остановить и проверить текст"))
                     Button { voice.finish(send: true) } label: { Image(systemName: "arrow.up").font(.system(size: 13, weight: .bold)) }
                         .buttonStyle(SendButtonStyle()).disabled(!canSend).accessibilityLabel(L("Распознать и отправить"))
@@ -520,7 +531,7 @@ private struct VoiceRecordingRow: View {
                 let level = sampleIndex < 0 ? 0 : samples[sampleIndex]
                 let height = max(3, level * size.height)
                 let rect = CGRect(x: CGFloat(index) * size.width / CGFloat(count), y: (size.height - height) / 2, width: 3, height: height)
-                context.fill(Path(roundedRect: rect, cornerRadius: 2), with: .foreground)
+                context.fill(Path(roundedRect: rect, cornerRadius: Bauspiel.Radius.small), with: .color(Bauspiel.Palette.red))
             }
         }
         // As tall as the send circle.

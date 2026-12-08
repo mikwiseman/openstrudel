@@ -44,6 +44,13 @@
 	<string>Connect to your Mac or server to open your assistants and conversations.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Record speech and transcribe it with your chosen service.</string>
+	<key>UIAppFonts</key>
+	<array>
+		<string>GeologicaBauspiel-Bold.ttf</string>
+		<string>GeologicaBauspiel-ExtraBold.ttf</string>
+		<string>GeologicaBauspiel-Light.ttf</string>
+		<string>GeologicaBauspiel-Medium.ttf</string>
+	</array>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

@@ -72,8 +72,8 @@ struct ChatPicture: View {
             .resizable()
             .frame(maxWidth: size.width, maxHeight: size.height)
             .aspectRatio(size.width / max(size.height, 1), contentMode: .fit)
-            // A picture in the transcript is a tile.
-            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+            // A picture in the transcript is a crisp Bauspiel block.
+            .clipShape(RoundedRectangle(cornerRadius: Bauspiel.Radius.large, style: .continuous))
             .tileShadow(0.7)
     }
 }
@@ -103,8 +103,8 @@ struct FileChip: View {
             }
         }
         .padding(.horizontal, 14).padding(.vertical, 12)
-        .cardTile(radius: 20)
-        .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .cardTile(radius: Bauspiel.Radius.large)
+        .contentShape(RoundedRectangle(cornerRadius: Bauspiel.Radius.large, style: .continuous))
     }
 
     private var iconFont: Font {

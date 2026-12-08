@@ -167,8 +167,8 @@ struct NewsPostSheet: View {
             // given room for a whole post.
             .frame(minHeight: Self.editorHeight)
             .padding(.horizontal, 12).padding(.vertical, 10)
-            .background(AppTheme.tile, in: .rect(cornerRadius: 22, style: .continuous))
-            .overlay { RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(AppTheme.separator, lineWidth: 1) }
+            .background(Bauspiel.Palette.soft, in: .rect(cornerRadius: Bauspiel.Radius.large, style: .continuous))
+            .bauspielContrastEdge(RoundedRectangle(cornerRadius: Bauspiel.Radius.large, style: .continuous))
             .accessibilityIdentifier("postText")
     }
 
@@ -177,17 +177,17 @@ struct NewsPostSheet: View {
         HStack(alignment: .bottom, spacing: 8) {
             TextField(words("Что изменить? Например: короче и без цифр"), text: $instruction, axis: .vertical).lineLimit(1...4)
                 .textFieldStyle(.plain).font(AppTypography.reading)
-                .padding(.horizontal, 16).padding(.vertical, 11)
-                .background(AppTheme.surface, in: .rect(cornerRadius: 22, style: .continuous))
+                .padding(.horizontal, 14).padding(.vertical, 11)
+                .background(Bauspiel.Palette.soft, in: .rect(cornerRadius: Bauspiel.Radius.block, style: .continuous))
                 .accessibilityIdentifier("postInstruction")
             Button {
                 guard let post else { return }
                 let said = instruction
                 ask { try await posts.revise(post, text: written, instruction: said); instruction = "" }
             } label: {
-                Image(systemName: "arrow.up").font(.system(size: 15, weight: .semibold)).foregroundStyle(AppTheme.canvas)
-                    .frame(width: 36, height: 36).background(AppTheme.accentText, in: Circle())
-                    .frame(minWidth: controlTarget, minHeight: controlTarget).contentShape(Circle())
+                Image(systemName: "arrow.up").font(.system(size: 15, weight: .bold)).foregroundStyle(Bauspiel.Palette.onInk)
+                    .frame(width: 36, height: 36).background(Bauspiel.Palette.ink, in: RoundedRectangle(cornerRadius: Bauspiel.Radius.block, style: .continuous))
+                    .frame(minWidth: controlTarget, minHeight: controlTarget).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .disabled(instruction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)

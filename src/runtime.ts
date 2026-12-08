@@ -16,6 +16,7 @@ import { Accounts, AccountEngines } from "./accounts.js";
 import { RestrictedExecutor } from "./restricted-executor.js";
 import { Ask, codexAskEngine, warmResponsesAskEngine } from "./ask.js";
 import { AppUpdater } from "./app-updater.js";
+import { createAppUpdaterRunner } from "./app-updater-runner.js";
 import { isProtectedTelegramAudience } from "./authorization.js";
 
 export interface RuntimeOptions {
@@ -59,7 +60,25 @@ export class OpenStrudelRuntime {
     this.messages = new MessageService(this.store, this.engine,options.rootDirectory);
     if (!options.engine) this.messages.restrictedExecutor = new RestrictedExecutor(this.accounts);
     if (!options.engine) this.messages.ask = new Ask(this.store, this.accounts.root, warmResponsesAskEngine({ fallback: codexAskEngine(this.accounts) }));
-    this.appUpdater = new AppUpdater(this.store, this.accounts.root, { shell: this.messages.serverShell });
+    const projectRunner = !options.engine
+      ? createAppUpdaterRunner(this.accounts.root, { shell: this.messages.serverShell })
+      : {};
+    this.appUpdater = new AppUpdater(this.store, this.accounts.root, {
+      ...projectRunner,
+      shell: this.messages.serverShell,
+      cards: this.messages.cards,
+      asyncQueue: !options.engine,
+      notify: async (conversationId, text) => {
+        const conv = this.store.getConversation(conversationId);
+        if (conv) {
+          this.store.addMessage({ conversationId: conv.id, channel: conv.channel, direction: "outbound", text, kind: "notice" });
+        }
+        const chat = this.store.telegramChats().find((c) => c.conversationId === conversationId);
+        if (chat && this.telegram?.enabled?.()) {
+          await this.telegram.sendAnswer(chat.chatId, text, [], `appjob:${Date.now()}`).catch(() => undefined);
+        }
+      },
+    });
     this.messages.appUpdater = this.appUpdater;
     if (!(this.engine instanceof AccountEngines)) this.messages.onAuthenticationError = () => this.account.invalidate();
     this.telegram = new TelegramAdapter(telegramToken, this.store, this.messages);
@@ -128,6 +147,7 @@ export class OpenStrudelRuntime {
       } catch(error) { this.store.db.exec("ROLLBACK"); throw error; }
     }
     this.aigid=AiGidBuilds.start(this.store,this.messages.files,this.account,this.messages.serverShell,this.telegram);
+    void this.appUpdater.refreshCatalog(true).catch(() => undefined);
     if (this.startTelegram) await this.telegram.start();
     if (this.engine instanceof AccountEngines) this.accounts.startQuotaChecks();
     this.scheduler.start();

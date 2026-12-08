@@ -6,25 +6,58 @@ import type { Store } from "./store.js";
 import type { DynamicTool } from "./types.js";
 import type { ServerShell } from "./server-shell.js";
 import type { TelegramToolContext } from "./telegram-tools.js";
+import type { Cards } from "./cards.js";
+import { projectWorker } from "./project-worker.js";
+import { listInstalledRepositories } from "./github.js";
 
 /**
- * Universal 4-Tool Prompt-to-Ship Engine (Second Brain v5.1).
- * Replaces 18 overlapping build tools, 4 parallel paths, and the separate wolf-dev build VPS:
- *   1. Declarative App Registry (`apps.json` / `apps.registry.v1` setting): 5 lines per app.
- *   2. Four generic tools (`app_inspect`, `app_propose`, `app_approve`, `app_status`) available
- *      from both the 1 Telegram Orchestrator Bot and the Developer Employee in OpenStrudel App.
- *   3. Reuses Home's existing Codex AND Claude accounts inside an ephemeral zero-secret sandbox.
- *   4. Native platform CI handles 100% of heavy builds, signing, and atomic rollback:
- *      Xcode Cloud (iOS), GitHub Actions (Android, Web, signed macOS Sparkle), and `openstrudel-update` (Home).
+ * Universal Prompt-to-Ship Project Engine (OpenStrudel Projects + Personal BBF Platform).
+ *
+ * One declarative registry + live auto-discovery across:
+ *   - Explicit `apps.registry.v1` / `.data/apps.json`
+ *   - Live `.data/aigid-testflight/config.json` (Xcode Cloud TestFlight)
+ *   - Live `.data/project-worker/config.json` (releases, packages, source repos, BBF portfolio)
+ *   - Installed GitHub App repositories (default `pr_only`)
+ *
+ * Every change runs through one durable SQLite lifecycle:
+ *   Plan Card (app + Telegram) -> Ephemeral Zero-Secret Sandbox (Codex or Claude) ->
+ *   Checks + Diff + Optional Dev/Preview URL -> Ship Card (for dual-env / prod gate) ->
+ *   Platform CI / Container Promote / openstrudel-update -> Clean Receipt + 1-Tap Rollback.
  */
 
 const repoPattern = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$/;
 const appIdPattern = /^[a-z0-9][a-z0-9-]{0,48}$/;
 
 const targetSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("xcode_cloud"), branchPrefix: z.string().min(1).default("release/testflight-"), testflightUrl: z.string().url().optional() }),
-  z.object({ kind: z.literal("gh_actions"), workflow: z.string().regex(/^[A-Za-z0-9._-]+\.ya?ml$/), sparkleFeed: z.string().url().optional() }),
-  z.object({ kind: z.literal("openstrudel_update"), preserveContainers: z.array(z.string()).default(["openstrudel-review-home-1"]) }),
+  z.object({
+    kind: z.literal("xcode_cloud"),
+    branchPrefix: z.string().min(1).default("release/testflight-"),
+    testflightUrl: z.string().url().optional(),
+  }),
+  z.object({
+    kind: z.literal("gh_actions"),
+    workflow: z.string().regex(/^[A-Za-z0-9._-]+\.ya?ml$/),
+    eventType: z.string().min(1).optional(),
+    sparkleFeed: z.string().url().optional(),
+  }),
+  z.object({
+    kind: z.literal("openstrudel_update"),
+    preserveContainers: z.array(z.string()).default(["openstrudel-review-home-1"]),
+  }),
+  z.object({
+    kind: z.literal("container_host"),
+    domain: z.string().min(3),
+    slug: z.string().regex(appIdPattern),
+    host: z.string().min(1).optional(),
+    user: z.string().min(1).optional(),
+    env: z.enum(["dev", "prod"]).default("prod"),
+  }),
+  z.object({
+    kind: z.literal("package"),
+    packageTarget: z.enum(["android", "web", "macos", "desktop"]),
+  }),
+  z.object({ kind: z.literal("push") }),
+  z.object({ kind: z.literal("branch"), previewUrl: z.string().url().optional() }),
   z.object({ kind: z.literal("vercel") }),
   z.object({ kind: z.literal("pages") }),
   z.object({ kind: z.literal("pr_only") }),
@@ -32,6 +65,7 @@ const targetSchema = z.discriminatedUnion("kind", [
 
 export const appSpecSchema = z.object({
   repo: z.string().regex(repoPattern),
+  name: z.string().min(1).max(80).optional(),
   defaultBranch: z.string().min(1).default("main"),
   approvers: z.object({
     owners: z.array(z.string().min(1)).default([]),
@@ -40,6 +74,14 @@ export const appSpecSchema = z.object({
   }),
   targets: z.record(z.string(), targetSchema),
   allowedProviders: z.array(z.enum(["codex", "claude"])).default(["codex", "claude"]),
+  environments: z
+    .object({
+      devUrl: z.string().url().optional(),
+      prodUrl: z.string().url().optional(),
+    })
+    .optional(),
+  twoStageShip: z.boolean().optional(),
+  source: z.enum(["registry", "worker", "aigid", "github"]).optional(),
 });
 
 export const appRegistrySchema = z.record(z.string().regex(appIdPattern), appSpecSchema);
@@ -47,7 +89,8 @@ export type AppSpec = z.infer<typeof appSpecSchema>;
 export type AppRegistry = z.infer<typeof appRegistrySchema>;
 export type AppTarget = z.infer<typeof targetSchema>;
 
-const FORBIDDEN_MOUNT_RE = /(\.data|\.ssh|\.openstrudel\/sparkle-key|\.appstoreconnect|private-key\.pem|server-shell|LocalConnection\.json)/i;
+const FORBIDDEN_MOUNT_RE =
+  /(\.data|\.ssh|\.openstrudel\/sparkle-key|\.appstoreconnect|private-key\.pem|server-shell|LocalConnection\.json)/i;
 const WORKFLOW_PATH_RE = /^\.github\/workflows\//i;
 
 export interface AppProposal {
@@ -60,8 +103,36 @@ export interface AppProposal {
   targets: string[];
   provider: "codex" | "claude";
   status: "pending_approval" | "approved" | "cancelled";
+  cardId?: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export type AppJobState =
+  | "queued"
+  | "cloning"
+  | "coding"
+  | "verifying"
+  | "pr_opened"
+  | "preview_deploying"
+  | "awaiting_ship"
+  | "shipping"
+  | "dispatched"
+  | "completed"
+  | "failed"
+  | "rolled_back";
+
+export interface AppJobEvent {
+  phase: string;
+  message: string;
+  at: string;
+}
+
+export interface AppArtifact {
+  name: string;
+  url: string;
+  sha256?: string;
+  size?: number;
 }
 
 export interface AppJob {
@@ -72,8 +143,22 @@ export interface AppJob {
   repo: string;
   provider: "codex" | "claude";
   targets: string[];
-  state: "queued" | "coding" | "dispatched" | "completed" | "failed";
+  state: AppJobState;
   detail: string;
+  baseSha?: string | null;
+  commitSha?: string | null;
+  branch?: string | null;
+  pullNumber?: number | null;
+  pullUrl?: string | null;
+  diffSummary?: string | null;
+  filesChanged: string[];
+  checksOutput?: string | null;
+  previewUrl?: string | null;
+  prodUrl?: string | null;
+  artifacts: AppArtifact[];
+  previousRevision?: string | null;
+  cardId?: string | null;
+  events: AppJobEvent[];
   createdAt: string;
   updatedAt: string;
 }
@@ -83,8 +168,13 @@ export interface SandboxExecutionResult {
   checks: string;
   touchedPaths: string[];
   sandboxMounts: string[];
+  baseSha?: string;
   commitSha?: string;
+  branch?: string;
+  pullNumber?: number;
   pullUrl?: string;
+  diffSummary?: string;
+  previousRevision?: string;
 }
 
 export type AppCodingExecutor = (job: {
@@ -94,6 +184,7 @@ export type AppCodingExecutor = (job: {
   goal: string;
   provider: "codex" | "claude";
   readOnly: boolean;
+  onPhase?: (phase: AppJobState, message: string) => void;
 }) => Promise<SandboxExecutionResult>;
 
 export type AppTargetDispatcher = (input: {
@@ -101,8 +192,22 @@ export type AppTargetDispatcher = (input: {
   spec: AppSpec;
   targetName: string;
   target: AppTarget;
+  phase: "preview" | "prod";
   commitSha?: string;
-}) => Promise<{ status: "dispatched" | "completed"; detail: string }>;
+}) => Promise<{
+  status: "dispatched" | "completed";
+  detail: string;
+  previewUrl?: string;
+  prodUrl?: string;
+  artifacts?: AppArtifact[];
+  previousRevision?: string;
+}>;
+
+export type AppRollbackRunner = (input: {
+  job: AppJob;
+  spec: AppSpec;
+  reason: string;
+}) => Promise<{ detail: string; revertSha?: string; pullUrl?: string; prodUrl?: string }>;
 
 const REGISTRY_SETTING = "apps.registry.v1";
 
@@ -117,14 +222,40 @@ export function validateSandboxBoundary(touchedPaths: string[], sandboxMounts: s
   }
 }
 
+function toAppSlug(repo: string): string {
+  const name = (repo.split("/")[1] ?? repo).toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "");
+  return (name || "project").slice(0, 48);
+}
+
+function displayNameFromSlug(slug: string): string {
+  if (slug === "ai-gid" || slug === "aigid") return "AiGid";
+  if (slug === "openstrudel") return "OpenStrudel";
+  if (slug === "openramble") return "OpenRamble";
+  if (slug === "wai-school") return "WAI School";
+  return slug
+    .split("-")
+    .map((p) => (p ? p[0]!.toUpperCase() + p.slice(1) : ""))
+    .join(" ");
+}
+
 export class AppUpdater {
+  private githubDiscovered: AppRegistry = {};
+  private lastGithubRefresh = 0;
+  private runningQueue = false;
+  private readonly pendingQueue: Array<{ jobId: string; proposalId: string; turn: TelegramToolContext }> = [];
+
   constructor(
     private readonly store: Store,
     private readonly root: string,
     private readonly options: {
       executor?: AppCodingExecutor;
       dispatcher?: AppTargetDispatcher;
+      rollback?: AppRollbackRunner;
       shell?: ServerShell;
+      cards?: Cards;
+      /** In live Home runtime, execute approved jobs in the background so HTTP/tool calls return at once. */
+      asyncQueue?: boolean;
+      notify?: (conversationId: string, text: string) => Promise<void>;
     } = {},
   ) {
     this.store.db.exec(`
@@ -138,6 +269,7 @@ export class AppUpdater {
         targets_json TEXT NOT NULL,
         provider TEXT NOT NULL DEFAULT 'codex',
         status TEXT NOT NULL DEFAULT 'pending_approval',
+        card_id TEXT,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
       );
@@ -151,13 +283,186 @@ export class AppUpdater {
         targets_json TEXT NOT NULL,
         state TEXT NOT NULL,
         detail TEXT NOT NULL DEFAULT '',
+        base_sha TEXT,
+        commit_sha TEXT,
+        branch TEXT,
+        pull_number INTEGER,
+        pull_url TEXT,
+        diff_summary TEXT,
+        files_changed_json TEXT NOT NULL DEFAULT '[]',
+        checks_output TEXT,
+        preview_url TEXT,
+        prod_url TEXT,
+        artifacts_json TEXT NOT NULL DEFAULT '[]',
+        previous_revision TEXT,
+        card_id TEXT,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS app_job_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        job_id TEXT NOT NULL,
+        phase TEXT NOT NULL,
+        message TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS app_job_events_job_idx ON app_job_events(job_id, id);
     `);
+    this.ensureColumns();
+    this.options.cards?.setProjectDecisionHandler?.((action, decision, by) =>
+      this.handleCardDecision(action, decision, by),
+    );
   }
 
-  registry(): AppRegistry {
+  private ensureColumns() {
+    const proposalCols = new Set(
+      (this.store.db.prepare(`PRAGMA table_info(app_proposals)`).all() as Array<{ name: string }>).map((c) => c.name),
+    );
+    if (!proposalCols.has("card_id")) {
+      this.store.db.exec(`ALTER TABLE app_proposals ADD COLUMN card_id TEXT`);
+    }
+    const jobCols = new Set(
+      (this.store.db.prepare(`PRAGMA table_info(app_jobs)`).all() as Array<{ name: string }>).map((c) => c.name),
+    );
+    const additions: Array<[string, string]> = [
+      ["base_sha", "TEXT"],
+      ["commit_sha", "TEXT"],
+      ["branch", "TEXT"],
+      ["pull_number", "INTEGER"],
+      ["pull_url", "TEXT"],
+      ["diff_summary", "TEXT"],
+      ["files_changed_json", "TEXT NOT NULL DEFAULT '[]'"],
+      ["checks_output", "TEXT"],
+      ["preview_url", "TEXT"],
+      ["prod_url", "TEXT"],
+      ["artifacts_json", "TEXT NOT NULL DEFAULT '[]'"],
+      ["previous_revision", "TEXT"],
+      ["card_id", "TEXT"],
+    ];
+    for (const [col, def] of additions) {
+      if (!jobCols.has(col)) this.store.db.exec(`ALTER TABLE app_jobs ADD COLUMN ${col} ${def}`);
+    }
+  }
+
+  private discoveredFromWorkerAndAiGid(): AppRegistry {
+    const merged: AppRegistry = {};
+    const worker = projectWorker(this.root);
+    if (worker) {
+      const approvers = { owners: worker.telegram, devices: worker.devices, groups: [] as string[] };
+      const allRepos = new Set<string>([
+        ...Object.keys(worker.releases),
+        ...Object.keys(worker.packages),
+        ...worker.sourceRepositories,
+        ...Object.keys(worker.portfolio),
+      ]);
+      for (const repo of allRepos) {
+        if (!repoPattern.test(repo)) continue;
+        const slug = toAppSlug(repo);
+        const targets: Record<string, AppTarget> = {};
+        const release = worker.releases[repo];
+        if (release === "home") targets.home = { kind: "openstrudel_update", preserveContainers: ["openstrudel-review-home-1"] };
+        else if (release === "vercel") targets.web = { kind: "vercel" };
+        else if (release === "pages") targets.web = { kind: "pages" };
+        else if (release === "push") targets.prod = { kind: "push" };
+
+        const port = worker.portfolio[repo];
+        if (port?.delivery === "branch") {
+          const short = repo.split("/")[1]!;
+          targets.preview = { kind: "branch", previewUrl: `https://${short}.bbf.waiwai.is` };
+        }
+        for (const pkg of worker.packages[repo] ?? []) {
+          targets[pkg] = { kind: "package", packageTarget: pkg };
+        }
+        if (repo === "mikwiseman/openstrudel") {
+          targets.macos = {
+            kind: "gh_actions",
+            workflow: "release-macos.yml",
+            eventType: "openstrudel-macos-release",
+            sparkleFeed: "https://waiwai.is/openstrudel/updates/appcast.xml",
+          };
+        }
+        if (!Object.keys(targets).length) targets.pr = { kind: "pr_only" };
+        const devUrl = port?.delivery === "branch" ? `https://${repo.split("/")[1]}.bbf.waiwai.is` : undefined;
+        merged[slug] = {
+          repo,
+          name: displayNameFromSlug(slug),
+          defaultBranch: port?.branch ?? "main",
+          approvers,
+          targets,
+          allowedProviders: ["codex", "claude"],
+          ...(devUrl ? { environments: { devUrl } } : {}),
+          source: "worker",
+        };
+      }
+    }
+    const aigidPath = join(this.root, ".data/aigid-testflight/config.json");
+    if (existsSync(aigidPath)) {
+      try {
+        const c = JSON.parse(readFileSync(aigidPath, "utf8"));
+        if (typeof c.repository === "string" && repoPattern.test(c.repository)) {
+          const slug = toAppSlug(c.repository);
+          const existing = merged[slug];
+          const targets: Record<string, AppTarget> = {
+            ios: {
+              kind: "xcode_cloud",
+              branchPrefix: "wolf-testflight/",
+              ...(typeof c.testflightUrl === "string" ? { testflightUrl: c.testflightUrl } : {}),
+            },
+            ...(existing?.targets ?? {}),
+          };
+          merged[slug] = {
+            repo: c.repository,
+            name: "AiGid",
+            defaultBranch: existing?.defaultBranch ?? "main",
+            approvers: {
+              owners: [...new Set([...(existing?.approvers.owners ?? []), ...(Array.isArray(c.telegram) ? c.telegram : [])])],
+              devices: [...new Set([...(existing?.approvers.devices ?? []), ...(Array.isArray(c.devices) ? c.devices : [])])],
+              groups: Array.isArray(c.groups) ? c.groups : [],
+            },
+            targets,
+            allowedProviders: ["codex", "claude"],
+            source: "aigid",
+          };
+        }
+      } catch {
+        // Ignore malformed legacy config
+      }
+    }
+    return merged;
+  }
+
+  /** Asynchronously refreshes installed GitHub App repositories into the in-memory catalog cache. */
+  async refreshCatalog(force = false): Promise<AppRegistry> {
+    if (!force && Date.now() - this.lastGithubRefresh < 60_000 && Object.keys(this.githubDiscovered).length) {
+      return this.registry();
+    }
+    try {
+      const repos = await listInstalledRepositories(this.root);
+      const ownersRaw = this.store.getSetting("telegram.access_owners");
+      const owners = ownersRaw ? (JSON.parse(ownersRaw) as string[]) : [];
+      const next: AppRegistry = {};
+      for (const r of repos) {
+        if (!repoPattern.test(r.repository)) continue;
+        const slug = toAppSlug(r.repository);
+        next[slug] = {
+          repo: r.repository,
+          name: displayNameFromSlug(slug),
+          defaultBranch: r.defaultBranch || "main",
+          approvers: { owners, devices: [], groups: [] },
+          targets: { pr: { kind: "pr_only" } },
+          allowedProviders: ["codex", "claude"],
+          source: "github",
+        };
+      }
+      this.githubDiscovered = next;
+      this.lastGithubRefresh = Date.now();
+    } catch {
+      // GitHub App absent or temporarily unreachable
+    }
+    return this.registry();
+  }
+
+  private explicitRegistry(): AppRegistry {
     const saved = this.store.getSetting(REGISTRY_SETTING);
     if (saved) return appRegistrySchema.parse(JSON.parse(saved));
     const file = join(this.root, ".data/apps.json");
@@ -165,21 +470,50 @@ export class AppUpdater {
     return {};
   }
 
+  registry(): AppRegistry {
+    const explicit = this.explicitRegistry();
+    const discovered = this.discoveredFromWorkerAndAiGid();
+    const merged: AppRegistry = { ...this.githubDiscovered, ...discovered };
+    for (const [id, spec] of Object.entries(explicit)) {
+      merged[id] = { ...spec, name: spec.name ?? displayNameFromSlug(id), source: "registry" };
+    }
+    return merged;
+  }
+
+  /** Resolves an app by exact id, alias (e.g. "aigid" -> "ai-gid"), or canonical owner/repo. */
+  resolveAppId(input: string): string | null {
+    const needle = input.trim().toLowerCase();
+    if (!needle) return null;
+    const reg = this.registry();
+    if (reg[needle]) return needle;
+    const compact = needle.replace(/[^a-z0-9]/g, "");
+    for (const [id, spec] of Object.entries(reg)) {
+      if (spec.repo.toLowerCase() === needle) return id;
+      if (id.replace(/[^a-z0-9]/g, "") === compact) return id;
+      if ((spec.name ?? "").toLowerCase().replace(/[^a-z0-9]/g, "") === compact) return id;
+    }
+    return null;
+  }
+
   registerApp(appId: string, spec: AppSpec): AppRegistry {
     if (!appIdPattern.test(appId)) throw new Error("Invalid app ID (use lowercase letters, digits, hyphens).");
     const parsed = appSpecSchema.parse(spec);
-    const next: AppRegistry = { ...this.registry(), [appId]: parsed };
+    const next: AppRegistry = { ...this.explicitRegistry(), [appId]: parsed };
     this.store.setSetting(REGISTRY_SETTING, JSON.stringify(next));
-    return next;
+    return this.registry();
   }
 
   canTrigger(appId: string, turn: TelegramToolContext & { forwarded?: boolean; fromAttachment?: boolean }): boolean {
-    const spec = this.registry()[appId];
+    const resolved = this.resolveAppId(appId);
+    const spec = resolved ? this.registry()[resolved] : undefined;
     if (!spec) return false;
-    // Hard guardrail: scheduled jobs, forwarded text, or revoked access can NEVER trigger code edits or deploys
+    // Hard guardrail: scheduled jobs, forwarded text, attachments, or revoked access can NEVER trigger code edits or deploys
     if (turn.scheduled || turn.access === false || turn.forwarded || turn.fromAttachment) return false;
     if (turn.channel === "api") {
-      return turn.byOwner === true && (spec.approvers.devices.length === 0 || Boolean(turn.deviceId && spec.approvers.devices.includes(turn.deviceId)));
+      return (
+        turn.byOwner === true &&
+        (spec.approvers.devices.length === 0 || Boolean(turn.deviceId && spec.approvers.devices.includes(turn.deviceId)))
+      );
     }
     const sender = turn.telegramSenderId ?? "";
     if (!sender) return false;
@@ -196,21 +530,22 @@ export class AppUpdater {
     turn: TelegramToolContext & { forwarded?: boolean; fromAttachment?: boolean },
     input: { appId: string; goal: string; targets?: string[]; provider?: "codex" | "claude"; replaces?: string | null },
   ): AppProposal {
-    const spec = this.registry()[input.appId];
-    if (!spec) throw new Error(`Unknown app "${input.appId}". Register it in apps.json first.`);
-    if (!this.canTrigger(input.appId, turn)) throw new Error("You are not authorized to propose updates for this app in this chat.");
+    const resolvedId = this.resolveAppId(input.appId);
+    const spec = resolvedId ? this.registry()[resolvedId] : undefined;
+    if (!resolvedId || !spec) throw new Error(`Unknown app "${input.appId}". Register it in apps.json or connect it via GitHub App first.`);
+    if (!this.canTrigger(resolvedId, turn)) throw new Error("You are not authorized to propose updates for this app in this chat.");
     const goal = input.goal.trim();
     if (!goal || goal.length > 1500) throw new Error("Keep the update plan between 1 and 1500 characters.");
     const targets = input.targets?.length ? input.targets : [Object.keys(spec.targets)[0]!];
     for (const t of targets) {
-      if (!spec.targets[t]) throw new Error(`Unknown delivery target "${t}" for ${input.appId}.`);
+      if (!spec.targets[t]) throw new Error(`Unknown delivery target "${t}" for ${resolvedId}.`);
     }
     const provider = input.provider ?? spec.allowedProviders[0] ?? "codex";
-    if (!spec.allowedProviders.includes(provider)) throw new Error(`Provider "${provider}" is not enabled for ${input.appId}.`);
+    if (!spec.allowedProviders.includes(provider)) throw new Error(`Provider "${provider}" is not enabled for ${resolvedId}.`);
 
     const now = new Date().toISOString();
     const existing = input.replaces ? this.getProposal(input.replaces) : null;
-    if (input.replaces && (!existing || existing.conversationId !== turn.conversationId || existing.appId !== input.appId)) {
+    if (input.replaces && (!existing || existing.conversationId !== turn.conversationId || existing.appId !== resolvedId)) {
       throw new Error("Matching pending proposal not found in this chat.");
     }
     const id = existing ? existing.id : `prop_${randomUUID().slice(0, 8)}`;
@@ -227,8 +562,113 @@ export class AppUpdater {
            status = 'pending_approval',
            updated_at = excluded.updated_at`,
       )
-      .run(id, version, input.appId, spec.repo, turn.conversationId, goal, JSON.stringify(targets), provider, now, now);
+      .run(id, version, resolvedId, spec.repo, turn.conversationId, goal, JSON.stringify(targets), provider, now, now);
+
+    const saved = this.getProposal(id)!;
+    this.raiseProposalCard(saved, spec);
     return this.getProposal(id)!;
+  }
+
+  private raiseProposalCard(proposal: AppProposal, spec: AppSpec) {
+    if (!this.options.cards) return;
+    const ru = /[А-Яа-яЁё]/.test(proposal.goal);
+    const appName = spec.name ?? displayNameFromSlug(proposal.appId);
+    void this.options.cards
+      .raiseProjectCard({
+        conversationId: proposal.conversationId,
+        title: `${appName} · v${proposal.version}`,
+        reason: proposal.goal.slice(0, 200),
+        details: [
+          { label: ru ? "Репозиторий" : "Repository", value: proposal.repo },
+          { label: ru ? "Доставка" : "Targets", value: proposal.targets.join(", ") },
+          { label: ru ? "Движок" : "Engine", value: proposal.provider === "claude" ? "Claude Code" : "Codex" },
+        ],
+        choices: [
+          { id: "approve", label: ru ? "Одобрить и собрать" : "Approve & build", role: "primary" },
+          { id: "cancel", label: ru ? "Отменить" : "Cancel", role: "plain" },
+        ],
+        projectAction: { kind: "proposal", id: proposal.id, version: proposal.version, appId: proposal.appId },
+      })
+      .then((cardId) => {
+        if (cardId) this.store.db.prepare(`UPDATE app_proposals SET card_id = ? WHERE id = ?`).run(cardId, proposal.id);
+      })
+      .catch(() => undefined);
+  }
+
+  private raiseShipCard(job: AppJob, spec: AppSpec) {
+    if (!this.options.cards) return;
+    const proposal = this.getProposal(job.proposalId);
+    const conversationId = proposal?.conversationId ?? this.store.getOrCreateConversation({ channel: "api", externalId: "main", title: "OpenStrudel" }).id;
+    const ru = /[А-Яа-яЁё]/.test(proposal?.goal ?? job.detail);
+    const appName = spec.name ?? displayNameFromSlug(job.appId);
+    const details: Array<{ label: string; value: string }> = [
+      { label: ru ? "Репозиторий" : "Repository", value: job.repo },
+      ...(job.diffSummary ? [{ label: ru ? "Изменения" : "Diff", value: job.diffSummary }] : []),
+      ...(job.checksOutput ? [{ label: ru ? "Проверки" : "Checks", value: job.checksOutput.slice(0, 280) }] : []),
+      ...(job.previewUrl ? [{ label: "Preview", value: job.previewUrl }] : []),
+      ...(job.pullUrl ? [{ label: "PR", value: job.pullUrl }] : []),
+    ];
+    const choices: Array<{ id: string; label: string; role: "primary" | "plain" | "link"; url?: string }> = [
+      { id: "ship", label: ru ? "Выкатить в прод" : "Ship to prod", role: "primary" },
+      ...(job.previewUrl ? [{ id: "preview", label: ru ? "Открыть preview" : "Open preview", role: "link" as const, url: job.previewUrl }] : []),
+      { id: "discard", label: ru ? "Отменить" : "Discard", role: "plain" },
+    ];
+    void this.options.cards
+      .raiseProjectCard({
+        conversationId,
+        title: ru ? `${appName} готов к выкатке` : `${appName} ready to ship`,
+        reason: (job.detail || proposal?.goal || "").slice(0, 200),
+        url: job.previewUrl ?? job.pullUrl ?? undefined,
+        details,
+        choices,
+        projectAction: { kind: "ship", id: job.id, appId: job.appId },
+      })
+      .then((cardId) => {
+        if (cardId) this.store.db.prepare(`UPDATE app_jobs SET card_id = ? WHERE id = ?`).run(cardId, job.id);
+      })
+      .catch(() => undefined);
+  }
+
+  private async handleCardDecision(
+    action: { kind: "proposal" | "ship"; id: string; version?: number; appId: string },
+    decision: string,
+    by: { via: "telegram" | "app"; userId?: string },
+  ): Promise<string> {
+    const proposal = action.kind === "proposal" ? this.getProposal(action.id) : null;
+    const job = action.kind === "ship" ? this.getJob(action.id) : null;
+    const convId =
+      proposal?.conversationId ??
+      (job ? this.getProposal(job.proposalId)?.conversationId : undefined) ??
+      "main";
+    const turn: TelegramToolContext =
+      by.via === "app"
+        ? { conversationId: convId, messageId: `card_${randomUUID().slice(0, 8)}`, channel: "api", byOwner: true, access: true }
+        : {
+            conversationId: convId,
+            messageId: `card_${randomUUID().slice(0, 8)}`,
+            channel: "telegram",
+            telegramSenderId: by.userId,
+            access: true,
+          };
+    if (action.kind === "proposal") {
+      if (!proposal) return "Proposal no longer exists.";
+      const res = await this.approveOrCancel(turn, {
+        proposalId: proposal.id,
+        version: action.version ?? proposal.version,
+        action: decision === "cancel" ? "cancel" : "approve",
+      });
+      return decision === "cancel"
+        ? "Cancelled"
+        : `Build started (${res.job?.id ?? "queued"})`;
+    }
+    if (!job) return "Build run no longer exists.";
+    if (decision === "discard") {
+      this.updateJob(job.id, "failed", "Discarded at ship review.");
+      this.addEvent(job.id, "failed", "Discarded by owner before production ship.");
+      return "Discarded";
+    }
+    const shipped = await this.shipJob(turn, job.id);
+    return shipped.prodUrl ? `Shipped: ${shipped.prodUrl}` : `Shipped (${shipped.state})`;
   }
 
   getProposal(id: string): AppProposal | null {
@@ -244,6 +684,7 @@ export class AppUpdater {
       targets: JSON.parse(String(row.targets_json)),
       provider: String(row.provider) as "codex" | "claude",
       status: String(row.status) as AppProposal["status"],
+      cardId: row.card_id == null ? null : String(row.card_id),
       createdAt: String(row.created_at),
       updatedAt: String(row.updated_at),
     };
@@ -254,7 +695,7 @@ export class AppUpdater {
     input: { proposalId: string; version: number; action?: "approve" | "cancel" },
   ): Promise<{ proposal: AppProposal; job?: AppJob }> {
     const proposal = this.getProposal(input.proposalId);
-    if (!proposal || proposal.conversationId !== turn.conversationId) {
+    if (!proposal || (turn.conversationId !== "*" && proposal.conversationId !== turn.conversationId)) {
       throw new Error("Proposal not found in this conversation.");
     }
     if (!this.canTrigger(proposal.appId, turn)) {
@@ -264,7 +705,9 @@ export class AppUpdater {
       throw new Error(`Proposal ${proposal.id} is already ${proposal.status}.`);
     }
     if (proposal.version !== input.version) {
-      throw new Error(`Stale proposal version (expected v${proposal.version}, received v${input.version}). Review and approve the latest card.`);
+      throw new Error(
+        `Stale proposal version (expected v${proposal.version}, received v${input.version}). Review and approve the latest card.`,
+      );
     }
 
     const now = new Date().toISOString();
@@ -273,7 +716,8 @@ export class AppUpdater {
       return { proposal: this.getProposal(proposal.id)! };
     }
 
-    const spec = this.registry()[proposal.appId]!;
+    const spec = this.registry()[proposal.appId];
+    if (!spec) throw new Error(`App "${proposal.appId}" is no longer registered.`);
     this.store.db.prepare(`UPDATE app_proposals SET status = 'approved', updated_at = ? WHERE id = ?`).run(now, proposal.id);
     const jobId = `job_${randomUUID().slice(0, 8)}`;
     this.store.db
@@ -281,60 +725,302 @@ export class AppUpdater {
         `INSERT INTO app_jobs (id, proposal_id, proposal_version, app_id, repo, provider, targets_json, state, detail, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, 'queued', 'Approved; starting ephemeral sandbox run.', ?, ?)`,
       )
-      .run(jobId, proposal.id, proposal.version, proposal.appId, proposal.repo, proposal.provider, JSON.stringify(proposal.targets), now, now);
+      .run(
+        jobId,
+        proposal.id,
+        proposal.version,
+        proposal.appId,
+        proposal.repo,
+        proposal.provider,
+        JSON.stringify(proposal.targets),
+        now,
+        now,
+      );
+    this.addEvent(jobId, "queued", `Approved v${proposal.version} (${proposal.provider}) for ${proposal.targets.join(", ")}.`);
 
     if (this.options.executor) {
-      try {
-        this.updateJob(jobId, "coding", `Running ${proposal.provider} in zero-secret ephemeral sandbox.`);
-        const execResult = await this.options.executor({
-          id: jobId,
-          appId: proposal.appId,
-          spec,
-          goal: proposal.goal,
-          provider: proposal.provider,
-          readOnly: false,
-        });
-        validateSandboxBoundary(execResult.touchedPaths, execResult.sandboxMounts);
-
-        const receipts: string[] = [execResult.notes];
-        if (execResult.pullUrl) receipts.push(`PR: ${execResult.pullUrl}`);
-        let finalState: AppJob["state"] = "completed";
-
-        for (const targetName of proposal.targets) {
-          const target = spec.targets[targetName]!;
-          if (target.kind === "openstrudel_update" && this.options.shell) {
-            const shellTools = this.options.shell.tools(turn);
-            if (!shellTools.definitions.length) throw new Error("openstrudel-update is unavailable in this chat.");
-            await shellTools.call({ command: "openstrudel-update", background: true, timeoutSeconds: 3600 });
-            receipts.push(`home: openstrudel-update dispatched (preserving ${target.preserveContainers.join(", ")})`);
-            finalState = "dispatched";
-          } else if (this.options.dispatcher) {
-            const d = await this.options.dispatcher({
-              job: this.getJob(jobId)!,
-              spec,
-              targetName,
-              target,
-              commitSha: execResult.commitSha,
-            });
-            receipts.push(`${targetName}: ${d.detail}`);
-            if (d.status === "dispatched") finalState = "dispatched";
-          } else {
-            receipts.push(`${targetName}: queued via ${target.kind}`);
-            finalState = "dispatched";
-          }
-        }
-        this.updateJob(jobId, finalState, receipts.join("\n"));
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        this.updateJob(jobId, "failed", msg);
-        throw err;
+      if (this.options.asyncQueue) {
+        this.pendingQueue.push({ jobId, proposalId: proposal.id, turn });
+        void this.drainQueue();
+      } else {
+        await this.executeJob(jobId, proposal, spec, turn);
       }
     }
 
     return { proposal: this.getProposal(proposal.id)!, job: this.getJob(jobId)! };
   }
 
-  private updateJob(id: string, state: AppJob["state"], detail: string) {
+  private async drainQueue() {
+    if (this.runningQueue) return;
+    this.runningQueue = true;
+    try {
+      while (this.pendingQueue.length) {
+        const next = this.pendingQueue.shift()!;
+        const proposal = this.getProposal(next.proposalId);
+        const spec = proposal ? this.registry()[proposal.appId] : undefined;
+        if (!proposal || !spec) continue;
+        try {
+          await this.executeJob(next.jobId, proposal, spec, next.turn);
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          this.updateJob(next.jobId, "failed", msg);
+          this.addEvent(next.jobId, "failed", msg);
+          await this.options.notify?.(proposal.conversationId, `${spec.name ?? proposal.appId} build failed: ${msg}`).catch(() => undefined);
+        }
+      }
+    } finally {
+      this.runningQueue = false;
+    }
+  }
+
+  private needsTwoStageShip(proposal: AppProposal, spec: AppSpec): boolean {
+    if (spec.twoStageShip === true) return true;
+    return proposal.targets.some((t) => {
+      const target = spec.targets[t];
+      return target?.kind === "container_host" && target.env === "prod";
+    });
+  }
+
+  private async executeJob(jobId: string, proposal: AppProposal, spec: AppSpec, turn: TelegramToolContext) {
+    try {
+      this.updateJob(jobId, "coding", `Running ${proposal.provider} in zero-secret ephemeral sandbox.`);
+      this.addEvent(jobId, "coding", `Started ${proposal.provider} sandbox on ${proposal.repo}.`);
+      const execResult = await this.options.executor!({
+        id: jobId,
+        appId: proposal.appId,
+        spec,
+        goal: proposal.goal,
+        provider: proposal.provider,
+        readOnly: false,
+        onPhase: (phase, message) => {
+          this.updateJob(jobId, phase, message);
+          this.addEvent(jobId, phase, message);
+        },
+      });
+      validateSandboxBoundary(execResult.touchedPaths, execResult.sandboxMounts);
+
+      this.store.db
+        .prepare(
+          `UPDATE app_jobs
+             SET base_sha = COALESCE(?, base_sha),
+                 commit_sha = COALESCE(?, commit_sha),
+                 branch = COALESCE(?, branch),
+                 pull_number = COALESCE(?, pull_number),
+                 pull_url = COALESCE(?, pull_url),
+                 diff_summary = COALESCE(?, diff_summary),
+                 files_changed_json = ?,
+                 checks_output = COALESCE(?, checks_output),
+                 previous_revision = COALESCE(?, previous_revision),
+                 updated_at = ?
+           WHERE id = ?`,
+        )
+        .run(
+          execResult.baseSha ?? null,
+          execResult.commitSha ?? null,
+          execResult.branch ?? null,
+          execResult.pullNumber ?? null,
+          execResult.pullUrl ?? null,
+          execResult.diffSummary ?? null,
+          JSON.stringify(execResult.touchedPaths),
+          execResult.checks || null,
+          execResult.previousRevision ?? execResult.baseSha ?? null,
+          new Date().toISOString(),
+          jobId,
+        );
+      if (execResult.pullUrl) {
+        this.updateJob(jobId, "pr_opened", `PR ready: ${execResult.pullUrl}`);
+        this.addEvent(jobId, "pr_opened", `${execResult.diffSummary ?? "Changes committed"} · ${execResult.pullUrl}`);
+      } else {
+        this.addEvent(jobId, "verifying", execResult.checks || execResult.notes);
+      }
+
+      if (this.needsTwoStageShip(proposal, spec)) {
+        // Deploy dev/preview containers first, never swapping prod before owner review
+        let previewUrl: string | undefined;
+        const previewReceipts: string[] = [execResult.notes];
+        for (const targetName of proposal.targets) {
+          const target = spec.targets[targetName]!;
+          if (target.kind === "container_host" && this.options.dispatcher) {
+            this.updateJob(jobId, "preview_deploying", `Deploying dev preview for ${target.slug}.`);
+            this.addEvent(jobId, "preview_deploying", `Building https://${target.slug}-dev.${target.domain}`);
+            const d = await this.options.dispatcher({
+              job: this.getJob(jobId)!,
+              spec,
+              targetName,
+              target,
+              phase: "preview",
+              commitSha: execResult.commitSha,
+            });
+            previewUrl = d.previewUrl ?? `https://${target.slug}-dev.${target.domain}`;
+            previewReceipts.push(`${targetName} preview: ${d.detail}`);
+          }
+        }
+        if (previewUrl) {
+          this.store.db.prepare(`UPDATE app_jobs SET preview_url = ? WHERE id = ?`).run(previewUrl, jobId);
+        }
+        this.updateJob(jobId, "awaiting_ship", previewReceipts.join("\n"));
+        this.addEvent(jobId, "awaiting_ship", previewUrl ? `Preview live at ${previewUrl}. Waiting for Ship to prod.` : "Checks passed. Waiting for Ship to prod.");
+        this.raiseShipCard(this.getJob(jobId)!, spec);
+        return;
+      }
+
+      await this.dispatchProdTargets(jobId, proposal, spec, turn, [execResult.notes, ...(execResult.pullUrl ? [`PR: ${execResult.pullUrl}`] : [])], execResult.commitSha);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.updateJob(jobId, "failed", msg);
+      this.addEvent(jobId, "failed", msg);
+      throw err;
+    }
+  }
+
+  private async dispatchProdTargets(
+    jobId: string,
+    proposal: AppProposal,
+    spec: AppSpec,
+    turn: TelegramToolContext,
+    initialReceipts: string[],
+    commitSha?: string,
+  ) {
+    const receipts = [...initialReceipts];
+    let finalState: AppJobState = "completed";
+    const artifacts: AppArtifact[] = [];
+    let prodUrl: string | undefined;
+    let previewUrl: string | undefined;
+    let previousRevision: string | undefined;
+
+    for (const targetName of proposal.targets) {
+      const target = spec.targets[targetName]!;
+      this.addEvent(jobId, "shipping", `Dispatching ${targetName} (${target.kind}).`);
+      if (target.kind === "openstrudel_update" && this.options.shell) {
+        const shellTools = this.options.shell.tools(turn);
+        if (!shellTools.definitions.length) throw new Error("openstrudel-update is unavailable in this chat.");
+        await shellTools.call({ command: "openstrudel-update", background: true, timeoutSeconds: 3600 });
+        receipts.push(`home: openstrudel-update dispatched (preserving ${target.preserveContainers.join(", ")})`);
+        finalState = "dispatched";
+      } else if (this.options.dispatcher) {
+        const d = await this.options.dispatcher({
+          job: this.getJob(jobId)!,
+          spec,
+          targetName,
+          target,
+          phase: "prod",
+          commitSha,
+        });
+        receipts.push(`${targetName}: ${d.detail}`);
+        if (d.previewUrl) previewUrl = d.previewUrl;
+        if (d.prodUrl) prodUrl = d.prodUrl;
+        if (d.previousRevision) previousRevision = d.previousRevision;
+        if (d.artifacts?.length) artifacts.push(...d.artifacts);
+        if (d.status === "dispatched") finalState = "dispatched";
+      } else {
+        receipts.push(`${targetName}: queued via ${target.kind}`);
+        finalState = "dispatched";
+      }
+    }
+    this.store.db
+      .prepare(
+        `UPDATE app_jobs
+           SET preview_url = COALESCE(?, preview_url),
+               prod_url = COALESCE(?, prod_url),
+               previous_revision = COALESCE(?, previous_revision),
+               artifacts_json = CASE WHEN ? <> '[]' THEN ? ELSE artifacts_json END,
+               updated_at = ?
+         WHERE id = ?`,
+      )
+      .run(
+        previewUrl ?? null,
+        prodUrl ?? null,
+        previousRevision ?? null,
+        JSON.stringify(artifacts),
+        JSON.stringify(artifacts),
+        new Date().toISOString(),
+        jobId,
+      );
+    this.updateJob(jobId, finalState, receipts.join("\n"));
+    this.addEvent(jobId, finalState, prodUrl ?? receipts.at(-1) ?? finalState);
+    if (this.options.notify) {
+      const title = spec.name ?? displayNameFromSlug(proposal.appId);
+      const urlLine = prodUrl || previewUrl || this.getJob(jobId)?.pullUrl;
+      await this.options
+        .notify(proposal.conversationId, `${title}: ${finalState}${urlLine ? `\n${urlLine}` : ""}\n${receipts[0] ?? ""}`.trim())
+        .catch(() => undefined);
+    }
+  }
+
+  /** Ships an `awaiting_ship` job (after preview & diff review) to its production targets. */
+  async shipJob(turn: TelegramToolContext & { forwarded?: boolean; fromAttachment?: boolean }, jobId: string): Promise<AppJob> {
+    const job = this.getJob(jobId);
+    if (!job) throw new Error(`Unknown build run "${jobId}".`);
+    if (!this.canTrigger(job.appId, turn)) throw new Error("You are not authorized to ship this app.");
+    if (job.state !== "awaiting_ship") throw new Error(`Run ${jobId} is ${job.state}, not awaiting_ship.`);
+    const proposal = this.getProposal(job.proposalId);
+    const spec = this.registry()[job.appId];
+    if (!proposal || !spec) throw new Error("Run metadata or app registration is missing.");
+    this.updateJob(jobId, "shipping", "Promoting verified candidate to production.");
+    await this.dispatchProdTargets(jobId, proposal, spec, turn, [job.detail], job.commitSha ?? undefined);
+    return this.getJob(jobId)!;
+  }
+
+  /** Rolls back a completed/dispatched job using the configured rollback runner. */
+  async rollbackJob(
+    turn: TelegramToolContext & { forwarded?: boolean; fromAttachment?: boolean },
+    jobId: string,
+    reason = "Owner requested rollback.",
+  ): Promise<AppJob> {
+    const job = this.getJob(jobId);
+    if (!job) throw new Error(`Unknown build run "${jobId}".`);
+    if (!this.canTrigger(job.appId, turn)) throw new Error("You are not authorized to roll back this app.");
+    if (!["completed", "dispatched", "failed"].includes(job.state)) {
+      throw new Error(`Run ${jobId} cannot be rolled back from state ${job.state}.`);
+    }
+    const spec = this.registry()[job.appId];
+    if (!spec) throw new Error(`App "${job.appId}" is not registered.`);
+    if (!this.options.rollback) throw new Error("Rollback runner is not configured on this Home.");
+    this.addEvent(jobId, "shipping", `Starting rollback: ${reason}`);
+    const res = await this.options.rollback({ job, spec, reason });
+    this.updateJob(jobId, "rolled_back", `${res.detail}${res.pullUrl ? `\n${res.pullUrl}` : ""}`);
+    this.addEvent(jobId, "rolled_back", res.detail);
+    return this.getJob(jobId)!;
+  }
+
+  /** Correlates incoming GitHub/Xcode Cloud/Vercel/Pages/container delivery webhooks onto active app_jobs. */
+  ingestDeliveryEvent(event: {
+    repo: string;
+    commitSha?: string;
+    pullNumber?: number;
+    state: "completed" | "failed" | "dispatched";
+    detail: string;
+    url?: string;
+  }): AppJob | null {
+    const row = (
+      event.commitSha
+        ? this.store.db
+            .prepare(`SELECT id FROM app_jobs WHERE repo = ? AND commit_sha = ? ORDER BY updated_at DESC LIMIT 1`)
+            .get(event.repo, event.commitSha)
+        : event.pullNumber
+          ? this.store.db
+              .prepare(`SELECT id FROM app_jobs WHERE repo = ? AND pull_number = ? ORDER BY updated_at DESC LIMIT 1`)
+              .get(event.repo, event.pullNumber)
+          : this.store.db
+              .prepare(`SELECT id FROM app_jobs WHERE repo = ? AND state IN ('dispatched','shipping','preview_deploying') ORDER BY updated_at DESC LIMIT 1`)
+              .get(event.repo)
+    ) as { id: string } | undefined;
+    if (!row) return null;
+    if (event.url) {
+      this.store.db.prepare(`UPDATE app_jobs SET prod_url = ? WHERE id = ?`).run(event.url, row.id);
+    }
+    this.updateJob(row.id, event.state, event.detail);
+    this.addEvent(row.id, event.state, event.url ? `${event.detail} (${event.url})` : event.detail);
+    return this.getJob(row.id);
+  }
+
+  private addEvent(jobId: string, phase: string, message: string) {
+    this.store.db
+      .prepare(`INSERT INTO app_job_events (job_id, phase, message, created_at) VALUES (?, ?, ?, ?)`)
+      .run(jobId, phase, message.slice(0, 600), new Date().toISOString());
+  }
+
+  private updateJob(id: string, state: AppJobState, detail: string) {
     this.store.db
       .prepare(`UPDATE app_jobs SET state = ?, detail = ?, updated_at = ? WHERE id = ?`)
       .run(state, detail.slice(0, 4000), new Date().toISOString(), id);
@@ -343,6 +1029,11 @@ export class AppUpdater {
   getJob(id: string): AppJob | null {
     const row = this.store.db.prepare(`SELECT * FROM app_jobs WHERE id = ?`).get(id) as Record<string, unknown> | undefined;
     if (!row) return null;
+    const events = (
+      this.store.db
+        .prepare(`SELECT phase, message, created_at FROM app_job_events WHERE job_id = ? ORDER BY id ASC LIMIT 60`)
+        .all(id) as Array<{ phase: string; message: string; created_at: string }>
+    ).map((e) => ({ phase: e.phase, message: e.message, at: e.created_at }));
     return {
       id: String(row.id),
       proposalId: String(row.proposal_id),
@@ -351,34 +1042,103 @@ export class AppUpdater {
       repo: String(row.repo),
       provider: String(row.provider) as "codex" | "claude",
       targets: JSON.parse(String(row.targets_json)),
-      state: String(row.state) as AppJob["state"],
+      state: String(row.state) as AppJobState,
       detail: String(row.detail),
+      baseSha: row.base_sha == null ? null : String(row.base_sha),
+      commitSha: row.commit_sha == null ? null : String(row.commit_sha),
+      branch: row.branch == null ? null : String(row.branch),
+      pullNumber: row.pull_number == null ? null : Number(row.pull_number),
+      pullUrl: row.pull_url == null ? null : String(row.pull_url),
+      diffSummary: row.diff_summary == null ? null : String(row.diff_summary),
+      filesChanged: JSON.parse(String(row.files_changed_json ?? "[]")),
+      checksOutput: row.checks_output == null ? null : String(row.checks_output),
+      previewUrl: row.preview_url == null ? null : String(row.preview_url),
+      prodUrl: row.prod_url == null ? null : String(row.prod_url),
+      artifacts: JSON.parse(String(row.artifacts_json ?? "[]")),
+      previousRevision: row.previous_revision == null ? null : String(row.previous_revision),
+      cardId: row.card_id == null ? null : String(row.card_id),
+      events,
       createdAt: String(row.created_at),
       updatedAt: String(row.updated_at),
     };
   }
 
   status(conversationId: string, appId?: string) {
-    const proposals = (this.store.db
-      .prepare(`SELECT id FROM app_proposals WHERE conversation_id = ? ${appId ? "AND app_id = ?" : ""} ORDER BY updated_at DESC LIMIT 10`)
-      .all(...(appId ? [conversationId, appId] : [conversationId])) as Array<{ id: string }>)
-      .map((r) => this.getProposal(r.id)!);
-    const jobs = (this.store.db
-      .prepare(`SELECT id FROM app_jobs ${appId ? "WHERE app_id = ?" : ""} ORDER BY updated_at DESC LIMIT 10`)
-      .all(...(appId ? [appId] : [])) as Array<{ id: string }>)
-      .map((r) => this.getJob(r.id)!);
+    const resolved = appId ? (this.resolveAppId(appId) ?? appId) : undefined;
+    const proposals = (
+      this.store.db
+        .prepare(
+          `SELECT id FROM app_proposals WHERE conversation_id = ? ${resolved ? "AND app_id = ?" : ""} ORDER BY updated_at DESC LIMIT 10`,
+        )
+        .all(...(resolved ? [conversationId, resolved] : [conversationId])) as Array<{ id: string }>
+    ).map((r) => this.getProposal(r.id)!);
+    const jobs = (
+      this.store.db
+        .prepare(`SELECT id FROM app_jobs ${resolved ? "WHERE app_id = ?" : ""} ORDER BY updated_at DESC LIMIT 10`)
+        .all(...(resolved ? [resolved] : [])) as Array<{ id: string }>
+    ).map((r) => this.getJob(r.id)!);
     return { registeredApps: Object.keys(this.registry()), proposals, jobs };
   }
 
-  /** The 4 generic tools replacing 18 bespoke aigid_* and project_* tools. */
+  /** Rich catalog view for native/web Projects screen (`GET /v1/projects`). */
+  async overview() {
+    await this.refreshCatalog(false);
+    const reg = this.registry();
+    const allProposals = (
+      this.store.db.prepare(`SELECT id FROM app_proposals WHERE status = 'pending_approval' ORDER BY updated_at DESC LIMIT 40`).all() as Array<{ id: string }>
+    ).map((r) => this.getProposal(r.id)!);
+    const allJobs = (
+      this.store.db.prepare(`SELECT id FROM app_jobs ORDER BY updated_at DESC LIMIT 40`).all() as Array<{ id: string }>
+    ).map((r) => this.getJob(r.id)!);
+
+    const apps = Object.entries(reg)
+      .map(([id, spec]) => {
+        const pendingProposals = allProposals.filter((p) => p.appId === id);
+        const recentRuns = allJobs.filter((j) => j.appId === id).slice(0, 5);
+        const activeRun = recentRuns.find((j) => !["completed", "failed", "rolled_back"].includes(j.state)) ?? null;
+        const lastCompleted = recentRuns.find((j) => j.state === "completed" || j.state === "dispatched") ?? null;
+        return {
+          id,
+          name: spec.name ?? displayNameFromSlug(id),
+          repo: spec.repo,
+          defaultBranch: spec.defaultBranch,
+          source: spec.source ?? "registry",
+          allowedProviders: spec.allowedProviders,
+          targets: Object.entries(spec.targets).map(([name, target]) => ({
+            name,
+            kind: target.kind,
+            ...(target.kind === "container_host" ? { devUrl: `https://${target.slug}-dev.${target.domain}`, prodUrl: `https://${target.slug}.${target.domain}` } : {}),
+            ...(target.kind === "branch" && target.previewUrl ? { previewUrl: target.previewUrl } : {}),
+            ...(target.kind === "xcode_cloud" && target.testflightUrl ? { testflightUrl: target.testflightUrl } : {}),
+          })),
+          environments: {
+            devUrl: activeRun?.previewUrl ?? lastCompleted?.previewUrl ?? spec.environments?.devUrl ?? null,
+            prodUrl: lastCompleted?.prodUrl ?? spec.environments?.prodUrl ?? null,
+          },
+          pendingProposals,
+          activeRun,
+          recentRuns,
+        };
+      })
+      .sort((a, b) => {
+        const score = (x: typeof a) =>
+          (x.pendingProposals.length ? 4 : 0) + (x.activeRun ? 3 : 0) + (x.source === "registry" || x.source === "aigid" ? 2 : x.source === "worker" ? 1 : 0);
+        return score(b) - score(a) || a.name.localeCompare(b.name);
+      });
+
+    return { apps, proposals: allProposals, runs: allJobs };
+  }
+
+  /** The unified universal toolset replacing bespoke aigid_* and project_* tools. */
   tools(turn: TelegramToolContext & { forwarded?: boolean; fromAttachment?: boolean }) {
-    const availableApps = Object.keys(this.registry()).filter((id) => this.canTrigger(id, { ...turn, forwarded: false }));
+    const availableApps = Object.keys(this.registry()).filter((id) => this.canTrigger(id, { ...turn, forwarded: false, fromAttachment: false }));
     const definitions: DynamicTool[] = availableApps.length
       ? [
           {
             type: "function",
             name: "app_inspect",
-            description: "Answer a read-only source question about any registered app (AiGid, OpenStrudel, or any app in apps.json) using Home's Codex or Claude account. Never edits or ships.",
+            description:
+              "Answer a read-only source question about any registered or GitHub-installed app (AiGid, OpenStrudel, Wai School, BBF projects, etc.) using Codex or Claude in an isolated sandbox. Never edits or ships.",
             inputSchema: {
               type: "object",
               properties: {
@@ -393,7 +1153,8 @@ export class AppUpdater {
           {
             type: "function",
             name: "app_propose",
-            description: "Save a reviewable update Plan Card for any registered app (AiGid, OpenStrudel, etc.) showing what will change, how it will be verified, and which delivery targets will ship. Saving a plan NEVER starts a job.",
+            description:
+              "Save a reviewable Plan Card (shown in both OpenStrudel App and Telegram) for any project showing what will change, how it will be verified, and which delivery targets will ship. Saving a plan NEVER starts a job.",
             inputSchema: {
               type: "object",
               properties: {
@@ -410,25 +1171,42 @@ export class AppUpdater {
           {
             type: "function",
             name: "app_approve",
-            description: "Approve (or cancel) the exact saved version of a pending app update plan after explicit human confirmation. Forwarded text and attachments never grant approval.",
+            description:
+              "Approve or cancel the exact saved version of a pending app plan, or ship an awaiting_ship preview run to production after explicit human confirmation. Forwarded text and attachments never grant approval.",
             inputSchema: {
               type: "object",
               properties: {
                 proposalId: { type: "string" },
                 version: { type: "integer", minimum: 1 },
-                action: { type: "string", enum: ["approve", "cancel"] },
+                jobId: { type: "string" },
+                action: { type: "string", enum: ["approve", "cancel", "ship"] },
               },
-              required: ["proposalId", "version"],
               additionalProperties: false,
             },
           },
           {
             type: "function",
             name: "app_status",
-            description: "List registered apps, pending update proposals, and live coding / CI / TestFlight / Sparkle / openstrudel-update job receipts.",
+            description:
+              "List available apps, pending update proposals, and live coding / preview / CI / TestFlight / Sparkle / container / openstrudel-update job timelines and receipts.",
             inputSchema: {
               type: "object",
               properties: { appId: { type: "string" } },
+              additionalProperties: false,
+            },
+          },
+          {
+            type: "function",
+            name: "app_rollback",
+            description:
+              "Roll back a shipped app run to its previous container image or revert its commit on GitHub after explicit owner request.",
+            inputSchema: {
+              type: "object",
+              properties: {
+                jobId: { type: "string" },
+                reason: { type: "string", maxLength: 500 },
+              },
+              required: ["jobId"],
               additionalProperties: false,
             },
           },
@@ -449,27 +1227,35 @@ export class AppUpdater {
           });
         }
         if (name === "app_approve") {
+          if (args.action === "ship" && typeof args.jobId === "string") {
+            return { job: await this.shipJob(turn, args.jobId) };
+          }
           return this.approveOrCancel(turn, {
             proposalId: String(args.proposalId ?? ""),
             version: Number(args.version),
             action: args.action === "cancel" ? "cancel" : "approve",
           });
         }
+        if (name === "app_rollback") {
+          return { job: await this.rollbackJob(turn, String(args.jobId ?? ""), typeof args.reason === "string" ? args.reason : undefined) };
+        }
         if (name === "app_inspect") {
-          const appId = String(args.appId ?? "");
-          const spec = this.registry()[appId];
-          if (!spec || !this.canTrigger(appId, { ...turn, forwarded: false })) throw new Error("App unavailable.");
-          if (!this.options.executor) return { appId, repo: spec.repo, note: "Read-only inspector ready." };
+          const resolvedId = this.resolveAppId(String(args.appId ?? ""));
+          const spec = resolvedId ? this.registry()[resolvedId] : undefined;
+          if (!resolvedId || !spec || !this.canTrigger(resolvedId, { ...turn, forwarded: false, fromAttachment: false })) {
+            throw new Error("App unavailable.");
+          }
+          if (!this.options.executor) return { appId: resolvedId, repo: spec.repo, note: "Read-only inspector ready." };
           const res = await this.options.executor({
             id: `inspect_${randomUUID().slice(0, 8)}`,
-            appId,
+            appId: resolvedId,
             spec,
             goal: String(args.question ?? ""),
             provider: args.provider === "claude" ? "claude" : "codex",
             readOnly: true,
           });
           validateSandboxBoundary([], res.sandboxMounts);
-          return { appId, repo: spec.repo, answer: res.notes, checks: res.checks };
+          return { appId: resolvedId, repo: spec.repo, answer: res.notes, checks: res.checks };
         }
         throw new Error(`Unknown app tool: ${name}`);
       },

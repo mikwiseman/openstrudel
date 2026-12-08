@@ -63,6 +63,8 @@ data class AppState(
     val fatal: String? = null,
     val transcribing: Set<String> = emptySet(),
     val sending: Set<String> = emptySet(),
+    val projects: List<HomeProject> = emptyList(),
+    val busyProjectIds: Set<String> = emptySet(),
 )
 
 /** UI state is scoped by Home and employee; the server remains the sole engine. */
@@ -1087,6 +1089,108 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             } finally {
                 _state.update { it.copy(transcribing = it.transcribing - ref.key) }
             }
+        }
+    }
+
+    fun refreshProjects() {
+        launchAction {
+            val collected = mutableListOf<HomeProject>()
+            for (c in _state.value.stored.connections) {
+                try {
+                    val reply = io { api(c.id).call("/v1/projects").json }
+                    reply.objects("apps").map(ProjectSummary::from).forEach { app ->
+                        collected.add(HomeProject(c.id, c.name, app))
+                    }
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                }
+            }
+            _state.update { it.copy(projects = collected) }
+        }
+    }
+
+    suspend fun proposeProject(
+        home: String,
+        appId: String,
+        goal: String,
+        targets: List<String>,
+        provider: String,
+    ) {
+        val key = "propose:$appId"
+        _state.update { it.copy(busyProjectIds = it.busyProjectIds + key) }
+        try {
+            io {
+                api(home).action(
+                    "/v1/projects/" + encoded(appId) + "/propose",
+                    body = json("goal" to goal, "targets" to JSONArray(targets), "provider" to provider),
+                )
+            }
+            refreshProjects()
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            notice(friendlyError(e))
+        } finally {
+            _state.update { it.copy(busyProjectIds = it.busyProjectIds - key) }
+        }
+    }
+
+    fun decideProposal(home: String, proposalId: String, version: Int, action: String) {
+        _state.update { it.copy(busyProjectIds = it.busyProjectIds + proposalId) }
+        launchAction {
+            try {
+                io {
+                    api(home).action(
+                        "/v1/projects/proposals/" + encoded(proposalId) + "/decide",
+                        body = json("version" to version, "action" to action),
+                    )
+                }
+                refreshProjects()
+            } finally {
+                _state.update { it.copy(busyProjectIds = it.busyProjectIds - proposalId) }
+            }
+        }
+    }
+
+    fun shipProjectRun(home: String, runId: String) {
+        _state.update { it.copy(busyProjectIds = it.busyProjectIds + runId) }
+        launchAction {
+            try {
+                io { api(home).action("/v1/projects/runs/" + encoded(runId) + "/ship", body = json()) }
+                refreshProjects()
+            } finally {
+                _state.update { it.copy(busyProjectIds = it.busyProjectIds - runId) }
+            }
+        }
+    }
+
+    fun rollbackProjectRun(home: String, runId: String, reason: String) {
+        _state.update { it.copy(busyProjectIds = it.busyProjectIds + runId) }
+        launchAction {
+            try {
+                io {
+                    api(home).action(
+                        "/v1/projects/runs/" + encoded(runId) + "/rollback",
+                        body = json("reason" to reason),
+                    )
+                }
+                refreshProjects()
+            } finally {
+                _state.update { it.copy(busyProjectIds = it.busyProjectIds - runId) }
+            }
+        }
+    }
+
+    suspend fun transcribeProjectVoice(home: String, file: LocalFile): String = io {
+        val bytes = File(file.path).readBytes()
+        try {
+            api(home)
+                .action(
+                    "/v1/speech/transcribe",
+                    body = json("name" to "project-voice.m4a", "contentBase64" to Base64.getEncoder().encodeToString(bytes)),
+                )
+                .getString("text")
+        } finally {
+            File(file.path).delete()
         }
     }
 

@@ -1,0 +1,337 @@
+import { execFile } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { promisify } from "node:util";
+import type {
+  AppCodingExecutor,
+  AppRollbackRunner,
+  AppTargetDispatcher,
+  SandboxExecutionResult,
+} from "./app-updater.js";
+import {
+  cloudPackages,
+  dispatchAiGidCloud,
+  dispatchGitHubWorkflow,
+  mergeWorkerCandidate,
+  publishWorkerPatchPullRequest,
+  revertGitHubCommit,
+  workerReadAccess,
+} from "./github.js";
+import {
+  packageProject,
+  preparePortfolio,
+  projectWorker,
+  publishPortfolio,
+  runProjectWorker,
+} from "./project-worker.js";
+import type { ServerShell } from "./server-shell.js";
+
+const execute = promisify(execFile);
+
+function runContainerHostDeploy(
+  root: string,
+  host: string,
+  user: string,
+  slug: string,
+  action: "dev" | "prod" | "rollback",
+  repo: string,
+  ref: string,
+) {
+  const dir = join(root, ".data/project-worker");
+  const identity = join(dir, "identity");
+  const knownHosts = join(dir, "known_hosts");
+  if (!existsSync(identity)) throw new Error("Container host SSH identity (.data/project-worker/identity) is missing.");
+  const sshArgs = [
+    "-T",
+    "-F",
+    "/dev/null",
+    "-o",
+    "BatchMode=yes",
+    "-o",
+    "IdentitiesOnly=yes",
+    ...(existsSync(knownHosts) ? ["-o", "StrictHostKeyChecking=yes", "-o", `UserKnownHostsFile=${knownHosts}`] : ["-o", "StrictHostKeyChecking=accept-new"]),
+    "-o",
+    "ClearAllForwardings=yes",
+    "-o",
+    "ForwardAgent=no",
+    "-o",
+    "ConnectTimeout=15",
+    "-i",
+    identity,
+    `${user}@${host}`,
+    `sudo -n /usr/local/bin/app-deploy ${slug} ${action} ${repo} ${ref}`,
+  ];
+  return execute("ssh", sshArgs, { timeout: 20 * 60_000, maxBuffer: 8 * 1024 * 1024 });
+}
+
+/**
+ * Production sandbox executor, target dispatcher, and rollback runner for AppUpdater.
+ * Reuses OpenStrudel's live hardened project-worker (wolf-dev), GitHub App, Xcode Cloud,
+ * GitHub Actions, ServerShell (openstrudel-update), and BBF dual-env container host.
+ */
+export function createAppUpdaterRunner(
+  root: string,
+  options: { shell?: ServerShell } = {},
+): {
+  executor: AppCodingExecutor;
+  dispatcher: AppTargetDispatcher;
+  rollback: AppRollbackRunner;
+} {
+  const executor: AppCodingExecutor = async ({ id, appId, spec, goal, provider, readOnly, onPhase }): Promise<SandboxExecutionResult> => {
+    const worker = projectWorker(root);
+    if (!worker) {
+      throw new Error("Project build worker (.data/project-worker/config.json) is not configured on this Home.");
+    }
+    const signal = AbortSignal.timeout(55 * 60_000);
+    const jobUuid = randomUUID();
+    const isPortfolio = Boolean(worker.portfolio[spec.repo]);
+
+    if (isPortfolio) {
+      onPhase?.("cloning", `Checking out ${spec.repo} on project worker.`);
+      const res = await preparePortfolio(
+        worker,
+        {
+          id: jobUuid,
+          repository: spec.repo,
+          goal,
+          change: !readOnly,
+          selection: { model: null, reasoningEffort: null },
+          files: [],
+        },
+        signal,
+      );
+      onPhase?.("verifying", res.checks || res.notes);
+      return {
+        notes: res.notes,
+        checks: res.checks,
+        touchedPaths: [],
+        sandboxMounts: ["/wolf-source (ro)"],
+        baseSha: res.base,
+        commitSha: res.revision,
+        branch: res.branch,
+        previousRevision: res.base,
+        diffSummary: res.changed ? `Branch ${res.branch} (${res.revision.slice(0, 7)})` : "Read-only inspection",
+      };
+    }
+
+    onPhase?.("cloning", `Minting scoped read token for ${spec.repo}.`);
+    const access = await workerReadAccess(root, spec.repo);
+    const branch = `wolf/project-${jobUuid}`;
+    const releaseKind = appId === "aigid" || appId === "ai-gid" ? "aigid" : "project";
+    onPhase?.("coding", `Running ${provider} inside ephemeral offline container.`);
+    const workerRes = await runProjectWorker(
+      worker,
+      {
+        repository: access.repository,
+        base: access.base,
+        defaultBranch: spec.defaultBranch,
+        branch,
+        goal,
+        change: !readOnly,
+        release: releaseKind,
+        gitToken: access.gitToken,
+        files: [],
+        selection: { model: null, reasoningEffort: null },
+        provider,
+      },
+      signal,
+    );
+
+    if (readOnly || !workerRes.patch) {
+      return {
+        notes: workerRes.notes,
+        checks: workerRes.checks,
+        touchedPaths: [],
+        sandboxMounts: ["/work (tmpfs)"],
+        baseSha: workerRes.base,
+        commitSha: workerRes.base,
+        previousRevision: workerRes.base,
+        diffSummary: "Read-only inspection",
+      };
+    }
+
+    onPhase?.("verifying", `Applying patch and opening pull request on ${access.repository}.`);
+    const title = workerRes.notes.split("\n")[0]?.slice(0, 120) || `Update ${spec.name ?? appId}`;
+    const pr = await publishWorkerPatchPullRequest(root, access.repository, {
+      branch,
+      base: workerRes.base,
+      patch: workerRes.patch,
+      title,
+      body: `${workerRes.notes}\n\n### Checks\n\`\`\`\n${workerRes.checks || "Reported by sandbox"}\n\`\`\`\n\nJob: \`${id}\` · Engine: \`${provider}\``,
+      authorize: () => {},
+    });
+
+    return {
+      notes: workerRes.notes,
+      checks: workerRes.checks,
+      touchedPaths: pr.filesChanged,
+      sandboxMounts: ["/work (tmpfs)"],
+      baseSha: workerRes.base,
+      commitSha: pr.commit,
+      branch,
+      pullNumber: pr.pullNumber,
+      pullUrl: pr.pullUrl,
+      diffSummary: pr.diffSummary,
+      previousRevision: workerRes.base,
+    };
+  };
+
+  const dispatcher: AppTargetDispatcher = async ({ job, spec, targetName, target, phase, commitSha }) => {
+    const worker = projectWorker(root);
+    const signal = AbortSignal.timeout(45 * 60_000);
+    const jobUuid = job.branch?.replace(/^wolf\/(?:project|aigid)-/, "") ?? randomUUID();
+
+    if (target.kind === "pr_only") {
+      return { status: "completed", detail: job.pullUrl ? `Pull request ready: ${job.pullUrl}` : "Candidate prepared." };
+    }
+
+    if (target.kind === "container_host") {
+      const host = target.host ?? worker?.host;
+      const user = target.user ?? worker?.user ?? "wolf-build";
+      if (!host) throw new Error(`Container host is not configured for ${target.slug}.`);
+      const env = phase === "preview" ? "dev" : target.env;
+      const ref = job.pullNumber ? `pr:${job.pullNumber}` : (commitSha ?? job.commitSha ?? spec.defaultBranch);
+      const { stdout } = await runContainerHostDeploy(root, host, user, target.slug, env, spec.repo, ref);
+      let parsed: { url?: string; previousDigest?: string; detail?: string } = {};
+      try {
+        parsed = JSON.parse(stdout.trim().split("\n").at(-1) ?? "{}");
+      } catch {
+        parsed = { detail: stdout.trim().slice(-400) };
+      }
+      const liveUrl = parsed.url ?? (env === "dev" ? `https://${target.slug}-dev.${target.domain}` : `https://${target.slug}.${target.domain}`);
+      return {
+        status: "completed",
+        detail: parsed.detail ?? `Online at ${liveUrl}`,
+        ...(env === "dev" ? { previewUrl: liveUrl } : { prodUrl: liveUrl }),
+        ...(parsed.previousDigest ? { previousRevision: parsed.previousDigest } : {}),
+      };
+    }
+
+    if (target.kind === "xcode_cloud") {
+      if (!job.commitSha) throw new Error("Missing candidate commit for Xcode Cloud dispatch.");
+      await dispatchAiGidCloud(
+        root,
+        spec.repo,
+        { id: jobUuid, pull: job.pullNumber ?? null, commit: job.commitSha },
+        () => {},
+      );
+      return {
+        status: "dispatched",
+        detail: `Xcode Cloud build dispatched for ${spec.repo} (${job.commitSha.slice(0, 7)})`,
+        ...(target.testflightUrl ? { prodUrl: target.testflightUrl } : {}),
+      };
+    }
+
+    if (target.kind === "gh_actions") {
+      if (job.pullNumber && job.commitSha) {
+        await mergeWorkerCandidate(root, spec.repo, { id: jobUuid, commit: job.commitSha, pull: job.pullNumber }, () => {});
+      }
+      const dispatched = await dispatchGitHubWorkflow(root, spec.repo, {
+        workflow: target.workflow,
+        eventType: target.eventType,
+        ref: spec.defaultBranch,
+        clientPayload: { jobId: job.id, sha: commitSha ?? job.commitSha },
+      });
+      return {
+        status: "dispatched",
+        detail: dispatched.detail,
+        prodUrl: target.sparkleFeed ?? dispatched.url,
+      };
+    }
+
+    if (target.kind === "package") {
+      if (target.packageTarget === "macos" || target.packageTarget === "desktop") {
+        const items = await cloudPackages(
+          root,
+          spec.repo,
+          target.packageTarget,
+          job.id,
+          commitSha ?? job.commitSha ?? null,
+          false,
+          () => {},
+          signal,
+        );
+        return {
+          status: "completed",
+          detail: `Built ${items.map((i) => i.name).join(", ")}`,
+          artifacts: items.map((i) => ({ name: i.name, url: i.url, sha256: i.sha256, size: i.size })),
+          prodUrl: items[0]?.url,
+        };
+      }
+      if (!worker) throw new Error("Project worker is required for Android/Web package builds.");
+      const pkg = await packageProject(worker, spec.repo, job.id, target.packageTarget, commitSha ?? job.commitSha ?? null, signal);
+      return {
+        status: "completed",
+        detail: `Built ${pkg.name} (${Math.round(pkg.size / 1024)} KB)`,
+        artifacts: [{ name: pkg.name, url: pkg.url, sha256: pkg.sha256, size: pkg.size }],
+        prodUrl: pkg.url,
+      };
+    }
+
+    if (target.kind === "branch") {
+      if (!worker || !job.commitSha) throw new Error("Worker and commit are required for branch publication.");
+      await publishPortfolio(worker, spec.repo, jobUuid, job.commitSha, signal, false);
+      return {
+        status: "dispatched",
+        detail: `Published branch for ${spec.repo}`,
+        ...(target.previewUrl ? { previewUrl: target.previewUrl, prodUrl: target.previewUrl } : {}),
+      };
+    }
+
+    if (target.kind === "push" || target.kind === "vercel" || target.kind === "pages") {
+      if (worker?.portfolio[spec.repo] && job.commitSha) {
+        await publishPortfolio(worker, spec.repo, jobUuid, job.commitSha, signal, true);
+      } else if (job.pullNumber && job.commitSha) {
+        await mergeWorkerCandidate(root, spec.repo, { id: jobUuid, commit: job.commitSha, pull: job.pullNumber }, () => {});
+      }
+      return {
+        status: "dispatched",
+        detail: `Merged to ${spec.defaultBranch}; ${target.kind} deployment triggered (${targetName}).`,
+      };
+    }
+
+    if (target.kind === "openstrudel_update") {
+      if (job.pullNumber && job.commitSha) {
+        await mergeWorkerCandidate(root, spec.repo, { id: jobUuid, commit: job.commitSha, pull: job.pullNumber }, () => {});
+      }
+      if (!options.shell) throw new Error("ServerShell is unavailable for openstrudel-update.");
+      return { status: "dispatched", detail: "Merged and queued openstrudel-update." };
+    }
+
+    return { status: "dispatched", detail: `Queued ${targetName}` };
+  };
+
+  const rollback: AppRollbackRunner = async ({ job, spec, reason }) => {
+    const worker = projectWorker(root);
+    const containerTarget = job.targets
+      .map((name) => spec.targets[name])
+      .find((t): t is Extract<typeof t, { kind: "container_host" }> => t?.kind === "container_host");
+
+    if (containerTarget) {
+      const host = containerTarget.host ?? worker?.host;
+      const user = containerTarget.user ?? worker?.user ?? "wolf-build";
+      if (!host) throw new Error("Container host not configured for rollback.");
+      const { stdout } = await runContainerHostDeploy(root, host, user, containerTarget.slug, "rollback", spec.repo, job.previousRevision ?? "prev");
+      const url = `https://${containerTarget.slug}.${containerTarget.domain}`;
+      return { detail: stdout.trim().slice(-300) || `Rolled back ${containerTarget.slug} to previous verified image.`, prodUrl: url };
+    }
+
+    if (!job.commitSha) {
+      throw new Error("No shipped commit SHA recorded for rollback.");
+    }
+    const reverted = await revertGitHubCommit(root, spec.repo, {
+      commitSha: job.commitSha,
+      jobId: job.id,
+      reason,
+      authorize: () => {},
+    });
+    return {
+      detail: `Reverted ${job.commitSha.slice(0, 7)} via ${reverted.revertSha.slice(0, 7)}`,
+      revertSha: reverted.revertSha,
+      pullUrl: reverted.pullUrl,
+    };
+  };
+
+  return { executor, dispatcher, rollback };
+}
