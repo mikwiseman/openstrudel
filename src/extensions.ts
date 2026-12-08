@@ -41,6 +41,13 @@ export function atomicText(path: string, text: string) {
 /** Only user-selected capabilities persist across account/runtime restarts. */
 export function extensionConfig(home: string): Record<string, any> { return readToml(resolve(home, "openstrudel-extensions.toml")); }
 
+/** Carry tool denials with an app grant. Never inherit approval overrides or enable extra tools. */
+export function appGrant(enabled: boolean, ...grants: Array<{ tools?: Record<string, { enabled?: boolean }> } | undefined>) {
+  const tools = Object.fromEntries(grants.flatMap(grant => Object.entries(grant?.tools ?? {})
+    .filter(([, tool]) => tool?.enabled === false).map(([name]) => [name, { enabled: false }])));
+  return Object.keys(tools).length ? { enabled, tools } : { enabled };
+}
+
 /** The owner's choice to use the main chat's services in every chat on this Home. */
 const allChatsPath = (root: string) => resolve(root, ".data/extensions/all-chats.json");
 const serviceNames = (value: unknown): string[] => {
@@ -203,7 +210,12 @@ export class CodexExtensions {
     // Apps from the owner's main chat are not this chat's own grants. Its own
     // "off" never reaches config.toml, so it is kept from the chat's own file.
     const own=extensionConfig(this.options.home).apps ?? {};
-    const apps=Object.fromEntries([...Object.entries(own).filter(([,value])=>(value as any)?.enabled===false).map(([id])=>[id,{enabled:false}]),...Object.entries(config.apps ?? {}).filter(([id,value])=>id!=="_default" && /^[a-zA-Z0-9_-]+$/.test(id) && typeof (value as any)?.enabled==="boolean" && (!this.options.inheritedApps?.includes(id) || id in own)).map(([id,value])=>[id,{enabled:(value as any).enabled}])]);
+    const apps = Object.fromEntries(Object.keys(own).filter(id => own[id]?.enabled === false).map(id => [id, appGrant(false, own[id])]));
+    for (const [id, value] of Object.entries(config.apps ?? {})) {
+      if (id === "_default" || !/^[a-zA-Z0-9_-]+$/.test(id) || typeof (value as any)?.enabled !== "boolean") continue;
+      if (this.options.inheritedApps?.includes(id) && !(id in own)) continue;
+      apps[id] = appGrant((value as any).enabled, own[id]);
+    }
     if(Object.keys(apps).length)saved.apps=apps;
     const servers = Object.fromEntries(Object.entries(config.mcp_servers ?? {}).filter(([name]) => !this.options.reservedServers?.includes(name)));
     if (Object.keys(servers).length) saved.mcp_servers = servers;
@@ -217,7 +229,7 @@ export class CodexExtensions {
     if(changingScopes.has(scope))throw new HomeError("Обновляем сервисы и навыки. Повторите через несколько секунд.",409);
     const saved=this.options.sharedConfigPath && existsSync(this.options.sharedConfigPath) ? readToml(this.options.sharedConfigPath) : extensionConfig(this.options.home);
     if(saved.apps?.[id]?.enabled===true)return;
-    saved.apps={...saved.apps,[id]:{enabled:true}};
+    saved.apps={...saved.apps,[id]:appGrant(true, saved.apps?.[id])};
     atomicText(resolve(this.options.home,"openstrudel-extensions.toml"),stringify(saved));
     if(this.options.sharedConfigPath)atomicText(this.options.sharedConfigPath,stringify(saved));
   }
