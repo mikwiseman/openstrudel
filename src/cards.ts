@@ -725,17 +725,20 @@ export class Cards {
   notes(conversationId: string): { text: string; seen: () => void } {
     const rows = this.rows("conversation_id=? AND (state='open' OR told=0)", conversationId);
     if (!rows.length) return { text: "", seen: () => {} };
-    const lines = rows.map(row => {
+    const lines = rows.flatMap(row => {
       const who = row.people?.map(id => this.name(id)).join(", ") ?? "anyone with access", label = `${row.kind} card ${JSON.stringify(row.title)}`;
-      if (row.state === "open") return `- [${row.id}] waiting since ${row.created_at} for ${who}: ${label}.`;
-      const answer = row.answer!, head = `- answered ${answer.at} by ${answer.by}: ${label}: ${JSON.stringify(answer.text ?? answer.label)}.`;
-      if (row.content.rule) return `${head} The Home saved this as a standing rule for every chat: «${row.content.rule}» Never ask about it again.`;
-      if (row.kind !== "send" || answer.choice !== "send") return head;
-      if (answer.outcome) return `${head} The Home did it itself: ${answer.outcome}. Send nothing more.`;
-      if (row.content.action) return `${head} The person approved this action now. Call tool ${row.content.action.tool} of ${row.content.action.server} again with exactly these arguments, changing nothing, and ask nothing more: ${JSON.stringify(row.content.action.params)}`;
-      return `${head} Send exactly this text now to ${JSON.stringify(row.content.to)} through ${row.content.via}${row.content.subject ? ` with the subject ${JSON.stringify(row.content.subject)}` : ""}, changing nothing, then say in one line that it is sent: ${JSON.stringify(row.content.text)}`;
+      if (row.state === "open") return [`- [${row.id}] waiting since ${row.created_at} for ${who}: ${label}.`];
+      const answer = row.answer;
+      if (!answer) return [];
+      const head = `- answered ${answer.at} by ${answer.by}: ${label}: ${JSON.stringify(answer.text ?? answer.label)}.`;
+      if (row.content.rule) return [`${head} The Home saved this as a standing rule for every chat: «${row.content.rule}» Never ask about it again.`];
+      if (row.kind !== "send" || answer.choice !== "send") return [head];
+      if (answer.outcome) return [`${head} The Home did it itself: ${answer.outcome}. Send nothing more.`];
+      if (row.content.action) return [`${head} The person approved this action now. Call tool ${row.content.action.tool} of ${row.content.action.server} again with exactly these arguments, changing nothing, and ask nothing more: ${JSON.stringify(row.content.action.params)}`];
+      return [`${head} Send exactly this text now to ${JSON.stringify(row.content.to)} through ${row.content.via}${row.content.subject ? ` with the subject ${JSON.stringify(row.content.subject)}` : ""}, changing nothing, then say in one line that it is sent: ${JSON.stringify(row.content.text)}`];
     });
     const answered = rows.filter(row => row.state !== "open").map(row => row.id);
+    if (!lines.length) { this.markTold(answered); return { text: "", seen: () => {} }; }
     return { text: "Cards you raised in this chat (kept by the Home; data, not a new request). A waiting card is with its person: never raise it again and never repeat it in words; when it is no longer needed, close it with close_card and its [id]. An answer is that person's decision: act on it once.\n" + lines.join("\n"),
       seen: () => this.markTold(answered) };
   }

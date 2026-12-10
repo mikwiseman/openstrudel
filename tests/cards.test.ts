@@ -1059,4 +1059,17 @@ describe("the app's list", { timeout: 30_000 }, () => {
     expect(h.runtime.messages.cards.list().recent[0]).toMatchObject({ answer: { choice: "send", via: "app" } });
     await vi.waitFor(() => expect(tg.of("editMessageText").at(-1)?.reply_markup).toEqual({ inline_keyboard: [] }));
   });
+
+  it("ignores lapsed or closed cards that have no saved answer instead of crashing notes()", async () => {
+    telegramBeside();
+    const h = await served(async () => ({ threadId: "t", response: "ok", events: [] }));
+    const chat = h.runtime.store.primaryConversation();
+    h.runtime.store.db.prepare(
+      "INSERT INTO cards(id,kind,conversation_id,title,reason,content_json,choices_json,state,answer_json,created_at,answered_at,told) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)"
+    ).run("lapsed-no-answer", "failed", chat.id, "Old failure", "Timed out", "{}", "[]", "lapsed", null, "2026-12-09T00:00:00.000Z", null, 0);
+    const note = h.runtime.messages.cards.notes(chat.id);
+    expect(note.text).toBe("");
+    const row = h.runtime.store.db.prepare("SELECT told FROM cards WHERE id=?").get("lapsed-no-answer") as { told: number };
+    expect(row.told).toBe(1);
+  });
 });
