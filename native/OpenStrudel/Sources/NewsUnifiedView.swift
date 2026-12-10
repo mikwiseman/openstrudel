@@ -25,10 +25,13 @@ struct UnifiedNewsView: View {
                 let sec = item.story.section.lowercased()
                 let st = item.story.status.lowercased()
                 return sec.contains("стартап") || sec.contains("запуск") || sec.contains("деньги") || sec.contains("рынк")
-                    || sec.contains("радар") || st == "запуск" || st == "раунд" || st == "demo day" || st == "находка"
+                    || sec.contains("радар") || sec.contains("startup") || sec.contains("launch") || sec.contains("funding")
+                    || sec.contains("money") || sec.contains("market") || sec.contains("deal")
+                    || ["запуск", "раунд", "launch", "funding", "round", "demo day", "находка"].contains(st)
             case .tools:
                 let sec = item.story.section.lowercased()
                 return sec.contains("инструмент") || sec.contains("агент") || sec.contains("код")
+                    || sec.contains("tool") || sec.contains("agent") || sec.contains("dev") || sec.contains("code")
             case .ai:
                 return !Self.startups.matches(item) && !Self.tools.matches(item) && !item.isAnalysis
             }

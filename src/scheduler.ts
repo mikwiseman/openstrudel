@@ -15,6 +15,7 @@ import { readStatistics } from "./statistics.js";
 import { homeName, statisticsCard } from "./statistics-card.js";
 import { accessOwners } from "./telegram-tools.js";
 import { newsStamp } from "./news.js";
+import { resolveModelSelection } from "./model-settings.js";
 import { AttentionTriageStore } from "./triage.js";
 
 export interface ScheduleInput {
@@ -27,6 +28,29 @@ export interface Schedule extends ScheduleInput { id: string; enabled: boolean; 
 type Row = Record<string, any>;
 /** The longest a scheduled turn may run. */
 const RUN_LIMIT_MINUTES = 30;
+/** Default weekly Grok subscription pool guard: pause non-edition schedules above 70%, reserve headroom for Daily Digest up to 95%. */
+const DEFAULT_GROK_RADAR_POOL_LIMIT = 70;
+const DEFAULT_GROK_EDITION_POOL_LIMIT = 95;
+const EDITION_SCHEDULE_RE = /\b(daily digest|morning edition|publish_edition|edition)\b|утро|выпуск|дайджест/i;
+
+/** Reads the latest active Grok subscription pool percentage recorded by `_x.ai/billing`, resetting to 0 once `currentPeriod.end` has passed. */
+export function latestGrokPoolPercent(store: Store, now = new Date()): number | null {
+  const rows = store.db.prepare("SELECT usage_json FROM schedule_runs WHERE usage_json IS NOT NULL ORDER BY created_at DESC, rowid DESC LIMIT 40").all() as Array<{ usage_json: string }>;
+  for (const row of rows) {
+    let parsed: any;
+    try { parsed = JSON.parse(row.usage_json); } catch { continue; }
+    const config = parsed?.billing?.config;
+    const pct = typeof config?.creditUsagePercent === "number" && Number.isFinite(config.creditUsagePercent) ? config.creditUsagePercent : null;
+    if (pct === null) continue;
+    const endRaw = config?.currentPeriod?.end;
+    if (endRaw != null) {
+      const endMs = typeof endRaw === "number" ? (endRaw < 1e12 ? endRaw * 1000 : endRaw) : Date.parse(String(endRaw));
+      if (!Number.isNaN(endMs) && endMs <= now.getTime()) return 0;
+    }
+    return pct;
+  }
+  return null;
+}
 /** What a chat hears when the edition it waits for fails: the Home's own words, never the run's text or a raw error. */
 const failureWords: Partial<Record<ProblemCode, string>> = {
   account: "Модель сейчас недоступна.", connection: "Прервалась связь с моделью.", resources: "Серверу не хватило ресурсов.",
@@ -218,7 +242,38 @@ export class Scheduler {
     this.store.db.prepare("UPDATE schedule_runs SET status='ready',message_id=? WHERE id=?").run(reply.id, runId);
     await this.finish(runId, schedule.conversationId, reply.id, schedule.telegramChatId, schedule.delivery);
   }
+  /** Immediately triggers one existing schedule as a genuine scheduled run (fresh Grok session, pool guard, usage logging). */
+  trigger(conversationId: string, scheduleId: string, extraPrompt?: string | null, now = new Date()): { triggered: boolean; runId?: string; reason?: string } {
+    const schedule = this.list(conversationId).find(s => s.id === scheduleId);
+    if (!schedule) throw new Error("Расписание этого чата не найдено");
+    if (!schedule.enabled) return { triggered: false, reason: "disabled" };
+    if (agentTransfer(this.store, this.store.getConversation(schedule.conversationId)?.profileId ?? "main")) return { triggered: false, reason: "transferring" };
+    if (this.active.has(schedule.id) || this.isRunning(schedule.conversationId)) return { triggered: false, reason: "already_running" };
+    const runId = randomUUID();
+    const scheduledFor = now.toISOString();
+    const privateSources = this.store.getSetting("private_sources.schedule." + schedule.id);
+    const inserted = Number(this.store.db.prepare("INSERT OR IGNORE INTO schedule_runs(id,schedule_id,conversation_id,scheduled_for,status,created_at,private_source_fingerprint) VALUES(?,?,?,?,'running',?,?)")
+      .run(runId, schedule.id, schedule.conversationId, scheduledFor, scheduledFor, privateSources).changes) > 0;
+    if (!inserted) return { triggered: false, reason: "duplicate" };
+    const effective = extraPrompt?.trim() ? { ...schedule, prompt: `${schedule.prompt}\n\nTriggered breaking candidates:\n${extraPrompt.trim().slice(0, 4000)}` } : schedule;
+    this.track(schedule.id, this.execute(effective, runId, scheduledFor));
+    return { triggered: true, runId };
+  }
   private track(id: string, run: Promise<void>): void { this.active.set(id,run); void run.finally(() => this.active.delete(id)).catch(() => undefined); }
+  /** Enforces the weekly Grok subscription pool ceiling before starting a scheduled Grok turn, reserving headroom for the Daily Digest. */
+  private grokPoolGuardReason(schedule: Schedule, now: Date): string | null {
+    const conversation = this.store.getConversation(schedule.conversationId);
+    let provider: string | null = null;
+    try { provider = resolveModelSelection(this.store, conversation?.profileId ?? "main", undefined, schedule.conversationId, false).provider; } catch { return null; }
+    if (provider !== "grok") return null;
+    const pct = latestGrokPoolPercent(this.store, now);
+    if (pct === null) return null;
+    const isEdition = EDITION_SCHEDULE_RE.test(schedule.name) || EDITION_SCHEDULE_RE.test(schedule.prompt);
+    const rawLimit = Number(this.store.getSetting(isEdition ? "grok.editionPoolLimitPercent" : "grok.radarPoolLimitPercent"));
+    const limit = Number.isFinite(rawLimit) && rawLimit > 0 && rawLimit <= 100 ? rawLimit : (isEdition ? DEFAULT_GROK_EDITION_POOL_LIMIT : DEFAULT_GROK_RADAR_POOL_LIMIT);
+    if (pct < limit) return null;
+    return `Grok weekly pool at ${pct.toFixed(1)}% (guard ${limit}%)${isEdition ? "" : "; preserving quota for Daily Digest"}.`;
+  }
   private async execute(schedule: Schedule, runId: string, scheduledFor: string): Promise<void> {
     try {
       if (schedule.backupOf) {
@@ -232,6 +287,11 @@ export class Scheduler {
         }
       }
       if (schedule.poll) { await this.runPoll(schedule, runId, scheduledFor); return; }
+      const guard = this.grokPoolGuardReason(schedule, new Date(scheduledFor));
+      if (guard) {
+        this.store.db.prepare("UPDATE schedule_runs SET status='skipped',error=? WHERE id=?").run(guard, runId);
+        return;
+      }
       const assertPrivateSources = this.privateSourceDeliveryGuard(runId, schedule.conversationId);
       assertPrivateSources?.();
       const destination = this.destination(schedule.conversationId, schedule.telegramChatId, schedule.delivery);

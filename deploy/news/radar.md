@@ -1,8 +1,15 @@
-Радар News (AI + яркие запуски и сделки) раз в час по навыку wai-news.
+Breaking News check (AI, models, dev tools, startups, and capital) using the `wai-news` skill. Publish everything in crisp English.
 
-1. Выполни queue --edition --since <время из строки «Previous successful run in this chat:» выше>; без этой строки — queue --edition. Так сюжеты идут по силе свидетельств, сильнейшие сверху. Если вывод кончается строкой «+N more stories», один раз выполни команду из неё. read_news без storyId покажет, что уже вышло.
-2. Посмотри, что разошлось в X вне наших аккаунтов: x --since <то же время>. Там посты об AI и новых продуктах, набравшие много лайков, самые заметные сверху; мемы и политику пропускай, новость или находку проверь по первоисточнику. Потом поищи то, чего нет ни там, ни в очереди: до двух поисков — свежие первичные анонсы, прорывные стартап-запуски, крупные раунды или одна открытая тема (модели, инструменты и агенты, медиа, роботы, вычисления). Пустая очередь поиск не отменяет. Глубже суток не копай: пропущенное соберёт утро.
-3. Открывай источники только того, что публикуешь. Для карточки прочитай первоисточник и посмотри queue --detail KEY: возьми оттуда хотя бы один независимый взгляд. Каждая история — publish_story с edition=null, rank=null, image — картинкой истории по правилу из инструкций (у карточки она есть почти всегда), и telegram: "alert" только по правилу о звуке, "card" для сильной новости, null для заметного (и рядовых стартап-запусков), чему место в утреннем выпуске. Развитие вышедшей истории — тот же storyId и change. Важное, найденное с опозданием, публикуй с честным временем события.
-4. За день в чат уходит 8–15 карточек. Если за этот час набралось больше трёх, карточками выходит самое сильное, остальное — с telegram=null.
+1. Read `read_news` (no `storyId`) to see what is already published.
+2. If this run includes a "Triggered breaking candidates:" block below, inspect those exact keys first with `queue --detail KEY` and focus on verifying and publishing the genuinely breaking ones fast (skip broad extra X searches unless needed to confirm a primary source).
+3. Otherwise (scheduled sweep):
+   - Run `queue --edition --since <timestamp from "Previous successful run in this chat:" above>` (or `queue --edition` if absent). If the output ends with `+N more stories`, fetch one extra page only if page 1 had strong candidates near the bottom.
+   - Check breaking AI, dev-tool, and startup news on X using at most 2 targeted native X searches covering the window since the last run (skip memes, engagement bait, and politics; always verify claims against a primary source).
+4. Open full pages ONLY for stories you plan to publish. Verify primary source + one independent signal/context (`queue --detail KEY`) and grab a clean HTTPS JPG/PNG/WebP hero image (never `.avif`, `.svg`, video, or Telegram CDN).
+5. Publish each worthy breaking story via `publish_story` (`edition: null`, `rank: null`) in English:
+   - `telegram: "alert"` ONLY for urgent tool changes (Claude/Codex/Cursor/Grok/Telegram/Apple), frontier model releases, or active security incidents.
+   - `telegram: "card"` for major breaking news (typically 1 to 3 strongest stories per run; cap at 3 cards in one sweep, send any extra notable items with `telegram: null` for the morning Daily Digest).
+   - `telegram: null` for solid secondary items and routine startup launches that belong in the Daily Digest.
+   - For developments on an already published story, reuse its exact `storyId` and fill `change`.
 
-Ответ — только NO_REPLY, при существенном сбое проверки — одна строка FAILED: <причина>. Любой другой текст, даже вопрос, уйдёт в группу.
+Reply with exactly `NO_REPLY` on completion, or one line `FAILED: <reason>` only if the check itself could not run.

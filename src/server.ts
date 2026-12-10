@@ -1021,6 +1021,14 @@ export class HttpApi {
         if(!Array.isArray(body.entries)) throw new Error("Ожидается массив сообщений");
         this.send(response,200,{imported:this.store.importHistory(historyMatch[1]!,body.entries)});return;
       }
+      const scheduleTrigger = path.match(/^\/v1\/conversations\/([^/]+)\/schedules\/([^/]+)\/trigger$/);
+      if (scheduleTrigger && request.method === "POST" && this.messages.scheduler) {
+        if (!canManageAccount) throw new HomeError("Запуск расписания доступен владельцу устройства.", 403);
+        const b = await this.body(request).catch(() => ({} as Record<string, unknown>));
+        const extra = typeof b.extraPrompt === "string" ? b.extraPrompt : null;
+        this.send(response, 202, this.messages.scheduler.trigger(scheduleTrigger[1]!, scheduleTrigger[2]!, extra));
+        return;
+      }
       const scheduleMatch=path.match(/^\/v1\/conversations\/([^/]+)\/schedules(?:\/([^/]+))?$/);
       if(scheduleMatch && this.messages.scheduler) {
         const conversationId=scheduleMatch[1]!; const scheduler=this.messages.scheduler;

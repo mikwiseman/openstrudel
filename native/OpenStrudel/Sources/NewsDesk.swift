@@ -19,8 +19,8 @@ struct NewsDesk {
 
         /// How loudly the desk sent the story out: 2 for what the reader must know now, 1 for a card, 0 for the app alone.
         var weight: Int { versions.reduce(0) { max($0, $1.story?.telegram == "alert" ? 2 : $1.story?.telegram == "card" ? 1 : 0) } }
-        /// «Разбор»: the point the headlines missed, published as a story of its own.
-        var isAnalysis: Bool { ["разбор", "analysis"].contains(story.status.lowercased()) }
+        /// «Разбор» / Analysis: the point the headlines missed, published as a story of its own.
+        var isAnalysis: Bool { ["разбор", "analysis", "deep dive"].contains(story.status.lowercased()) }
         /// The names the story is about, as its desk gave them.
         var topics: [String] { story.topics ?? [] }
         /// Board F verification badge: true when at least one cited source is a primary source (official blog, arXiv, GitHub, HF, docs).
@@ -28,9 +28,11 @@ struct NewsDesk {
             story.sources.contains { src in
                 let role = src.role.lowercased()
                 let url = src.url.lowercased()
-                return role.contains("первоисточ") || role.contains("primary") || role.contains("документац")
+                return role.contains("первоисточ") || role.contains("primary") || role.contains("official")
+                    || role.contains("документац") || role.contains("docs")
                     || url.contains("arxiv.org") || url.contains("github.com") || url.contains("huggingface.co")
                     || url.contains("openai.com") || url.contains("anthropic.com") || url.contains("apple.com")
+                    || url.contains("deepmind") || url.contains("blog.google") || url.contains("x.ai")
             }
         }
         /// Matches active Second Brain projects so the reader immediately sees what affects their stack.

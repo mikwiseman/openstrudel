@@ -675,4 +675,51 @@ describe("a failed edition says so in the chat it was meant for", () => {
     expect(sent).toEqual([]);
     expect(owner).toHaveLength(1);
   });
+
+  it("skips Grok breaking/radar runs above 70% weekly pool while protecting Daily Digest and resuming after reset", async () => {
+    const store = new Store(":memory:"); stores.push(store);
+    const ran: string[] = [];
+    const messages = new MessageService(store, { async run(input) { ran.push(input); return { threadId: "t", response: "NO_REPLY", events: [] }; } });
+    const scheduler = new Scheduler(store, messages); messages.scheduler = scheduler;
+    const profile = store.createProfile({ name: "News", instructions: "News editor." });
+    store.db.prepare("UPDATE employee_profiles SET provider='grok', model='grok-4.7', reasoning_effort='medium' WHERE id=?").run(profile.id);
+    const conv = store.profileConversation(profile.id);
+    const breaking = scheduler.save({ conversationId: conv.id, name: "WAI News · Breaking", prompt: "Breaking check.", cron: "10 * * * *", timezone: "UTC" }, new Date("2026-12-10T08:00:00Z"));
+    const digest = scheduler.save({ conversationId: conv.id, name: "WAI News · Daily Digest", prompt: "Run publish_edition.", cron: "0 9 * * *", timezone: "UTC" }, new Date("2026-12-10T08:00:00Z"));
+    // Seed a Grok billing reading at 74% inside an active period ending Dec 10 10:00Z.
+    store.db.prepare("INSERT INTO schedule_runs(id,schedule_id,conversation_id,scheduled_for,status,created_at,usage_json) VALUES(?,?,?,?,?,?,?)")
+      .run("prev", breaking.id, conv.id, "2026-12-10T07:10:00.000Z", "quiet", "2026-12-10T07:10:05.000Z",
+        JSON.stringify({ billing: { config: { creditUsagePercent: 74, currentPeriod: { end: "2026-12-10T10:00:00Z" } } } }));
+    // Breaking sweep at 08:10 is skipped by the 70% guard.
+    await scheduler.tick(new Date("2026-12-10T08:10:01Z")); await scheduler.idle();
+    expect(ran).toHaveLength(0);
+    expect(scheduler.runs(conv.id)[0]).toMatchObject({ scheduleId: breaking.id, status: "skipped", error: expect.stringMatching(/74\.0%/) });
+    // Daily Digest at 09:00 is protected and still runs.
+    await scheduler.tick(new Date("2026-12-10T09:00:01Z")); await scheduler.idle();
+    expect(ran).toHaveLength(1);
+    expect(ran[0]).toContain("WAI News · Daily Digest");
+    // After period reset (10:10Z), Breaking resumes automatically.
+    await scheduler.tick(new Date("2026-12-10T10:10:01Z")); await scheduler.idle();
+    expect(ran).toHaveLength(2);
+    expect(ran[1]).toContain("WAI News · Breaking");
+  });
+
+  it("triggers an existing schedule on demand with breaking candidates and prevents concurrent duplicates", async () => {
+    const store = new Store(":memory:"); stores.push(store);
+    const seen: string[] = [];
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const messages = new MessageService(store, { async run(input) { seen.push(input); await gate; return { threadId: "t", response: "NO_REPLY", events: [] }; } });
+    const scheduler = new Scheduler(store, messages); messages.scheduler = scheduler;
+    const conv = store.getOrCreateConversation({ channel: "api", externalId: "news-trigger", title: "News" });
+    const breaking = scheduler.save({ conversationId: conv.id, name: "WAI News · Breaking", prompt: "Check queue.", cron: "10 8,10 * * *", timezone: "UTC" }, new Date("2026-12-10T08:00:00Z"));
+    const first = scheduler.trigger(conv.id, breaking.id, "f58da4f5 DeepSeek targets $250B IPO", new Date("2026-12-10T08:05:00Z"));
+    expect(first.triggered).toBe(true);
+    const second = scheduler.trigger(conv.id, breaking.id, "another", new Date("2026-12-10T08:05:10Z"));
+    expect(second).toEqual({ triggered: false, reason: "already_running" });
+    release();
+    await scheduler.idle();
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toContain("Triggered breaking candidates:\nf58da4f5 DeepSeek targets $250B IPO");
+  });
 });

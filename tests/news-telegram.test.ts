@@ -8,7 +8,7 @@ import { Scheduler } from "../src/scheduler.js";
 import { employeeTools } from "../src/personality.js";
 import { TelegramAdapter } from "../src/telegram.js";
 import { newsFeed, newsStamp } from "../src/news.js";
-import { buttonStory, draftReply, editionPost, storyCard } from "../src/news-telegram.js";
+import { buttonStory, draftReply, editionPost, postButton, storyCard } from "../src/news-telegram.js";
 import { saveOwnerTimezone } from "../src/timezone.js";
 import { telegramText } from "../src/telegram-format.js";
 import type { CodexEngine, NewsStory } from "../src/types.js";
@@ -55,20 +55,21 @@ function desk(at = "2026-11-10T09:00:00Z") {
 }
 
 describe("News in Telegram", () => {
-  it("writes a story's post itself and sends it once, silently, with the first source as its preview", async () => {
+  it("writes a story's post itself and sends it once, silently, with no link preview box or Post button", async () => {
     const { publish, tools, calls, close } = desk();
     try {
       const first = await publish();
       expect(first.telegram).toEqual({ sent: true, kind: "card", telegramMessageId: "101" });
       expect(calls.map(call => call.method)).toEqual(["sendMessage"]);
-      const { text, entities, link_preview_options, disable_notification, chat_id } = calls[0]!.body;
+      const { text, entities, link_preview_options, disable_notification, chat_id, reply_markup } = calls[0]!.body;
       expect(chat_id).toBe("-100");
       expect(text.split("\n\n")).toEqual(["Диктовка на Mac стала бесплатной и безлимитной", "Приложение для заметок открыло диктовку в любом окне на Mac.",
         "Лимита слов нет, платный план для этого не нужен.", "→ Голосовой ввод становится частью рабочего инструмента, а не отдельной подпиской.",
         expect.stringMatching(/^анонс · The Example Times · 10 ноября.+11:03$/)]);
       expect(entities).toContainEqual({ type: "bold", offset: 0, length: "Диктовка на Mac стала бесплатной и безлимитной".length });
       expect(entities.filter((e: { type: string }) => e.type === "text_link").map((e: { url: string }) => e.url)).toEqual(["https://example.com/blog/voice-typing", "https://news.example.org/2026/voice"]);
-      expect(link_preview_options).toEqual({ url: "https://example.com/blog/voice-typing", prefer_large_media: true });
+      expect(link_preview_options).toEqual({ is_disabled: true });
+      expect(reply_markup).toBeUndefined();
       expect(disable_notification).toBe(true);
       // The same call again, as after an unknown result, publishes and sends nothing more.
       expect((await publish()).telegram).toMatchObject({ sent: false, already: expect.any(String) });
@@ -97,15 +98,17 @@ describe("News in Telegram", () => {
       expect(update.telegram).toMatchObject({ sent: true, kind: "update" });
       expect(calls[1]!.method).toBe("sendMessage");
       expect(calls[1]!.body.reply_parameters).toMatchObject({ message_id: 101 });
-      // A picture Telegram cannot fetch costs the picture, not the post.
+      // A picture Telegram cannot fetch costs the picture, not the post, and never falls back to a boxed link preview.
       refusing.add("sendRichMessage");
       const plain = await publish({ storyId: "broken-picture", image: "https://example.com/missing.png", sources: [{ title: "анонс", url: "https://example.com/blog/other", role: "Первоисточник", publishedAt: null }] });
       expect(plain.telegram).toMatchObject({ sent: true, kind: "card" });
       expect(calls.slice(2).map(call => call.method)).toEqual(["sendRichMessage", "sendMessage"]);
-      expect(calls[3]!.body.link_preview_options).toEqual({ url: "https://example.com/blog/other", prefer_large_media: true });
-      // Only a real https link is a picture.
+      expect(calls[3]!.body.link_preview_options).toEqual({ is_disabled: true });
+      // Only a real https JPG/PNG/WebP link is accepted (Telegram rejects AVIF/SVG/video in rich messages).
       await expect(publish({ storyId: "bad-picture", image: "http://example.com/a.png" })).rejects.toThrow(/https/);
       await expect(publish({ storyId: "bad-picture", image: "график" })).rejects.toThrow(/картинк/);
+      await expect(publish({ storyId: "bad-picture", image: "https://example.com/hero.avif" })).rejects.toThrow(/AVIF/);
+      await expect(publish({ storyId: "bad-picture", image: "https://example.com/demo.mp4" })).rejects.toThrow(/AVIF/);
       // Telegram refuses a picture from its own file storage, so the editor is told to take it from the source's page.
       await expect(publish({ storyId: "bad-picture", image: "https://cdn1.telesco.pe/file/abc.jpg" })).rejects.toThrow(/источника/);
     } finally { await close(); }
@@ -308,33 +311,33 @@ it("parts a long text between paragraphs when it can", () => {
   for (const chunk of code) expect(chunk.entities).toEqual([{ type: "pre", offset: 0, length: chunk.text.length }]);
 });
 
-describe("a post draft asked from a card", () => {
-  it("puts one «Пост» button under a story's first post, naming the story within Telegram's 64 bytes", async () => {
+describe("story cards without Post button and legacy post callback", () => {
+  it("omits the Post button from new story cards while keeping buttonStory valid for legacy callbacks", async () => {
     const { store, conversation, tools, calls } = desk();
     const published = await tools().call("publish_story", story()) as { messageId: string };
     const sent = calls.find(call => call.method === "sendMessage")!.body;
-    const button = sent.reply_markup.inline_keyboard[0][0];
-    expect(button.text).toBe("✍️ Пост");
+    expect(sent.reply_markup).toBeUndefined();
+    const button = postButton(published.messageId);
     expect(Buffer.byteLength(button.callback_data)).toBeLessThanOrEqual(64);
     expect(buttonStory(store, button.callback_data, "-100")).toEqual({ conversationId: conversation.id, storyId: "voice-typing-free" });
     expect(published.messageId).toBe(button.callback_data.slice(3));
   });
 
-  it("answers a press only for a story the application posted to that chat", async () => {
-    const { store, tools, calls } = desk();
-    await tools().call("publish_story", story());
-    const data = calls.find(call => call.method === "sendMessage")!.body.reply_markup.inline_keyboard[0][0].callback_data;
+  it("answers a legacy press only for a story the application posted to that chat", async () => {
+    const { store, tools } = desk();
+    const published = await tools().call("publish_story", story()) as { messageId: string };
+    const data = postButton(published.messageId).callback_data;
     expect(buttonStory(store, data, "-200")).toBeNull();
     expect(buttonStory(store, "np:unknown", "-100")).toBeNull();
     expect(buttonStory(store, "card:0:1", "-100")).toBeNull();
   });
 
-  it("answers a press at once and puts the draft under the card, only for someone who may write in that chat", async () => {
+  it("answers a legacy press at once and puts the draft under the card, only for someone who may write in that chat", async () => {
     const { store, messages, publish, calls, close } = desk();
     try {
-      await publish();
+      const published = await publish();
       const card = calls.find(call => call.method === "sendMessage")!, cardId = 100 + calls.indexOf(card) + 1;
-      const data = card.body.reply_markup.inline_keyboard[0][0].callback_data;
+      const data = postButton(published.messageId).callback_data;
       const press = (id: number, from: number) => messages.telegram!.processUpdate({ update_id: id, callback_query: { id: "q" + id, from: { id: from }, data, message: { message_id: cardId, chat: { id: -100 } } } });
       await press(1, 9);
       expect(calls.at(-1)).toMatchObject({ method: "answerCallbackQuery", body: { callback_query_id: "q1", text: "Попросить пост может участник этого чата" } });
@@ -342,29 +345,29 @@ describe("a post draft asked from a card", () => {
       store.db.prepare("UPDATE telegram_chats SET allowed_senders_json=? WHERE chat_id='-100'").run(JSON.stringify(["7"]));
       await press(2, 7);
       expect(calls.find(call => call.method === "answerCallbackQuery" && call.body.callback_query_id === "q2")!.body.text).toBe("Пишу черновик…");
-      // The draft, or the line that it failed, answers under the card; the card keeps its button for another one.
       await vi.waitFor(() => expect(calls.some(call => call.method === "sendMessage" && call.body.reply_parameters?.message_id === cardId)).toBe(true));
       expect(calls.some(call => call.method === "editMessageReplyMarkup" || call.method === "editMessageText")).toBe(false);
     } finally { await close(); }
   });
 
-  it("puts the button under a picture card too, and under the text that follows when Telegram refuses the picture", async () => {
+  it("omits the Post button on picture cards and fallback text cards too", async () => {
     const { tools, calls, refusing } = desk();
-    const chart = { image: "https://example.com/chart.png", sources: [{ title: "отчёт", url: "https://example.com/report", role: "Первоисточник", publishedAt: null }] };
-    const first = await tools().call("publish_story", story({ storyId: "chart-story", ...chart })) as { messageId: string };
+    const chart = { image: "https://example.com/chart.png", sources: [{ title: "Report", url: "https://example.com/report", role: "Primary", publishedAt: null }] };
+    await tools().call("publish_story", story({ storyId: "chart-story", ...chart }));
     const rich = calls.find(call => call.method === "sendRichMessage")!.body;
-    expect(rich.reply_markup).toEqual({ inline_keyboard: [[{ text: "✍️ Пост", callback_data: "np:" + first.messageId }]] });
+    expect(rich.reply_markup).toBeUndefined();
     expect(calls.some(call => call.method === "sendMessage")).toBe(false);
     refusing.add("sendRichMessage");
-    const second = await tools().call("publish_story", story({ storyId: "chart-two", ...chart, sources: [{ ...chart.sources[0]!, url: "https://example.com/second" }] })) as { messageId: string };
+    await tools().call("publish_story", story({ storyId: "chart-two", ...chart, sources: [{ ...chart.sources[0]!, url: "https://example.com/second" }] }));
     const text = calls.find(call => call.method === "sendMessage")!.body;
-    expect(text.reply_markup.inline_keyboard[0][0].callback_data).toBe("np:" + second.messageId);
+    expect(text.reply_markup).toBeUndefined();
+    expect(text.link_preview_options).toEqual({ is_disabled: true });
   });
 
   it("gives a development's reply no button", async () => {
     const { tools, calls } = desk();
     await tools().call("publish_story", story());
-    await tools().call("publish_story", story({ change: "Диктовка появилась и на Windows.", status: "Обновление" }));
+    await tools().call("publish_story", story({ change: "Dictation is now on Windows too.", status: "Update" }));
     const [, reply] = calls.filter(call => call.method === "sendMessage");
     expect(reply!.body.reply_markup).toBeUndefined();
   });

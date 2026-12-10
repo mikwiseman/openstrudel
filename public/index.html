@@ -1152,9 +1152,9 @@
     $('statistics-door').onclick = () => { state.view = 'statistics'; syncView(); void loadStatistics(false); };
     function newsCategoryOf(story) {
       const sec = (story.section || '').toLowerCase(), st = (story.status || '').toLowerCase();
-      if (st === 'разбор' || st === 'analysis') return 'analysis';
-      if (/стартап|запуск|деньги|рынк|радар/.test(sec) || ['запуск','раунд','demo day','находка'].includes(st)) return 'startups';
-      if (/инструмент|агент|код/.test(sec)) return 'tools';
+      if (st === 'разбор' || st === 'analysis' || st === 'deep dive') return 'analysis';
+      if (/стартап|запуск|деньги|рынк|радар|startup|launch|funding|money|market|deal/.test(sec) || ['запуск','раунд','launch','funding','round','demo day','находка'].includes(st)) return 'startups';
+      if (/инструмент|агент|код|tool|agent|dev|code/.test(sec)) return 'tools';
       return 'ai';
     }
     async function loadNews(quiet = true) {

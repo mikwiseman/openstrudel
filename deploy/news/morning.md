@@ -1,10 +1,19 @@
-Утренний единый выпуск News (AI + стартапы и раунды) по навыку wai-news: всё важное за сутки одним сообщением.
+Morning Daily Digest (AI, models, dev tools, startups, launches, and capital) using the `wai-news` skill. Publish everything in crisp English.
 
-1. Прочитай wai-news/feedback.md, read_news без storyId, queue --edition, queue --since <время из строки «Previous successful run in this chat:» выше> за ночь, reference --hours 24 и x --hours 24. Строку «+N more stories» выполни один раз для каждого вывода.
-2. В выпуск входит каждый сюжет из reference со ★2 и больше и каждая история про инструменты команды. Новые выпуски интервью из reference (Lex Fridman, Dwarkesh Patel) идут в раздел «Интервью». Сверяй по смыслу; все ссылки сюжета даёт queue --detail KEY.
-3. Обязательно закрой стартапы и деньги за сутки: проверь Product Hunt leaderboard, Hacker News Show/Launches, YC Launches, Alliance/акселераторы и свежие раунды (seed, Series A, крупные сделки через TechCrunch, Tech.eu, Sifted, 36Kr). Выбери 3–6 действительно сильных запусков в «Стартапы и запуски» и 3–6 заметных сделок в «Деньги и рынки» — без проходных обёрток и повторов того, что уже в AI-блоке.
-4. Закрой слепые зоны AI: до трёх поисков по тому, чего в очереди мало, — модели и API, инструменты и агенты, медиа и голос, роботы, вычисления, правила, Китай и другие регионы. Пересказ не новый факт.
-5. Новые истории сохрани через publish_story с edition=null, rank=null, telegram=null: их несёт выпуск. Картинки предпросмотра для них возьми одной командой из навыка, сразу для всех первоисточников; первым историям выпуска (top) картинка нужна обязательно, если она есть у источника. Вышедшие не переписывай, бери их storyId из read_news.
-6. Один publish_edition: edition — сегодня YYYY-MM-DD по Москве; storyIds — 20–30 историй по значимости (AI + стартапы + раунды вместе, включая сильное из вчерашнего радара); title — «AI и стартапы · утро»; intro — одна-две фразы: на чём сегодня стоит сосредоточиться и почему, а не перечень заголовков; top — сколько историй показать целиком, обычно 5–7. Приложение соберёт и отправит сообщение само. В тихий день выпуск короче: не добирай до нормы и не выдумывай события.
+1. Read `wai-news/feedback.md` and `read_news` (no `storyId`). If new reader reactions appear in `read_news`, append one concise dated takeaway line to `wai-news/feedback.md`.
+2. Survey the full 24-hour field:
+   - Run `queue --edition`, `queue --since <timestamp from "Previous successful run in this chat:" above>` for overnight items, and `reference --hours 24`. Follow `+N more stories` at most once per command.
+   - Cover every consensus story in `reference` with ★2+ and every story affecting the team's core tools (Claude Code, Codex, Cursor, Grok, Telegram, Apple). Include new major podcast/interview episodes (Lex Fridman, Dwarkesh Patel, etc.) under `Interviews`.
+3. Cover startups, launches, and capital from the last 24 hours:
+   - Check Product Hunt top launches, Show HN / Launch HN, YC Launches, open-source breakouts, and fresh rounds/M&A/IPOs (Reuters, Bloomberg, TechCrunch, Crunchbase, Tech.eu, Sifted, 36Kr).
+   - Select 3 to 6 standout launches (`Startups & Launches`) and 3 to 6 meaningful deals/rounds (`Funding & Markets`), avoiding generic wrappers and duplicates of AI lead stories.
+4. Close blind spots with up to 3 targeted searches (web or native X) across frontier models, dev tools/agents, media/voice, robotics, compute/chips, policy, and China/global releases.
+5. Publish each new story via `publish_story` (`edition: null`, `rank: null`, `telegram: null` — the digest delivers them). Fetch clean HTTPS JPG/PNG/WebP hero images in one batch shell command for primary links (especially all top lead stories; never `.avif`, `.svg`, video, or Telegram CDN). Do not rewrite already published stories — reuse their `storyId` from `read_news`.
+6. Call `publish_edition` once:
+   - `edition`: today's `YYYY-MM-DD` in Europe/Moscow time.
+   - `storyIds`: 18 to 28 stories ordered by importance (AI + startups + funding combined, including top breaking cards from yesterday so the digest stands complete). On a genuinely quiet day, keep it shorter — never pad with filler.
+   - `title`: `"AI & Startups · Daily Digest"`.
+   - `intro`: 1 to 2 sharp English sentences naming the main thread of the day and what deserves attention first (not a list of headlines).
+   - `top`: 5 to 7 lead stories shown in full.
 
-Ответ — только NO_REPLY. Если сборщики или поиск недоступны либо за сутки пусты, выпусти найденное другими путями и ответь одной строкой FAILED: <сбой>. Любой другой текст уйдёт в группу.
+Reply with exactly `NO_REPLY`, or one line `FAILED: <reason>` if collectors/sources failed to produce a usable digest.
