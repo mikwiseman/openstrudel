@@ -1,5 +1,8 @@
+import { readFile } from "node:fs/promises";
+import type { ConversationFiles } from "./files.js";
 import type { Store } from "./store.js";
 import type { TelegramAdapter } from "./telegram.js";
+import { telegramText } from "./telegram-format.js";
 import type { NewsStory } from "./types.js";
 import { ownerTimezone } from "./timezone.js";
 import { latestStories, page, savedEdition, storyPost, telegramTimes, type EditionSelection } from "./news.js";
@@ -54,12 +57,49 @@ export function storyCard(story: NewsStory, zone: string | null): string {
     .filter(Boolean).join("\n\n");
 }
 
-/** The same post with the story's picture on top, as a rich message: Telegram fetches the picture itself, and refuses the whole
- * message when it cannot, in which case the post goes out as text with a preview of its first source. */
+const HOME_FILE_PREFIX = "/v1/files/";
+const CAPTION_MAX = 1024;
+
+/** Deduplicated ordered list of up to four visual URLs for a story (gallery first, then legacy single image). */
+export function storyVisuals(story: NewsStory): string[] {
+  const seen = new Set<string>(), out: string[] = [];
+  for (const url of [...(story.images ?? []).map(i => i.url), ...(story.image ? [story.image] : [])]) {
+    if (!url || seen.has(url)) continue;
+    seen.add(url); out.push(url);
+    if (out.length >= 4) break;
+  }
+  return out;
+}
+
+/** Ensures a Telegram photo/album caption fits the 1,024-char rendered text cap while keeping headline, takeaway, and sources intact. */
+export function fitAlbumCaption(story: NewsStory, zone: string | null): string {
+  const full = storyCard(story, zone);
+  const fits = (md: string) => { const c = telegramText(md); return c.length === 1 && c[0]!.text.length <= CAPTION_MAX; };
+  if (fits(full)) return full;
+  const head = `**${plain(oneLine(story.title))}**`, tail = footer(story, zone);
+  const view = story.view ? `→ ${plain(oneLine(story.view))}` : null;
+  const compose = (summary: string, includeView: boolean) => [head, ...paragraphs(summary).map(plain), includeView ? view : null, tail].filter(Boolean).join("\n\n");
+  for (const includeView of [true, false]) {
+    const raw = story.summary.trim();
+    if (fits(compose(raw, includeView))) return compose(raw, includeView);
+    let lo = 0, hi = raw.length, best = "";
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      const cut = mid === 0 ? "" : raw.slice(0, mid).replace(/\s+\S*$/, "").trimEnd() + "…";
+      if (fits(compose(cut, includeView))) { best = cut; lo = mid + 1; }
+      else hi = mid - 1;
+    }
+    if (best || !includeView) return compose(best, includeView);
+  }
+  return [head, tail].filter(Boolean).join("\n\n");
+}
+
+/** The same post with the story's remote HTTPS picture on top, as a rich message. */
 export function pictureCard(story: NewsStory, zone: string | null): string | null {
-  if (!story.image) return null;
+  const remote = storyVisuals(story).find(u => u.startsWith("https://"));
+  if (!remote) return null;
   const day = eventDay(story, zone);
-  return [`<img src="${attribute(story.image)}"/>`, `<p><b>${html(oneLine(story.title))}</b></p>`,
+  return [`<img src="${attribute(remote)}"/>`, `<p><b>${html(oneLine(story.title))}</b></p>`,
     ...paragraphs(story.summary).map(paragraph => `<p>${html(paragraph)}</p>`), story.view ? `<p>→ ${html(oneLine(story.view))}</p>` : "",
     `<p>${[...links(story).map(source => `<a href="${attribute(source.url)}">${html(label(source))}</a>`), ...day ? [html(day)] : []].join(" · ")}</p>`].join("");
 }
@@ -118,7 +158,33 @@ export function editionPost(selection: EditionSelection, stories: NewsStory[], n
   return { html: fitted, text };
 }
 
-export interface NewsDesk { store: Store; telegram?: TelegramAdapter; conversationId: string; chatId: string | null }
+export interface NewsDesk { store: Store; telegram?: TelegramAdapter; files?: ConversationFiles; conversationId: string; chatId: string | null }
+
+/** Loads up to four story visuals into JPEG/PNG/WebP buffers for Telegram photo or multi-photo album upload. */
+async function resolveStoryPhotos(desk: NewsDesk, urls: string[]): Promise<Array<{ name: string; mimeType: string; contentBase64: string }>> {
+  const loaded = await Promise.all(urls.slice(0, 4).map(async (url, idx) => {
+    try {
+      if (url.startsWith(HOME_FILE_PREFIX)) {
+        const stored = desk.files?.get(url.slice(HOME_FILE_PREFIX.length));
+        if (!stored || stored.conversationId !== desk.conversationId) return null;
+        if (!["image/jpeg", "image/png", "image/webp"].includes(stored.mimeType) || stored.size > 10 * 1024 * 1024) return null;
+        const bytes = await readFile(stored.path);
+        return { name: stored.name, mimeType: stored.mimeType, contentBase64: bytes.toString("base64") };
+      }
+      if (!url.startsWith("https://")) return null;
+      const res = await fetch(url, { headers: { "user-agent": "OpenStrudel/1.0" }, signal: AbortSignal.timeout(8_000) });
+      if (!res.ok) return null;
+      const ct = (res.headers.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase();
+      const mimeType = ct === "image/jpg" ? "image/jpeg" : ct;
+      if (!["image/jpeg", "image/png", "image/webp"].includes(mimeType)) return null;
+      const bytes = Buffer.from(await res.arrayBuffer());
+      if (!bytes.length || bytes.length > 10 * 1024 * 1024) return null;
+      const ext = mimeType === "image/png" ? "png" : mimeType === "image/webp" ? "webp" : "jpg";
+      return { name: `visual-${idx + 1}.${ext}`, mimeType, contentBase64: bytes.toString("base64") };
+    } catch { return null; }
+  }));
+  return loaded.filter((f): f is { name: string; mimeType: string; contentBase64: string } => f !== null);
+}
 export type NewsDelivery = { sent: true; kind: "alert" | "card" | "update" | "edition"; telegramMessageId: string | null }
   | { sent: false; reason: string; already?: string; sameSourceAs?: string };
 
@@ -174,8 +240,20 @@ export async function deliverStory(desk: NewsDesk, messageId: string, now = new 
       const same = sameSource(desk, chatId, story, now);
       if (same) return { sent: false, sameSourceAs: same, reason: `Story ${same} with the same first source went out this week. Publish a development under that storyId, with change, instead.` };
       const alert = story.telegram === "alert" && loud(desk, chatId, zone, now);
-      return outcome(await desk.telegram!.sendToChat({ chatId, text: storyCard(story, zone), files: [], externalId: storyPost(chatId, desk.conversationId, story.id),
-        silent: !alert, ...story.image ? { rich: pictureCard(story, zone)! } : {} }), alert ? "alert" : "card");
+      const visuals = storyVisuals(story), externalId = storyPost(chatId, desk.conversationId, story.id);
+      const needsUpload = visuals.length >= 2 || visuals.some(u => u.startsWith(HOME_FILE_PREFIX));
+      if (needsUpload) {
+        const photos = await resolveStoryPhotos(desk, visuals);
+        if (photos.length >= 2) {
+          return outcome(await desk.telegram!.sendToChat({ chatId, text: fitAlbumCaption(story, zone), files: photos, externalId, silent: !alert, album: true }), alert ? "alert" : "card");
+        }
+        if (photos.length === 1) {
+          return outcome(await desk.telegram!.sendToChat({ chatId, text: fitAlbumCaption(story, zone), files: photos, externalId, silent: !alert, photo: true }), alert ? "alert" : "card");
+        }
+      }
+      const rich = pictureCard(story, zone);
+      return outcome(await desk.telegram!.sendToChat({ chatId, text: storyCard(story, zone), files: [], externalId,
+        silent: !alert, ...rich ? { rich } : {} }), alert ? "alert" : "card");
     }
     const parts = desk.store.db.prepare("SELECT status, message_id AS id FROM telegram_outbox WHERE key>=? AND key<? ORDER BY key")
       .all(`${chatId}:reply:${first.id}:`, `${chatId}:reply:${first.id}:￿`) as Array<{ status: string; id: string | null }>;

@@ -37,7 +37,7 @@ DAILY_MAX_WAKES = int(os.environ.get("WAI_NEWS_DAILY_MAX_WAKES", "12"))
 LOOKBACK_MINUTES = int(os.environ.get("WAI_NEWS_LOOKBACK_MINUTES", "45"))
 BULK_EMISSION_CAP = 4
 
-# High-value Tier-0 first-party sources whose fresh posts may wake Breaking immediately.
+# High-value Tier-0 first-party, startup launchpad, and breaking channel sources whose fresh posts may wake Breaking immediately.
 FAST_OFFICIAL_SOURCES = {
     "openai-news", "openai-developers-changelog", "openai-codex-changelog",
     "anthropic-news", "anthropic-api-release-notes", "anthropic-engineering-blog",
@@ -48,6 +48,9 @@ FAST_OFFICIAL_SOURCES = {
     "hf-org-openai-hub", "hf-org-deepseek-ai", "hf-org-minimaxai",
     "apple-newsroom", "apple-developer-news", "cursor-blog", "bfl-blog",
     "physical-intelligence-blog", "unitree-news", "waymo-blog", "microsoft-official-blog",
+    # Fast startup launchpads & top breaking channels
+    "yc-launches", "producthunt-posts", "productradar-page", "hn-launch-hn", "hnrss-300-points",
+    "tg-aihappens-news", "tg-ai-newz", "tg-testingcatalog",
 }
 
 WIRE_BREAKING_RE = re.compile(

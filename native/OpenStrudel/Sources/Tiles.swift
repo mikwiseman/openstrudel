@@ -181,8 +181,14 @@ enum StoryPictures {
     /// A picture large enough to be a wide tile's whole face. A smaller one, a logo or an icon, would be stretched
     /// into a blur, so the tile is set in words and the picture stays on the story's own page.
     static func covers(_ image: CGImage?) -> CGImage? { image.flatMap { $0.width >= 480 && $0.height >= 240 ? $0 : nil } }
-    static func load(_ address: String, home: String?) async -> CGImage? {
+    static func load(_ address: String, home: String?, client: HomeClient? = nil) async -> CGImage? {
         if let image = loaded[address] { return image }
+        if address.hasPrefix("/v1/files/") {
+            guard let client, let data = try? await client.downloadStoryImage(address),
+                  let image = ChatMedia.thumbnail(data, maxPixels: 1600) else { return nil }
+            loaded[address] = image
+            return image
+        }
         guard let image = try? await ChatMedia.picture(address, home: home) else { return nil }
         loaded[address] = image
         return image

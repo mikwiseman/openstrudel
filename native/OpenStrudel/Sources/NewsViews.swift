@@ -172,39 +172,101 @@ struct SourceCapsule: View {
 /// one that does not load stays out without a word.
 private struct NewsPicture: View {
     let address: String?
+    let caption: String?
     let maxHeight: CGFloat
     @State private var image: CGImage?
     @Environment(\.newsHome) private var home
+    @EnvironmentObject private var client: HomeClient
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    init(address: String?, maxHeight: CGFloat) {
-        self.address = address; self.maxHeight = maxHeight
+    init(address: String?, caption: String? = nil, maxHeight: CGFloat) {
+        self.address = address; self.caption = caption; self.maxHeight = maxHeight
         _image = State(initialValue: StoryPictures.cached(address))
     }
 
     var body: some View {
-        VStack(spacing: 0) {
+        VStack(alignment: .leading, spacing: 6) {
             if let image {
-                // The picture's own shape inside the column and the cap, so its corners are the picture's.
-                // The corners and the shadow belong to the picture itself, so they are set before the cap on its height:
-                // a wide column would otherwise round a frame wider than the picture and leave its corners square.
                 Image(decorative: image, scale: 1).resizable()
                     .aspectRatio(CGFloat(image.width) / CGFloat(max(image.height, 1)), contentMode: .fit)
                     .clipShape(.rect(cornerRadius: Bauspiel.Radius.large, style: .continuous))
                     .tileShadow()
                     .frame(maxHeight: maxHeight)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.bottom, 24)
                     .transition(.opacity)
                     .accessibilityElement()
-                    .accessibilityLabel(L("Фото"))
+                    .accessibilityLabel(caption ?? L("Фото"))
                     .accessibilityAddTraits(.isImage)
                     .accessibilityIdentifier("newsPicture")
+                if let caption, !caption.isEmpty {
+                    Text(caption)
+                        .bauspiel(Bauspiel.Typography.meta)
+                        .foregroundStyle(Bauspiel.Palette.grey)
+                        .lineLimit(2)
+                }
             }
         }
+        .padding(.bottom, image != nil ? 20 : 0)
         .task(id: address) {
-            guard let address, image == nil, let picture = await StoryPictures.load(address, home: home), !Task.isCancelled else { return }
+            guard let address, image == nil, let picture = await StoryPictures.load(address, home: home, client: client), !Task.isCancelled else { return }
             withAnimation(reduceMotion ? .easeInOut(duration: 0.15) : .smooth(duration: 0.25)) { image = picture }
+        }
+    }
+}
+
+/// Horizontal swipeable editorial gallery when a story has multiple visuals (hero + generated Bauhaus diagrams).
+private struct NewsVisualGallery: View {
+    let slides: [NewsStory.StoryImage]
+    let maxHeight: CGFloat
+    @Environment(\.newsHome) private var home
+    @EnvironmentObject private var client: HomeClient
+    @State private var loaded: [String: CGImage] = [:]
+
+    var body: some View {
+        if slides.count <= 1 {
+            NewsPicture(address: slides.first?.url, caption: slides.first?.caption, maxHeight: maxHeight)
+        } else {
+            ScrollView(.horizontal) {
+                HStack(alignment: .top, spacing: 12) {
+                    ForEach(Array(slides.enumerated()), id: \.element.url) { idx, slide in
+                        if let cg = loaded[slide.url] ?? StoryPictures.cached(slide.url) {
+                            VStack(alignment: .leading, spacing: 6) {
+                                ZStack(alignment: .topTrailing) {
+                                    Image(decorative: cg, scale: 1).resizable()
+                                        .aspectRatio(CGFloat(cg.width) / CGFloat(max(cg.height, 1)), contentMode: .fit)
+                                        .frame(maxHeight: maxHeight)
+                                        .clipShape(.rect(cornerRadius: Bauspiel.Radius.large, style: .continuous))
+                                        .tileShadow()
+                                    Text("\(idx + 1) / \(slides.count)")
+                                        .font(.caption2.weight(.semibold)).monospacedDigit()
+                                        .foregroundStyle(Color(red: 0.97, green: 0.96, blue: 0.93))
+                                        .padding(.horizontal, 8).padding(.vertical, 3)
+                                        .background(Color.black.opacity(0.68), in: Capsule())
+                                        .padding(10)
+                                }
+                                if let cap = slide.caption, !cap.isEmpty {
+                                    Text(cap)
+                                        .bauspiel(Bauspiel.Typography.meta)
+                                        .foregroundStyle(Bauspiel.Palette.grey)
+                                        .lineLimit(2)
+                                        .frame(maxWidth: 340, alignment: .leading)
+                                }
+                            }
+                        }
+                    }
+                }
+                .scrollTargetLayout()
+            }
+            .scrollTargetBehavior(.viewAligned)
+            .scrollIndicators(.hidden)
+            .padding(.bottom, loaded.isEmpty && slides.allSatisfy { StoryPictures.cached($0.url) == nil } ? 0 : 20)
+            .task(id: slides.map(\.url)) {
+                for slide in slides where loaded[slide.url] == nil {
+                    if let cg = await StoryPictures.load(slide.url, home: home, client: client) {
+                        loaded[slide.url] = cg
+                    }
+                }
+            }
         }
     }
 }
@@ -660,6 +722,7 @@ private struct NewsLeadStory: View {
     let open: () -> Void
     @Environment(\.newsWords) private var words
     @Environment(\.newsHome) private var home
+    @EnvironmentObject private var client: HomeClient
     @State private var picture: CGImage?
     /// The story names a picture that did not come: the tile stops waiting for it.
     @State private var missed = false
@@ -710,7 +773,7 @@ private struct NewsLeadStory: View {
         .task(id: story.image) {
             missed = false
             guard let address = story.image else { picture = nil; return }
-            picture = await StoryPictures.load(address, home: home)
+            picture = await StoryPictures.load(address, home: home, client: client)
             missed = picture == nil && !Task.isCancelled
         }
         .accessibilityElement(children: .combine)
@@ -727,6 +790,7 @@ struct NewsRow: View {
     let open: () -> Void
     @Environment(\.newsWords) private var words
     @Environment(\.newsHome) private var home
+    @EnvironmentObject private var client: HomeClient
     @State private var picture: CGImage?
 
     var body: some View {
@@ -754,7 +818,7 @@ struct NewsRow: View {
         .buttonStyle(NewsRowStyle())
         .task(id: item.story.image) {
             guard let address = item.story.image else { picture = nil; return }
-            picture = await StoryPictures.load(address, home: home)
+            picture = await StoryPictures.load(address, home: home, client: client)
         }
         .accessibilityElement(children: .combine)
         .accessibilityHint(words("Открыть историю"))
@@ -1023,7 +1087,7 @@ private struct NewsArticle: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                NewsPicture(address: story.image, maxHeight: 360)
+                NewsVisualGallery(slides: story.allImages, maxHeight: 360)
                 QuietLine(text: newsLine(story, locale: words.language.locale))
                 Text(story.title).font(NewsType.headline(34, .largeTitle)).lineSpacing(1).tracking(-0.4).padding(.top, 8)
                     .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)

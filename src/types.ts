@@ -47,14 +47,23 @@ export interface Message {
   outcome?: string;
 }
 
+export interface NewsStoryImage {
+  /** Direct https image URL or Home-stored attachment path (`/v1/files/<id>`). */
+  url: string;
+  /** Optional short caption shown under the visual in the app carousel. */
+  caption?: string | null;
+}
+
 export interface NewsStory {
   id: string; edition: string | null; rank: number | null; section: string; status: string; title: string; summary: string; body: string;
   view: string | null; check: string | null; verification: string; eventAt: string | null; change: string | null;
   sources: Array<{ title: string; url: string; role: string; publishedAt: string | null }>;
   /** How this version reaches the desk's Telegram chat: "alert" with sound, "card" silently; null or absent stays in the app and the edition. */
   telegram?: "alert" | "card" | null;
-  /** A picture that proves the story, shown on top of its Telegram post: a chart, a table, a screenshot from a source. */
+  /** Lead visual shown on top of the story (kept for backwards compatibility; mirrors images[0].url when images are supplied). */
   image?: string | null;
+  /** Up to four visuals (real screenshots/charts + GPT-generated Bauhaus editorial graphics/diagrams) for Telegram albums and App carousels. */
+  images?: NewsStoryImage[] | null;
   /** The figures that carry the story, each with what it measures; absent on a story published before the field existed. */
   numbers?: Array<{ value: string; label: string }> | null;
   /** Whom the story is about: companies, products and people by their usual names. */

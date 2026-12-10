@@ -156,7 +156,7 @@ export function employeeTools(store: Store, engine: CodexEngine, interactions: I
         ...m.context ? { context: contextSummary(m.context) } : {}})), olderCursor:page.pagination.olderCursor };
     }
     // The desk's Telegram chat: the running schedule's own, otherwise the one its schedules deliver to.
-    const newsDesk = () => ({ store, telegram: context.telegram, conversationId: context.conversationId, chatId: context.scheduleTelegramChatId ?? newsChat(store, context.conversationId) });
+    const newsDesk = () => ({ store, telegram: context.telegram, files: context.files, conversationId: context.conversationId, chatId: context.scheduleTelegramChatId ?? newsChat(store, context.conversationId) });
     if (name === "read_news") {
       if (context.profile && (typeof args.desk !== "string" || !args.desk.trim())) return readNews(store, context.conversationId, args, newsDesk().chatId);
       const desk = deskConversation(store, context.profile, typeof args.desk === "string" ? args.desk : "");
@@ -179,7 +179,7 @@ export function employeeTools(store: Store, engine: CodexEngine, interactions: I
         const edition = publishEdition(store, context.conversationId, args);
         return { ...edition, telegram: await deliverEdition(newsDesk(), context.profile!.name) };
       }
-      const published = publishStory(store, context.conversationId, args);
+      const published = publishStory(store, context.conversationId, args, context.files, context.scope);
       return { ...published, telegram: await deliverStory(newsDesk(), published.messageId) };
     }
     if (name === "attach_file") {

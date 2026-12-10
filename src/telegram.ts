@@ -656,7 +656,7 @@ export class TelegramAdapter {
   }
 
   /** A requested cross-chat delivery uses the same durable outbox as ordinary replies. */
-  async sendToChat(input: {chatId:string;text:string;files:Array<{name:string;mimeType?:string;contentBase64:string}>;externalId:string;silent?:boolean;linkPreview?:boolean;album?:boolean;scopedGroup?:boolean;
+  async sendToChat(input: {chatId:string;text:string;files:Array<{name:string;mimeType?:string;contentBase64:string}>;externalId:string;silent?:boolean;linkPreview?:boolean;album?:boolean;/** Single uploaded photo with formatted caption. */ photo?:boolean;scopedGroup?:boolean;
     /** A page to show as a large preview under the text. */ preview?:string; /** The Telegram message this one answers. */ replyTo?:number; /** The same content as one rich message; text is sent if Telegram refuses it. */ rich?:string;
     /** Rows of buttons under the message, rich or not. */ buttons?:TelegramButton[][];
     /** The text exactly as written: nothing in it is read as formatting. */ plain?:boolean}) {
@@ -681,8 +681,14 @@ export class TelegramAdapter {
     if (input.album) {
       if (input.files.length < 2 || input.files.length > 10) throw new Error("Фотоальбом должен содержать 2–10 фотографий.");
       if (!captionFor(input.text)) throw new Error("Подпись фотоальбома — до 1024 символов.");
-      if (input.files.some(file=>!["image/jpeg","image/png"].includes(file.mimeType ?? ""))) throw new Error("Для фотоальбома нужны JPEG или PNG.");
+      if (input.files.some(file=>!["image/jpeg","image/png","image/webp"].includes(file.mimeType ?? ""))) throw new Error("Для фотоальбома нужны JPEG, PNG или WebP.");
       if (input.files.some(file=>Buffer.from(file.contentBase64,"base64").length > 10*1024*1024)) throw new Error("Фотография в альбоме — до 10 МБ.");
+    }
+    if (input.photo) {
+      if (input.files.length !== 1) throw new Error("Ожидается одна фотография.");
+      if (!captionFor(input.text)) throw new Error("Подпись фотографии — до 1024 символов.");
+      if (!["image/jpeg","image/png","image/webp"].includes(input.files[0]?.mimeType ?? "")) throw new Error("Для фотографии нужен JPEG, PNG или WebP.");
+      if (Buffer.from(input.files[0]!.contentBase64,"base64").length > 10*1024*1024) throw new Error("Фотография — до 10 МБ.");
     }
     const files=input.files.map(file=>this.messages.files.put(conversation.id,this.messages.contextFor(conversation.id),file));
     const message=this.store.addMessage({conversationId:conversation.id,channel:"telegram",direction:"outbound",text:input.text,
@@ -690,7 +696,7 @@ export class TelegramAdapter {
     this.store.setMessageStatus(message.id,"running");
     this.activeChats.set(chat.chatId,(this.activeChats.get(chat.chatId) ?? 0)+1);
     try {
-      if (input.album) await this.sendPhotos(chat.chatId,files,"reply:"+message.id,0,{silent:input.silent,caption:captionFor(input.text)!});
+      if (input.album || input.photo) await this.sendPhotos(chat.chatId,files,"reply:"+message.id,0,{silent:input.silent,caption:captionFor(input.text)!});
       else {
         // A protected group is rechecked before every part, so switching it off in the policy stops the rest.
         const options = input.scopedGroup ? {...input, assertCurrent: () => { this.deliveryTarget(input.chatId,input.externalId,{scopedGroup:true}); }} : input;

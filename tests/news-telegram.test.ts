@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Store } from "../src/store.js";
@@ -8,7 +8,7 @@ import { Scheduler } from "../src/scheduler.js";
 import { employeeTools } from "../src/personality.js";
 import { TelegramAdapter } from "../src/telegram.js";
 import { newsFeed, newsStamp } from "../src/news.js";
-import { buttonStory, draftReply, editionPost, postButton, storyCard } from "../src/news-telegram.js";
+import { buttonStory, draftReply, editionPost, fitAlbumCaption, postButton, storyCard } from "../src/news-telegram.js";
 import { saveOwnerTimezone } from "../src/timezone.js";
 import { telegramText } from "../src/telegram-format.js";
 import type { CodexEngine, NewsStory } from "../src/types.js";
@@ -35,12 +35,18 @@ function desk(at = "2026-11-10T09:00:00Z") {
   const telegram = new TelegramAdapter("1:fixture", store, messages); messages.telegram = telegram;
   const calls: Array<{ method: string; body: Record<string, any> }> = [];
   const refusing = new Set<string>();
-  vi.stubGlobal("fetch", vi.fn(async (url: string, init: { body: string }) => {
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: { body?: unknown }) => {
     const method = String(url).split("/").at(-1)!;
-    calls.push({ method, body: JSON.parse(init.body) });
-    return refusing.has(method)
-      ? Response.json({ ok: false, error_code: 400, description: "Bad Request: unsupported" }, { status: 400 })
-      : Response.json({ ok: true, result: { message_id: 100 + calls.length } });
+    const body = typeof init?.body === "string" ? JSON.parse(init.body)
+      : init?.body instanceof FormData ? Object.fromEntries([...init.body.entries()].map(([k, v]) => [k, typeof v === "string" ? v : `[file:${(v as File).type}]`]))
+      : {};
+    calls.push({ method, body });
+    if (refusing.has(method)) return Response.json({ ok: false, error_code: 400, description: "Bad Request: unsupported" }, { status: 400 });
+    if (method === "sendMediaGroup") {
+      const media = JSON.parse(String(body.media ?? "[]")) as unknown[];
+      return Response.json({ ok: true, result: media.map((_, i) => ({ message_id: 100 + calls.length + i, media_group_id: "mg-1" })) });
+    }
+    return Response.json({ ok: true, result: { message_id: 100 + calls.length } });
   }));
   saveOwnerTimezone(store, "Europe/Moscow");
   const profile = store.createProfile({ name: "News", instructions: "Редактор новостей." });
@@ -51,7 +57,7 @@ function desk(at = "2026-11-10T09:00:00Z") {
     scheduled, byOwner: !scheduled, ...scheduled ? { scheduleTelegramChatId: "-100" } : {}, telegram, files: messages.files, scope: messages.contextFor(conversation.id) });
   const publish = (changes: Record<string, unknown> = {}) => tools().call("publish_story", story(changes)) as Promise<{ messageId: string; telegram: Record<string, unknown> | null }>;
   const close = async () => { telegram.stop(); await messages.close(); store.close(); rmSync(root, { recursive: true, force: true }); };
-  return { store, messages, profile, conversation, tools, publish, calls, refusing, close };
+  return { root, store, messages, profile, conversation, tools, publish, calls, refusing, close };
 }
 
 describe("News in Telegram", () => {
@@ -377,5 +383,89 @@ describe("story cards without Post button and legacy post callback", () => {
       error: null, createdAt: "", updatedAt: "", usedAt: null };
     expect(draftReply(post)).toBe("**Черновик поста**\n\nТекст поста.\n\n_Канал уже писал об этом 3 ноября\\._".replace("\\.", "."));
     expect(draftReply({ ...post, status: "failed", error: "Закончился лимит модели." })).toBe("Черновик не получился: Закончился лимит модели.");
+  });
+});
+
+describe("multi-image visual stories via Codex image_gen", () => {
+  // Minimal valid 1x1 PNG buffer.
+  const TINY_PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+
+  it("ingests Codex generated_images PNGs and delivers a native multi-photo Telegram album with English caption", async () => {
+    const { root, store, conversation, tools, calls, close } = desk();
+    try {
+      const genDir = join(root, ".data/codex/generated_images/thread-1");
+      mkdirSync(genDir, { recursive: true });
+      const slide1 = join(genDir, "hero.png"), slide2 = join(genDir, "diagram.png");
+      writeFileSync(slide1, TINY_PNG); writeFileSync(slide2, TINY_PNG);
+      const res = await tools().call("publish_story", story({
+        storyId: "spacex-colossus-3",
+        section: "Chips & Compute",
+        status: "Announced",
+        title: "Arizona county votes 7–2 for SpaceX's $50B Colossus 3 data center",
+        summary: "Cochise County approved land use for a 6 GW four-phase campus near Willcox.\n\nConstruction permits and power supply approvals remain pending.",
+        view: "Watch the utility interconnection decision next.",
+        image: null,
+        images: [
+          { path: slide1, url: null, caption: "6 GW Colossus 3 desert campus overview" },
+          { path: slide2, url: null, caption: "Approval path: land permit done, power pending" },
+        ],
+        sources: [{ title: "Cochise County", url: "https://example.com/cochise", role: "Primary", publishedAt: null }],
+      })) as { messageId: string; telegram: Record<string, unknown> };
+      expect(res.telegram).toMatchObject({ sent: true, kind: "card" });
+      expect(calls.map(c => c.method)).toEqual(["sendMediaGroup"]);
+      const media = JSON.parse(String(calls[0]!.body.media)) as Array<{ type: string; caption?: string }>;
+      expect(media).toHaveLength(2);
+      expect(media[0]!.caption).toContain("Arizona county votes 7–2 for SpaceX's $50B Colossus 3 data center");
+      expect(media[0]!.caption).toContain("→ Watch the utility interconnection decision next.");
+      expect(calls[0]!.body.reply_markup).toBeUndefined();
+      // Stored story carries durable /v1/files/<uuid> URLs for Web/iOS/macOS carousels and lead image fallback.
+      const saved = store.getMessage(conversation.id, res.messageId)!;
+      expect(saved.story?.images).toHaveLength(2);
+      expect(saved.story?.images?.[0]?.url).toMatch(/^\/v1\/files\/[a-f0-9-]{36}$/i);
+      expect(saved.story?.image).toBe(saved.story?.images?.[0]?.url);
+    } finally { await close(); }
+  });
+
+  it("delivers a single Codex-generated PNG via sendPhoto and rejects unsafe paths outside workspace/generated_images", async () => {
+    const { root, tools, calls, close } = desk();
+    try {
+      const genDir = join(root, ".data/accounts/acc-1/contexts/personal/codex/generated_images/t2");
+      mkdirSync(genDir, { recursive: true });
+      const one = join(genDir, "single.png");
+      writeFileSync(one, TINY_PNG);
+      const res = await tools().call("publish_story", story({
+        storyId: "single-generated",
+        title: "Single generated visual story",
+        image: one,
+        images: null,
+        sources: [{ title: "Blog", url: "https://example.com/single", role: "Primary", publishedAt: null }],
+      })) as { telegram: Record<string, unknown> };
+      expect(res.telegram).toMatchObject({ sent: true, kind: "card" });
+      expect(calls.map(c => c.method)).toEqual(["sendPhoto"]);
+      // Path outside workspace and generated_images is rejected.
+      const secret = join(root, ".data/secret.png");
+      writeFileSync(secret, TINY_PNG);
+      await expect(tools().call("publish_story", story({
+        storyId: "unsafe-path",
+        image: secret,
+        images: null,
+        sources: [{ title: "Blog", url: "https://example.com/unsafe", role: "Primary", publishedAt: null }],
+      }))).rejects.toThrow(/workspace or Codex generated_images/i);
+    } finally { await close(); }
+  });
+
+  it("trims overly long summaries cleanly in fitAlbumCaption to stay within Telegram's 1,024-char limit", () => {
+    const longStory = {
+      ...story(),
+      id: "long-story",
+      title: "DeepSeek targets $250B Shanghai IPO after $90B valuation in October",
+      summary: "Long detail sentence with concrete numbers and comparisons. ".repeat(22).trim(),
+      view: "Watch the Feb 6 Shanghai filing deadline.",
+    } as unknown as NewsStory;
+    const fitted = fitAlbumCaption(longStory, "Europe/Moscow");
+    const [chunk] = telegramText(fitted);
+    expect(chunk!.text.length).toBeLessThanOrEqual(1024);
+    expect(chunk!.text).toContain("DeepSeek targets $250B Shanghai IPO");
+    expect(chunk!.text).toContain("анонс");
   });
 });

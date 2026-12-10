@@ -99,7 +99,17 @@
     .stat-list { display: flex; flex-direction: column; }
     .stat-list-row { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); padding: 10px 0; border-bottom: 1px solid var(--separator); }
     .stat-list-row:last-child { border-bottom: 0; }
-    .news-hero-img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: var(--radius-control); display: block; background: var(--soft-2); }
+    .news-hero-img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: var(--radius-control); display: block; background: var(--soft-2); cursor: zoom-in; }
+    .news-gallery { display: flex; gap: 10px; overflow-x: auto; scroll-snap-type: x mandatory; -webkit-overflow-scrolling: touch; padding-bottom: 4px; scrollbar-width: thin; }
+    .news-slide { flex: 0 0 88%; scroll-snap-align: start; display: flex; flex-direction: column; gap: 6px; }
+    .news-gallery.single .news-slide { flex: 0 0 100%; }
+    .news-slide-frame { position: relative; border-radius: var(--radius-control); overflow: hidden; background: var(--soft-2); }
+    .news-slide-frame img { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; display: block; cursor: zoom-in; }
+    .news-slide-count { position: absolute; top: 8px; right: 8px; padding: 2px 8px; border-radius: 999px; background: rgba(20, 20, 19, 0.72); color: #F7F4EE; font: var(--t-cap); letter-spacing: .02em; }
+    .news-slide-cap { font: var(--t-meta); color: var(--grey); line-height: 1.35; }
+    .news-lightbox { position: fixed; inset: 0; z-index: 90; background: rgba(20, 20, 19, 0.88); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; cursor: zoom-out; }
+    .news-lightbox img { max-width: min(1080px, 94vw); max-height: 82vh; object-fit: contain; border-radius: var(--radius-control); background: #F7F4EE; }
+    .news-lightbox-cap { color: #F7F4EE; font: var(--t-note); text-align: center; max-width: 720px; }
     .news-view-line { display: flex; gap: 6px; font: var(--t-note); color: var(--ink); }
     .news-view-line::before { content: '→'; color: var(--blue); font-weight: 700; flex: none; }
     .composer-context { flex: 1 0 100%; display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-1) 0; }
@@ -1207,9 +1217,54 @@
         empty.append(element('h3', t("Пока нет свежих историй"), 'project-card-title'), element('div', t("Новости и запуски стартапов появятся здесь после первого выпуска."), 'project-card-repo'));
         grid.append(empty);
       }
-      list.forEach((m, idx) => {
+      const storyMediaCache = state.storyMediaCache || (state.storyMediaCache = new Map());
+      function openLightbox(src, caption) {
+        const box = element('div', '', 'news-lightbox');
+        const img = document.createElement('img'); img.src = src; img.alt = caption || '';
+        box.append(img);
+        if (caption) box.append(element('div', caption, 'news-lightbox-cap'));
+        box.onclick = () => box.remove();
+        document.body.append(box);
+      }
+      function bindStoryImg(img, url, caption) {
+        img.alt = caption || '';
+        img.onclick = () => { if (img.src) openLightbox(img.src, caption); };
+        if (url.startsWith('/v1/files/')) {
+          const cached = storyMediaCache.get(url);
+          if (cached) { img.src = cached; return; }
+          void api(url, {}, true).then(blob => {
+            const obj = URL.createObjectURL(blob);
+            storyMediaCache.set(url, obj);
+            img.src = obj;
+          }).catch(() => img.closest('.news-slide')?.remove());
+        } else {
+          img.src = url;
+          img.onerror = () => img.closest('.news-slide')?.remove();
+        }
+      }
+      list.forEach((m) => {
         const s = m.story, card = element('article', '', 'project-card');
-        if (idx === 0 && s.image) { const img = document.createElement('img'); img.src = s.image; img.alt = ''; img.className = 'news-hero-img'; img.onerror = () => img.remove(); card.append(img); }
+        const visuals = [];
+        const seenUrls = new Set();
+        for (const item of (s.images || [])) {
+          if (item?.url && !seenUrls.has(item.url)) { seenUrls.add(item.url); visuals.push(item); }
+        }
+        if (s.image && !seenUrls.has(s.image)) visuals.unshift({ url: s.image, caption: null });
+        if (visuals.length) {
+          const gal = element('div', '', 'news-gallery' + (visuals.length === 1 ? ' single' : ''));
+          visuals.slice(0, 4).forEach((v, i) => {
+            const slide = element('div', '', 'news-slide');
+            const frame = element('div', '', 'news-slide-frame');
+            const img = document.createElement('img');
+            bindStoryImg(img, v.url, v.caption || s.title);
+            frame.append(img);
+            if (visuals.length > 1) frame.append(element('span', `${i + 1} / ${Math.min(visuals.length, 4)}`, 'news-slide-count'));
+            slide.append(frame);
+            if (v.caption) slide.append(element('div', v.caption, 'news-slide-cap'));
+            gal.append(slide);
+          });
+          card.append(gal);
+        }
         card.append(element('div', [s.section, s.status, s.sources?.[0]?.title].filter(Boolean).join(' · '), 'project-card-repo'));
         card.append(element('h3', s.title, 'project-card-title'));
         if (s.numbers?.length) {

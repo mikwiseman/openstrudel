@@ -1117,6 +1117,15 @@ final class HomeClient: ObservableObject, Identifiable {
         return url
     }
 
+    /// Authenticated download of a Home-stored story visual (`/v1/files/<uuid>`).
+    func downloadStoryImage(_ path: String) async throws -> Data {
+        let prefix = "/v1/files/"
+        guard path.hasPrefix(prefix), ChatAttachment.isHomeFileID(String(path.dropFirst(prefix.count))) else {
+            throw HomeClientError.invalidResponse
+        }
+        return try await requestData(path)
+    }
+
     func retry(_ pending: PendingHomeMessage) async {
         guard let i = pendingMessages.firstIndex(where: { $0.id == pending.id }) else { return }
         if pending.deliveryState != nil { await checkPendingRequests(); return }

@@ -46,6 +46,26 @@ export class ConversationFiles {
     mimeTypes[".gif"]="image/gif"; mimeTypes[".mp4"]="video/mp4";
     return {name:basename(actual),mimeType:mimeTypes[extname(actual).toLowerCase()],contentBase64:readFileSync(actual).toString("base64")};
   }
+  /** Ingest a raster image from the employee's workspace or Codex's own `generated_images` folder under `.data/` for durable storage in News stories. */
+  ingestImage(conversationId: string, context: string, path: string): Attachment {
+    const wsDir = this.workspace(context);
+    mkdirSync(wsDir, { recursive: true, mode: 0o700 });
+    const workspace = realpathSync(wsDir);
+    const dataRoot = realpathSync(resolve(this.root, ".data"));
+    const candidate = resolve(workspace, path);
+    const actual = realpathSync(candidate);
+    const inWorkspace = actual.startsWith(workspace + sep);
+    const inCodexGenerated = actual.startsWith(dataRoot + sep) && actual.slice(dataRoot.length).includes(`${sep}generated_images${sep}`);
+    if ((!inWorkspace && !inCodexGenerated) || !statSync(actual).isFile()) {
+      throw new Error("Image file must be inside the employee workspace or Codex generated_images.");
+    }
+    const size = statSync(actual).size;
+    if (!size || size > 10 * 1024 * 1024) throw new Error("Story image must be under 10 MB.");
+    const imageMimes: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp" };
+    const mimeType = imageMimes[extname(actual).toLowerCase()];
+    if (!mimeType) throw new Error("Story image must be PNG, JPEG, or WebP.");
+    return this.put(conversationId, context, { name: basename(actual), mimeType, contentBase64: readFileSync(actual).toString("base64") });
+  }
   get(id: string): StoredFile | null {
     const r = this.store.db.prepare("SELECT * FROM conversation_files WHERE id=?").get(id) as Record<string, any> | undefined;
     return r ? {id:r.id,conversationId:r.conversation_id,name:r.name,mimeType:r.mime_type,size:r.size,path:r.path} : null;

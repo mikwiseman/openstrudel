@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
+import type { ConversationFiles } from "./files.js";
 import type { Store } from "./store.js";
-import type { DynamicTool, EmployeeProfile, Message, NewsStory } from "./types.js";
+import type { Attachment, DynamicTool, EmployeeProfile, Message, NewsStory, NewsStoryImage } from "./types.js";
 
 const text = (maxLength: number) => ({ type: "string", maxLength });
 const maybe = (maxLength: number) => ({ type: ["string", "null"], maxLength });
@@ -8,7 +9,7 @@ const strict = (properties: Record<string, unknown>) => ({ type: "object", prope
 
 /** One event across its developments: the reader groups versions by storyId, and every version is a message in the employee's chat. */
 export const storyTool: DynamicTool = { type: "function", name: "publish_story",
-  description: "Publish one verified news story to your reader: the OpenStrudel app and, when telegram is set, your desk's Telegram chat. The application writes and sends the Telegram post itself from these fields, once: hero picture on top (when image is set), bold headline, summary, optional takeaway after an arrow, and the first three primary sources as compact links with no bottom link preview box. telegram: \"card\" posts silently, \"alert\" with sound for what the reader must know now (the application allows two a day, in the daytime), null keeps the story for the app and the daily digest. Reuse the same storyId when the same event develops (price, availability, deal status, a correction) and say in change what changed: with telegram set, change goes out as a reply under the story's first post. A new storyId is a new event. image is the story's hero picture: a direct https JPG, PNG, or WebP link taken from the source's own page (never AVIF, SVG, video, logo, avatar, stock image, or Telegram CDN). Give one whenever the source has a clean visual of its own, strongest first: a chart/table/screenshot proving the story, product screenshot or demo frame, or the page's clean og:image; pass null if none. The result's telegram field says what was sent; never send the story yourself with send_telegram_message. Write every field in plain English. title states the news and its twist/number in one line (up to 110 chars); summary is 2 to 4 short paragraphs of plain text, no Markdown; view is the optional last line after an arrow, a concrete takeaway for a founder/builder (or null when obvious). section and status are concise English labels (e.g. Models, Tools & Agents, Startups & Launches, Funding & Markets; Released, Launch, Funding, Announced, Demo, Rumor, Analysis, Update, Correction). edition and rank stay null: publish_edition makes the daily digest. body is the full account for the app, check what is still worth verifying, verification what you actually read and what you did not test. Every source is a page you read; its title is a short link label (publisher or primary page), role says what it adds (Primary, Docs, Analysis, Discussion, Report). numbers are up to four key figures from read sources (value short like \"30%\" or \"$250B\", label what it measures and against what); null if none. topics are up to five company, product, or person names spelled consistently; null if none. A retry with identical content returns the same version and sends nothing again.",
+  description: "Publish one verified news story to your reader: the OpenStrudel app and, when telegram is set, your desk's Telegram chat. The application writes and sends the Telegram post itself from these fields, once: multiple visuals as a native photo album on top (when 2–4 images are provided) or a single hero image on top, bold headline, summary, optional takeaway after an arrow, and the first three primary sources as compact links with no bottom link preview box or Post button. telegram: \"card\" posts silently, \"alert\" with sound for what the reader must know now (the application allows two a day, in the daytime), null keeps the story for the app and the daily digest. Reuse the same storyId when the same event develops (price, availability, deal status, a correction) and say in change what changed: with telegram set, change goes out as a reply under the story's first post. A new storyId is a new event. images holds up to 4 purposeful visuals for the story (ideal: 2 to 3 per breaking card — e.g. real source cover/screenshot + Bauhaus editorial cover or clean 'at-a-glance' numbers/comparison infographic generated with your built-in image_gen tool). Each item takes either url (direct https JPG/PNG/WebP from the source page — never AVIF, SVG, video, logos, avatars, or Telegram CDN) OR path (the local PNG path returned by Codex image_gen or inside your workspace), plus an optional short English caption. image is the single lead visual (auto-filled from images[0] when omitted; also accepts https URL or local path). Keep summary crisp (450–780 chars) so multi-photo Telegram album captions fit cleanly inside 1,024 chars without truncation. Write every field in plain English. title states the news and its twist/number in one line (up to 100 chars); summary is 2 to 4 short paragraphs of plain text, no Markdown; view is the optional last line after an arrow, a concrete takeaway for a founder/builder (or null when obvious). section and status are concise English labels (e.g. Models, Tools & Agents, Startups & Launches, Funding & Markets; Released, Launch, Funding, Announced, Demo, Rumor, Analysis, Update, Correction). edition and rank stay null: publish_edition makes the daily digest. body is the full account for the app, check what is still worth verifying, verification what you actually read and what you did not test. Every source is a page you read; its title is a short link label (publisher or primary page), role says what it adds (Primary, Docs, Analysis, Discussion, Report). numbers are up to four key figures from read sources (value short like \"30%\" or \"$250B\", label what it measures and against what); null if none. topics are up to five company, product, or person names spelled consistently; null if none. A retry with identical content returns the same version and sends nothing again.",
   inputSchema: strict({
     storyId: { type: "string", pattern: "^[a-z0-9][a-z0-9._-]{0,119}$" },
     edition: { type: ["string", "null"], pattern: "^\\d{4}-\\d{2}-\\d{2}$" },
@@ -18,6 +19,7 @@ export const storyTool: DynamicTool = { type: "function", name: "publish_story",
     sources: { type: "array", minItems: 1, maxItems: 12, items: strict({ title: text(160), url: text(2000), role: text(40), publishedAt: maybe(40) }) },
     telegram: { type: ["string", "null"], enum: ["alert", "card", null] },
     image: maybe(2000),
+    images: { type: ["array", "null"], maxItems: 4, items: strict({ url: maybe(2000), path: maybe(2000), caption: maybe(160) }) },
     numbers: { type: ["array", "null"], maxItems: 4, items: strict({ value: text(24), label: text(80) }) },
     topics: { type: ["array", "null"], maxItems: 5, items: text(40) },
   }),
@@ -47,9 +49,16 @@ const delivery = (value: unknown): NewsStory["telegram"] => {
   return value;
 };
 
-const picture = (value: unknown): string | null => {
+const HOME_FILE_URL_RE = /^\/v1\/files\/[a-f0-9-]{36}$/i;
+type ImageIngest = (path: string) => string;
+
+const picture = (value: unknown, ingest?: ImageIngest): string | null => {
   const link = field(value, "картинку", 2000, false);
   if (!link) return null;
+  if (HOME_FILE_URL_RE.test(link)) return link;
+  if (ingest && (link.startsWith("/") || /^\.?\.?\//.test(link) || /\.(png|jpe?g|webp)$/i.test(link)) && !/^https?:/i.test(link)) {
+    return ingest(link);
+  }
   let url: URL;
   try { url = new URL(link); } catch { throw new Error("image — прямая ссылка на картинку или null."); }
   if (url.protocol !== "https:") throw new Error("image — ссылка https на картинку или null.");
@@ -58,6 +67,26 @@ const picture = (value: unknown): string | null => {
   // Telegram sendRichMessage rejects AVIF, SVG, and video files as hero photos (RICH_MESSAGE_PHOTO_NO_MEDIA_FOUND / VIDEO_INVALID).
   if (/\.(avif|svg|mp4|mov|webm|mkv)$/i.test(url.pathname)) throw new Error("Unsupported image format for Telegram picture cards (AVIF/SVG/video). Pass a direct HTTPS JPG, PNG, or WebP image URL, or null.");
   return url.toString();
+};
+
+/** Up to four visuals for a story (source images + generated PNGs), deduplicated by URL. */
+const gallery = (value: unknown, ingest?: ImageIngest): NewsStoryImage[] | null => {
+  if (value == null) return null;
+  if (!Array.isArray(value) || value.length > 4) throw new Error("images — up to four story visuals or null.");
+  const seen = new Set<string>();
+  const list: NewsStoryImage[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== "object") throw new Error("Each entry in images must be an object with url or path.");
+    const raw = item as Record<string, unknown>;
+    const localPath = field(raw.path, "image path", 2000, false);
+    const resolved = localPath ? (ingest ? ingest(localPath) : (() => { throw new Error("Local image paths require file storage."); })())
+      : picture(raw.url, ingest);
+    if (!resolved || seen.has(resolved)) continue;
+    seen.add(resolved);
+    const caption = field(raw.caption, "image caption", 160, false);
+    list.push({ url: resolved, ...caption ? { caption } : {} });
+  }
+  return list.length ? list : null;
 };
 
 /** The figures that carry the story, each with what it measures. A caller that knows nothing of them sends none. */
@@ -77,7 +106,7 @@ const names = (value: unknown): string[] | null => {
   return list.length ? list : null;
 };
 
-export function parseStory(args: Record<string, unknown>): NewsStory {
+export function parseStory(args: Record<string, unknown>, ingest?: ImageIngest): NewsStory {
   const id = field(args.storyId, "storyId", 120)!;
   if (!/^[a-z0-9][a-z0-9._-]*$/.test(id)) throw new Error("storyId — короткий латинский ключ события, например granola-voice-typing.");
   const edition = field(args.edition, "edition", 10, false);
@@ -91,10 +120,13 @@ export function parseStory(args: Record<string, unknown>): NewsStory {
     if (url.protocol !== "https:" && url.protocol !== "http:") throw new Error("Источник — ссылка http(s).");
     return { title: field(s.title, "название источника", 160)!, url: url.toString(), role: field(s.role, "роль источника", 40)!, publishedAt: instant(s.publishedAt, "время источника") };
   });
+  const parsedImages = gallery(args.images, ingest);
+  const parsedImage = picture(args.image, ingest) ?? parsedImages?.[0]?.url ?? null;
   return { id, edition, rank, section: field(args.section, "рубрику", 60)!, status: field(args.status, "статус", 40)!, title: field(args.title, "заголовок", 200)!,
     summary: field(args.summary, "краткое содержание", 1000)!, body: field(args.body, "что произошло", 4000)!, view: field(args.view, "вывод", 1500, false),
     check: field(args.check, "что проверить", 1500, false), verification: field(args.verification, "что проверено", 800)!, eventAt: instant(args.eventAt, "время события"),
-    change: field(args.change, "изменение", 600, false), sources, telegram: delivery(args.telegram), image: picture(args.image),
+    change: field(args.change, "изменение", 600, false), sources, telegram: delivery(args.telegram), image: parsedImage,
+    ...parsedImages ? { images: parsedImages } : {},
     numbers: figures(args.numbers), topics: names(args.topics) };
 }
 
@@ -105,10 +137,16 @@ function storyText(s: NewsStory): string {
     s.sources.map(source => `[${source.title}](${source.url})`).join(" · ")].filter(Boolean).join("\n\n");
 }
 
-export function publishStory(store: Store, conversationId: string, args: Record<string, unknown>) {
-  const story = parseStory(args);
+export function publishStory(store: Store, conversationId: string, args: Record<string, unknown>, files?: ConversationFiles, scope?: string) {
+  const ingested: Attachment[] = [];
+  const ingest: ImageIngest | undefined = files && scope ? (localPath: string) => {
+    const file = files.ingestImage(conversationId, scope, localPath);
+    ingested.push(file);
+    return `/v1/files/${file.id}`;
+  } : undefined;
+  const story = parseStory(args, ingest);
   const key = createHash("sha256").update(JSON.stringify(story)).digest("hex").slice(0, 24);
-  const message = store.addMessage({ conversationId, channel: "api", direction: "outbound", text: storyText(story), externalId: `story:${story.id}:${key}`, story });
+  const message = store.addMessage({ conversationId, channel: "api", direction: "outbound", text: storyText(story), externalId: `story:${story.id}:${key}`, story, ...ingested.length ? { attachments: ingested } : {} });
   const version = Number((store.db.prepare("SELECT count(*) AS n FROM messages WHERE conversation_id=? AND story_id=? AND story_json IS NOT NULL AND rowid<=(SELECT rowid FROM messages WHERE id=?)")
     .get(conversationId, story.id, message.id) as { n: number }).n);
   return { published: true, storyId: story.id, version, messageId: message.id };
@@ -132,7 +170,7 @@ export function publishEdition(store: Store, conversationId: string, args: Recor
   const selected = ids.map(id => { const story = available.get(id); if (!story) throw new Error(`История ${id} не найдена в недавних новостях этого чата.`); return story; });
   store.db.exec("BEGIN IMMEDIATE");
   try {
-    for (const [index, story] of selected.entries()) publishStory(store, conversationId, { ...story, storyId: story.id, edition, rank: index + 1, change: null, telegram: null, image: story.image ?? null });
+    for (const [index, story] of selected.entries()) publishStory(store, conversationId, { ...story, storyId: story.id, edition, rank: index + 1, change: null, telegram: null, image: story.image ?? null, images: story.images ?? null });
     store.setSetting(editionKey(conversationId), JSON.stringify({ edition, storyIds: ids, ...title ? { title } : {}, ...intro ? { intro } : {}, ...top ? { top } : {} }));
     store.db.exec("COMMIT");
   } catch (error) { store.db.exec("ROLLBACK"); throw error; }

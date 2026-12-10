@@ -306,18 +306,43 @@ private struct UnifiedLeadCard: View {
     let open: () -> Void
     let discuss: () -> Void
 
-    @State private var picture: CGImage?
+    @State private var pictures: [String: CGImage] = [:]
 
     private var story: NewsStory { entry.item.story }
+    private var slides: [NewsStory.StoryImage] { story.allImages }
 
     var body: some View {
-        let shown = StoryPictures.covers(picture ?? StoryPictures.cached(story.image))
+        let leadSlide = slides.first
+        let shown = StoryPictures.covers((leadSlide.flatMap { pictures[$0.url] ?? StoryPictures.cached($0.url) }))
         let unseen = entry.item.isUnseen(entry.feed.read)
         BauspielSurface(radius: Bauspiel.Radius.large) {
             VStack(alignment: .leading, spacing: 12) {
                 Button(action: open) {
                     VStack(alignment: .leading, spacing: 12) {
-                        if let shown {
+                        if slides.count > 1 {
+                            ScrollView(.horizontal) {
+                                HStack(spacing: 10) {
+                                    ForEach(Array(slides.enumerated()), id: \.element.url) { idx, slide in
+                                        if let cg = pictures[slide.url] ?? StoryPictures.cached(slide.url) {
+                                            ZStack(alignment: .topTrailing) {
+                                                Image(decorative: cg, scale: 1).resizable().scaledToFill()
+                                                    .frame(width: 280, height: 175)
+                                                    .clipShape(RoundedRectangle(cornerRadius: Bauspiel.Radius.block, style: .continuous))
+                                                Text("\(idx + 1)/\(slides.count)")
+                                                    .font(.caption2.weight(.semibold)).monospacedDigit()
+                                                    .foregroundStyle(Color(red: 0.97, green: 0.96, blue: 0.93))
+                                                    .padding(.horizontal, 7).padding(.vertical, 2)
+                                                    .background(Color.black.opacity(0.68), in: Capsule())
+                                                    .padding(8)
+                                            }
+                                        }
+                                    }
+                                }
+                                .scrollTargetLayout()
+                            }
+                            .scrollTargetBehavior(.viewAligned)
+                            .scrollIndicators(.hidden)
+                        } else if let shown {
                             Color.clear.aspectRatio(16 / 9, contentMode: .fit)
                                 .overlay { Image(decorative: shown, scale: 1).resizable().scaledToFill() }
                                 .clipShape(RoundedRectangle(cornerRadius: Bauspiel.Radius.block, style: .continuous))
@@ -440,9 +465,12 @@ private struct UnifiedLeadCard: View {
             }
             .padding(16)
         }
-        .task(id: story.image) {
-            guard let address = story.image else { picture = nil; return }
-            picture = await StoryPictures.load(address, home: entry.host)
+        .task(id: slides.map(\.url)) {
+            for slide in slides where pictures[slide.url] == nil {
+                if let cg = await StoryPictures.load(slide.url, home: entry.host, client: entry.source) {
+                    pictures[slide.url] = cg
+                }
+            }
         }
     }
 }
@@ -489,11 +517,21 @@ private struct UnifiedStoryRow: View {
                         }
                         Spacer(minLength: 4)
                         if let shown {
-                            Image(decorative: shown, scale: 1)
-                                .resizable()
-                                .scaledToFill()
-                                .frame(width: 72, height: 72)
-                                .clipShape(RoundedRectangle(cornerRadius: Bauspiel.Radius.block, style: .continuous))
+                            ZStack(alignment: .bottomTrailing) {
+                                Image(decorative: shown, scale: 1)
+                                    .resizable()
+                                    .scaledToFill()
+                                    .frame(width: 76, height: 76)
+                                    .clipShape(RoundedRectangle(cornerRadius: Bauspiel.Radius.block, style: .continuous))
+                                if story.allImages.count > 1 {
+                                    Text("\(story.allImages.count)")
+                                        .font(.caption2.weight(.bold)).monospacedDigit()
+                                        .foregroundStyle(Color(red: 0.97, green: 0.96, blue: 0.93))
+                                        .padding(.horizontal, 5).padding(.vertical, 1)
+                                        .background(Color.black.opacity(0.72), in: Capsule())
+                                        .padding(4)
+                                }
+                            }
                         } else if let figure = story.numbers?.first {
                             VStack(alignment: .trailing, spacing: 2) {
                                 Text(figure.value)
@@ -544,9 +582,9 @@ private struct UnifiedStoryRow: View {
         .contextMenu {
             Button(L("Обсудить в чате"), systemImage: "bubble.left") { discuss() }
         }
-        .task(id: story.image) {
-            guard let address = story.image else { picture = nil; return }
-            picture = await StoryPictures.load(address, home: entry.host)
+        .task(id: story.allImages.first?.url) {
+            guard let address = story.allImages.first?.url else { picture = nil; return }
+            picture = await StoryPictures.load(address, home: entry.host, client: entry.source)
         }
     }
 }

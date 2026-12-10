@@ -113,8 +113,19 @@ struct NewsStory: Codable, Hashable {
     let eventAt: String?
     let change: String?
     let sources: [Source]
-    /// A picture that proves the story, as an https address; older Homes send none.
+    /// A picture that proves the story, as an https address or Home file path; older Homes send none.
     var image: String? = nil
+    /// A single slide in a multi-visual story gallery (real screenshots + generated editorial diagrams).
+    struct StoryImage: Codable, Hashable { let url: String; let caption: String? }
+    var images: [StoryImage]? = nil
+    /// Ordered, deduplicated visuals for this story (multi-image gallery first, falling back to lead image).
+    var allImages: [StoryImage] {
+        var seen = Set<String>()
+        var out: [StoryImage] = []
+        for item in images ?? [] where seen.insert(item.url).inserted { out.append(item) }
+        if let image, seen.insert(image).inserted { out.insert(StoryImage(url: image, caption: nil), at: 0) }
+        return Array(out.prefix(4))
+    }
     /// A figure that carries the story, and what it measures: «30 %», «причинных вариантов найдено, было 16 %».
     struct Number: Codable, Hashable { let value: String; let label: String }
     var numbers: [Number]? = nil
