@@ -19,6 +19,7 @@ struct ProjectsView: View {
     @EnvironmentObject private var projects: ProjectsModel
     @Environment(\.openURL) private var openURL
     var embedded = false
+    var onDiscussProject: ((HomeProject) -> Void)? = nil
     @State private var filter: Filter = .all
     @State private var search = ""
     @FocusState private var searchFocused: Bool
@@ -101,7 +102,7 @@ struct ProjectsView: View {
         .accessibilityIdentifier("homeProjects")
         .sheet(item: $selectedItem) { item in
             if let home = library.teamHomes.first(where: { $0.id == item.homeID }) {
-                ProjectDetailView(home: home, projectID: item.project.id)
+                ProjectDetailView(home: home, projectID: item.project.id, onDiscuss: onDiscussProject.map { cb in { cb(item) } })
                     .environmentObject(library)
                     .environmentObject(projects)
                     .modifier(InterfaceLanguage())
@@ -444,6 +445,7 @@ struct ProjectDetailView: View {
     @Environment(\.openURL) private var openURL
     let home: HomeClient
     let projectID: String
+    var onDiscuss: (() -> Void)? = nil
 
     @State private var goal = ""
     @State private var selectedTargets: Set<String> = []
@@ -546,8 +548,21 @@ struct ProjectDetailView: View {
             Text("\(project.repo) · \(project.defaultBranch)")
                 .bauspiel(Bauspiel.Typography.meta)
                 .foregroundStyle(Bauspiel.Palette.grey)
-            if project.environments.devUrl != nil || project.environments.prodUrl != nil {
+            if project.environments.devUrl != nil || project.environments.prodUrl != nil || onDiscuss != nil {
                 HStack(spacing: 8) {
+                    if let onDiscuss {
+                        Button {
+                            dismiss()
+                            onDiscuss()
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "bubble.left.fill").font(.system(size: 11, weight: .bold))
+                                Text(L("Обсудить в чате"))
+                            }
+                        }
+                        .buttonStyle(.bauspielInk)
+                        .accessibilityIdentifier("discussProjectInChat")
+                    }
                     if let dev = project.environments.devUrl, let url = URL(string: dev) {
                         Button { openURL(url) } label: {
                             HStack(spacing: 6) {

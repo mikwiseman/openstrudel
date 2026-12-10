@@ -1,9 +1,8 @@
 import SwiftUI
 
-/// Home: what waits for the owner first, then what the team did today, the team itself and one way to write. Beside
-/// an open place, on a Mac or an iPad, it is one sidebar. On a phone it is the whole first screen and has two pages
-/// under two words, «Сегодня» and «Команда»: what waits and the paper to read, then the employees. A swipe or a word
-/// changes the page; a card, a story or a row opens its place.
+/// Home: the Team (with integrated Projects and actionable waiting cards), unified News (AI + Startups),
+/// and Statistics. On a Mac or iPad it is one clean Bauspiel sidebar beside the open place. On a phone it
+/// has three pages under three words: «Команда», «Новости», «Статистика» — opening straight onto Team.
 struct HomeView: View {
     @EnvironmentObject private var library: DeviceLibrary
     @EnvironmentObject private var client: HomeClient
@@ -24,16 +23,19 @@ struct HomeView: View {
     let zoom: Namespace.ID
     /// Opens a place; the second value names what it grows out of.
     let open: (HomePlace, AnyHashable) -> Void
+    let discuss: (ChatContext) -> Void
     let openSearch: () -> Void
     let openSettings: () -> Void
     /// Carries out a card's button, with the words it was given when it takes words.
     let act: (NeedCard, NeedCard.Action, String?) -> Void
     @State private var renaming: RenameTarget?
     @State private var moving: EmployeeMoveRequest?
+    @State private var selectedProject: HomeProject?
+    @State private var retryingConnection = false
     /// The long-quiet employees are in sight for now.
     @State private var showsQuiet = false
-    /// The phone's page in sight.
-    @State private var page: HomePage? = .today
+    /// The phone's page in sight: opens directly onto Team.
+    @State private var page: HomePage? = .team
     @ScaledMetric(relativeTo: .title2) private var wordmark: CGFloat = HomeMetrics.wordmark
     #if os(iOS)
     @ScaledMetric(relativeTo: .title2) private var word: CGFloat = HomeMetrics.word
@@ -41,25 +43,21 @@ struct HomeView: View {
 
     private var margin: CGFloat { split ? HomeMetrics.sidebarMargin : HomeMetrics.margin }
 
-    /// Each News desk's paper, in the team's own order: the way into the news, whichever Home the desk lives on.
-    private var papers: [NewsPaperShelf.Paper] {
-        library.team.filter(\.member.isDesk).map { desk in
-            NewsPaperShelf.Paper(route: desk.member.route, name: desk.member.profile.name, appearance: desk.member.profile.resolvedAppearance,
-                                 feed: newsroom.feed(desk.member.route, on: desk.source), host: URL(string: desk.source.normalizedBaseURL)?.host)
-        }
-    }
-
-    private var tiles: [ShelfTile] {
-        // The desks stand above the shelf as papers of their own.
-        let team = library.team.map { (route: $0.member.route, profile: $0.member.profile) }
-        return Shelf.tiles(desks: [], boards: polls.boards(library.pollHomes), next: Shelf.next(team), results: Shelf.results(team))
-    }
-
     private var known: HomeActivity? { activity.scope == scope ? activity.activity : nil }
 
     /// The results of today on the chat's Home, for the calm sentence.
     private var doneToday: Int {
         (known?.results ?? []).filter { result in HomeActivity.date(result.occurredAt).map { Calendar.current.isDateInToday($0) } ?? false }.count
+    }
+
+    private var unseenNewsCount: Int {
+        library.team.filter(\.member.isDesk).reduce(0) { sum, desk in
+            sum + newsroom.feed(desk.member.route, on: desk.source).unseen
+        }
+    }
+
+    private var unreachableHomes: [HomeClient] {
+        library.visibleClients.filter { $0.homeUnreachable || $0.connectionNeedsPairing || $0.connectionNeedsUnlock || $0.health == nil }
     }
 
     var body: some View {
@@ -75,25 +73,35 @@ struct HomeView: View {
         .ignoresSafeArea(.keyboard, edges: .bottom)
         .sheet(item: $moving) { EmployeeMoveView(request: $0) }
         .sheet(item: $renaming) { NameEditor(target: $0) }
+        .sheet(item: $selectedProject) { item in
+            if let home = library.teamHomes.first(where: { $0.id == item.homeID }) {
+                ProjectDetailView(home: home, projectID: item.project.id) {
+                    discussProject(item)
+                }
+                .environmentObject(library)
+                .environmentObject(projects)
+                .modifier(InterfaceLanguage())
+            }
+        }
     }
 
-    // MARK: Beside an open place
+    // MARK: Beside an open place (macOS & iPad sidebar)
 
     private func sidebar(_ cards: [NeedCard]) -> some View {
-        let tiles = tiles, papers = papers
-        return ScrollView {
+        ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 header
-                waiting(cards)
-                // Then the paper, then what else the team has to show, then the team.
-                if !papers.isEmpty {
-                    NewsPaperShelf(papers: papers, margin: margin, zoom: zoom) { open(.reader($0), AnyHashable("tile:desk:" + $0.id)) }
+                if !unreachableHomes.isEmpty {
+                    connectionBanner.padding(.horizontal, margin).padding(.bottom, 10)
                 }
-                if !tiles.isEmpty {
-                    HomeShelf(tiles: tiles, margin: margin, source: { AnyHashable("tile:" + $0.id) }, zoom: zoom) { open($0.place, AnyHashable("tile:" + $0.id)) }
+                if !cards.isEmpty {
+                    waiting(cards)
                 }
                 projectsDoor
-                team(waiting: Set(cards.compactMap { card in card.profileID.map { card.home + ":" + $0 } })).padding(.top, tiles.isEmpty && papers.isEmpty ? 4 : 0)
+                newsDoor
+                statisticsDoor
+                team(waiting: Set(cards.compactMap { card in card.profileID.map { card.home + ":" + $0 } }))
+                    .padding(.top, 8)
             }
             .padding(.bottom, 16)
         }
@@ -101,8 +109,6 @@ struct HomeView: View {
         // Named before the dock joins it, so the dock's buttons keep their own names.
         .accessibilityIdentifier("homeRoot")
         .safeAreaBar(edge: .bottom, spacing: 0) { dock }
-        // The rows end at the search capsule instead of showing through it, and the shelf goes under the window's top
-        // edge cleanly.
         #if os(macOS)
         .scrollEdgeEffectStyle(.hard, for: .bottom)
         #else
@@ -140,7 +146,70 @@ struct HomeView: View {
             .frame(maxWidth: .infinity, minHeight: AvatarSize.team, alignment: .leading)
             .contentShape(Rectangle())
         }
-        .padding(.bottom, 6)
+    }
+
+    private var newsDoor: some View {
+        row(.news, identifier: "openNews") {
+            HStack(spacing: RowMetrics.gap) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: Bauspiel.Radius.block, style: .continuous)
+                        .fill(Bauspiel.Palette.soft)
+                    Image(systemName: "newspaper.fill")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(Bauspiel.Palette.ink)
+                }
+                .frame(width: AvatarSize.team, height: AvatarSize.team)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(L("Новости"))
+                        .bauspiel(Bauspiel.Typography.label)
+                        .foregroundStyle(Bauspiel.Palette.ink)
+                    Text(unseenNewsCount > 0 ? L("Новых: \(unseenNewsCount)") : L("События и стартапы"))
+                        .font(RowMetrics.preview)
+                        .foregroundStyle(unseenNewsCount > 0 ? Bauspiel.Palette.blue : Bauspiel.Palette.grey)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 4)
+                if unseenNewsCount > 0 {
+                    Circle().fill(Bauspiel.Palette.blue).frame(width: 8, height: 8)
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: AvatarSize.team, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+    }
+
+    private var statisticsDoor: some View {
+        row(.statistics, identifier: "homeStatistics") {
+            HStack(spacing: RowMetrics.gap) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: Bauspiel.Radius.block, style: .continuous)
+                        .fill(Bauspiel.Palette.soft)
+                    Image(systemName: "chart.bar.fill")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(Bauspiel.Palette.ink)
+                }
+                .frame(width: AvatarSize.team, height: AvatarSize.team)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(L("Статистика"))
+                        .bauspiel(Bauspiel.Typography.label)
+                        .foregroundStyle(Bauspiel.Palette.ink)
+                    if limits.scope == scope, let limit = Shelf.limit(limits.accounts) {
+                        Text((limit.weekly ? L("Лимит недели") : L("Лимит")) + " " + limit.used.formatted(.percent.precision(.fractionLength(0))))
+                            .font(RowMetrics.preview).monospacedDigit()
+                            .foregroundStyle(limit.used >= 0.9 ? Bauspiel.Palette.red : Bauspiel.Palette.grey)
+                            .lineLimit(1)
+                    } else {
+                        Text(L("Расход, лимиты и сбои"))
+                            .font(RowMetrics.preview)
+                            .foregroundStyle(Bauspiel.Palette.grey)
+                            .lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 4)
+            }
+            .frame(maxWidth: .infinity, minHeight: AvatarSize.team, alignment: .leading)
+            .contentShape(Rectangle())
+        }
     }
 
     private var projectsSummaryLine: String {
@@ -150,9 +219,9 @@ struct HomeView: View {
         return L("Обновить любой проект")
     }
 
-    /// What waits comes first. A Home out of reach says nothing about it, so nothing is claimed.
+    /// What waits comes first. Shown only when cards exist so there is zero empty chrome.
     @ViewBuilder private func waiting(_ cards: [NeedCard]) -> some View {
-        if !cards.isEmpty || client.health != nil {
+        if !cards.isEmpty {
             let decided = needs.recent(library)
             HomeNeeds(cards: cards, split: split, margin: margin, last: decided.first, done: doneToday,
                       readable: !decided.isEmpty || !(known?.results ?? []).isEmpty, zoom: zoom,
@@ -160,16 +229,81 @@ struct HomeView: View {
         }
     }
 
-    // MARK: On a phone
+    /// Actionable recovery banner whenever any Home is unreachable or needs re-pairing,
+    /// so the owner never stares at mysterious "Offline" rows.
+    private var connectionBanner: some View {
+        let primary = unreachableHomes.first
+        let needsPairing = unreachableHomes.contains { $0.connectionNeedsPairing }
+        let needsUnlock = unreachableHomes.contains { $0.connectionNeedsUnlock }
+        let names = unreachableHomes.map(\.displayName).joined(separator: ", ")
+        return BauspielSurface(radius: Bauspiel.Radius.large, fill: Bauspiel.Palette.soft, stroke: Bauspiel.Palette.yellowEdge) {
+            HStack(spacing: 10) {
+                BauspielSign(kind: .needsYou, size: 15)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(needsPairing ? L("Нужно переподключить: \(names)") : needsUnlock ? L("Нужно разблокировать: \(names)") : L("Нет связи: \(names)"))
+                        .bauspiel(Bauspiel.Typography.smallLabel)
+                        .foregroundStyle(Bauspiel.Palette.ink)
+                        .lineLimit(2)
+                    Text(needsPairing ? L("Откройте настройки устройств, чтобы обновить связь") : L("Проверьте сеть или нажмите «Повторить»"))
+                        .bauspiel(Bauspiel.Typography.meta)
+                        .foregroundStyle(Bauspiel.Palette.grey)
+                        .lineLimit(2)
+                }
+                Spacer(minLength: 4)
+                if needsPairing {
+                    Button(L("Подключить")) { openSettings() }
+                        .buttonStyle(.bauspielInk)
+                        .accessibilityIdentifier("reconnectHomeSettings")
+                } else if needsUnlock, let primary {
+                    SavedConnectionUnlockButton(client: primary)
+                } else {
+                    Button(retryingConnection ? L("…") : L("Повторить")) {
+                        Task { await retryHomes() }
+                    }
+                    .buttonStyle(.bauspielInk)
+                    .disabled(retryingConnection)
+                    .accessibilityIdentifier("retryHomeConnection")
+                }
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .accessibilityIdentifier("homeConnectionBanner")
+    }
+
+    private func retryHomes() async {
+        retryingConnection = true
+        defer { retryingConnection = false }
+        for home in unreachableHomes where !home.connectionNeedsPairing && !home.isPairing {
+            await home.load(quiet: false)
+        }
+        await projects.refresh(library.teamHomes, quiet: true)
+    }
+
+    // MARK: On a phone (3 screens: Команда · Новости · Статистика)
 
     #if os(iOS)
-    /// Three pages side by side under their words: Сегодня, Команда, Проекты.
     private func pages(_ cards: [NeedCard]) -> some View {
         ScrollView(.horizontal) {
             HStack(spacing: 0) {
-                today(cards).containerRelativeFrame(.horizontal).id(HomePage.today)
                 people(cards).containerRelativeFrame(.horizontal).id(HomePage.team)
-                ProjectsView(embedded: true).containerRelativeFrame(.horizontal).id(HomePage.projects)
+                UnifiedNewsView(
+                    embedded: true,
+                    openStory: { route, feed, storyID in
+                        feed.storyScroll = nil
+                        feed.place = NewsPlace(story: storyID)
+                        open(.reader(route), AnyHashable("story:" + route.id + ":" + storyID))
+                    },
+                    openDesk: { route in
+                        open(.reader(route), AnyHashable("tile:desk:" + route.id))
+                    },
+                    discuss: discuss
+                )
+                .containerRelativeFrame(.horizontal)
+                .id(HomePage.news)
+                StatisticsScreen(embedded: true, limit: limits.scope == scope ? Shelf.limit(limits.accounts) : nil)
+                    .containerRelativeFrame(.horizontal)
+                    .id(HomePage.statistics)
             }
             .scrollTargetLayout()
         }
@@ -179,15 +313,19 @@ struct HomeView: View {
         // Named before the bars join it, so their buttons keep their own names.
         .accessibilityIdentifier("homeRoot")
         .safeAreaBar(edge: .top, spacing: 0) { words }
-        .safeAreaBar(edge: .bottom, spacing: 0) { dock }
+        .safeAreaBar(edge: .bottom, spacing: 0) {
+            if (page ?? .team) != .statistics {
+                dock
+            }
+        }
     }
 
-    /// «Сегодня», «Команда», «Проекты»: the page in sight in Geologica Bauspiel Bold with a 3 pt ink underline bar.
+    /// «Команда», «Новости», «Статистика»: active page in Geologica Bauspiel Bold with 3 pt ink bar.
     private var words: some View {
         HStack(spacing: 8) {
-            HStack(alignment: .firstTextBaseline, spacing: word * 0.45) {
+            HStack(alignment: .firstTextBaseline, spacing: 14) {
                 ForEach(HomePage.allCases) { item in
-                    let shown = (page ?? .today) == item
+                    let shown = (page ?? .team) == item
                     Button { withAnimation(Bauspiel.Motion.slide) { page = item } } label: {
                         HStack(alignment: .center, spacing: 5) {
                             Text(item.title)
@@ -195,10 +333,10 @@ struct HomeView: View {
                                 .tracking(-word * 0.025)
                                 .lineLimit(1)
                                 .foregroundStyle(shown ? Bauspiel.Palette.ink : Bauspiel.Palette.grey)
-                            if item == .projects && projects.attentionCount > 0 {
-                                BauspielSign(kind: .needsYou, size: 12)
-                            } else if item == .projects && projects.activeBuildCount > 0 {
-                                BauspielSign(kind: .working, size: 8)
+                            if item == .team && projects.attentionCount > 0 {
+                                BauspielSign(kind: .needsYou, size: 11)
+                            } else if item == .news && unseenNewsCount > 0 {
+                                Circle().fill(Bauspiel.Palette.blue).frame(width: 7, height: 7)
                             }
                         }
                         .padding(.bottom, 4)
@@ -220,74 +358,122 @@ struct HomeView: View {
         }
         .padding(.horizontal, margin)
         .padding(.top, 6).padding(.bottom, 6)
-        // The words are the page's title: they grow like a bar's title and never lose their end.
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .sensoryFeedback(.selection, trigger: page)
         .topFade()
     }
 
-    /// What waits for the owner, then the paper of each desk. Nothing else: a page to read from the top.
-    private func today(_ cards: [NeedCard]) -> some View {
-        let papers = papers, board = polls.boards(library.pollHomes).first { $0.latestDay != nil }
-        return ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                TimelineView(.everyMinute) { timeline in
-                    Text(HomePage.day(timeline.date)).font(.footnote).foregroundStyle(AppTheme.faint)
-                }
-                .padding(.horizontal, margin).padding(.bottom, 12)
-                .accessibilityIdentifier("homeDay")
-                // The chat is a tap away, so what stops every answer is said here too.
-                if client.openAIAccount?.connected == false, !client.homeUnreachable, client.health != nil {
-                    OpenAIRecoveryNotice().padding(.horizontal, margin).padding(.bottom, 16)
-                }
-                waiting(cards)
-                ForEach(Array(papers.enumerated()), id: \.element.id) { index, paper in
-                    TodayPaper(paper: paper, feed: paper.feed, leads: index == 0, zoom: zoom,
-                               openDesk: { open(.reader(paper.route), AnyHashable("tile:desk:" + paper.route.id)) },
-                               openStory: { story in
-                                   // The story opens over today's paper of its desk, where the way back leads.
-                                   paper.feed.storyScroll = nil
-                                   paper.feed.place = NewsPlace(story: story)
-                                   open(.reader(paper.route), AnyHashable("story:" + paper.route.id + ":" + story))
-                               })
-                        .padding(.horizontal, margin).padding(.bottom, 30)
-                }
-                if let board {
-                    // The answers to a chat's daily polls keep their page; here they are one quiet line.
-                    Button { open(.checkIns, AnyHashable(HomePlace.checkIns)) } label: {
-                        HStack(spacing: 6) {
-                            Text(board.title).lineLimit(1)
-                            Image(systemName: "chevron.forward").imageScale(.small)
-                        }
-                        .font(AppTypography.label).foregroundStyle(AppTheme.secondaryText)
-                        .frame(minHeight: controlTarget).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .zoomSource(AnyHashable(HomePlace.checkIns), in: zoom)
-                    .padding(.horizontal, margin)
-                    .accessibilityIdentifier("homeCheckIns")
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            // Clear of the paper that closes under the words, so the day is read at rest.
-            .padding(.top, 10).padding(.bottom, 16)
-        }
-        .scrollIndicators(.hidden)
-        .scrollEdgeEffectStyle(.soft, for: .top)
-        .accessibilityIdentifier("homeToday")
-    }
-
-    /// The chat and every employee, as one list.
+    /// Team home on phone: connection recovery, OpenAI recovery, waiting cards, integrated Projects strip, and Team.
     private func people(_ cards: [NeedCard]) -> some View {
         ScrollView {
-            team(waiting: Set(cards.compactMap { card in card.profileID.map { card.home + ":" + $0 } }))
-                .padding(.top, 4).padding(.bottom, 16)
+            VStack(alignment: .leading, spacing: 0) {
+                if !unreachableHomes.isEmpty {
+                    connectionBanner.padding(.horizontal, margin).padding(.bottom, 12)
+                }
+                if client.openAIAccount?.connected == false, !client.homeUnreachable, client.health != nil {
+                    OpenAIRecoveryNotice().padding(.horizontal, margin).padding(.bottom, 12)
+                }
+                if !cards.isEmpty {
+                    waiting(cards)
+                }
+                if !projects.items.isEmpty {
+                    projectsStrip.padding(.bottom, 12)
+                }
+                team(waiting: Set(cards.compactMap { card in card.profileID.map { card.home + ":" + $0 } }))
+            }
+            .padding(.top, 6).padding(.bottom, 16)
         }
         .scrollIndicators(.hidden)
         .scrollEdgeEffectStyle(.soft, for: .top)
+        .refreshable {
+            await retryHomes()
+            await needs.refresh(library.teamHomes)
+        }
         .accessibilityIdentifier("homeTeam")
     }
+
+    /// Compact Grokbot-style connected projects strip right inside Team:
+    /// tap any project to build/ship/preview, or use the context menu / composer to chat with project context.
+    private var projectsStrip: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(L("Проекты"))
+                    .bauspiel(Bauspiel.Typography.smallLabel)
+                    .foregroundStyle(Bauspiel.Palette.grey)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
+                Button { open(.projects, AnyHashable("projectsAll")) } label: {
+                    HStack(spacing: 4) {
+                        Text(L("Все"))
+                        Image(systemName: "chevron.forward").font(.system(size: 10, weight: .bold))
+                    }
+                    .bauspiel(Bauspiel.Typography.smallLabel)
+                    .foregroundStyle(Bauspiel.Palette.ink)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("openProjects")
+            }
+            .padding(.horizontal, margin)
+
+            ScrollView(.horizontal) {
+                HStack(spacing: 8) {
+                    ForEach(projects.items) { item in
+                        Button { selectedProject = item } label: {
+                            HStack(spacing: 7) {
+                                projectStatusDot(item.project)
+                                Text(item.project.name)
+                                    .bauspiel(Bauspiel.Typography.smallLabel)
+                                    .foregroundStyle(Bauspiel.Palette.ink)
+                                    .lineLimit(1)
+                            }
+                            .padding(.horizontal, 12)
+                            .frame(minHeight: 38)
+                            .background(Bauspiel.Palette.soft, in: RoundedRectangle(cornerRadius: Bauspiel.Radius.block, style: .continuous))
+                            .overlay {
+                                if item.project.needsAttention {
+                                    RoundedRectangle(cornerRadius: Bauspiel.Radius.block, style: .continuous)
+                                        .strokeBorder(Bauspiel.Palette.yellowEdge, lineWidth: 1.5)
+                                }
+                            }
+                            .bauspielContrastEdge(RoundedRectangle(cornerRadius: Bauspiel.Radius.block, style: .continuous), shown: !item.project.needsAttention)
+                        }
+                        .buttonStyle(.plain)
+                        .contextMenu {
+                            Button(L("Обсудить в чате"), systemImage: "bubble.left") { discussProject(item) }
+                            Button(L("Открыть проект"), systemImage: "shippingbox") { selectedProject = item }
+                        }
+                        .accessibilityIdentifier("teamProject-" + item.project.id)
+                    }
+                }
+                .padding(.horizontal, margin)
+            }
+            .scrollIndicators(.hidden)
+        }
+        .accessibilityIdentifier("teamProjectsStrip")
+    }
+
+    @ViewBuilder private func projectStatusDot(_ project: ProjectSummary) -> some View {
+        if project.needsAttention {
+            BauspielSign(kind: .needsYou, size: 12)
+        } else if project.isRunning {
+            BauspielSign(kind: .working, size: 10)
+        } else if project.recentRuns.first?.state == "failed" {
+            BauspielSign(kind: .failed, size: 10)
+        } else {
+            BauspielSign(kind: .done, size: 10)
+        }
+    }
     #endif
+
+    private func discussProject(_ item: HomeProject) {
+        let remote: ChatContext.Home? = {
+            guard item.homeID != client.id,
+                  let source = library.teamHomes.first(where: { $0.id == item.homeID }),
+                  let homeId = source.health?.homeId else { return nil }
+            return ChatContext.Home(id: source.id, homeId: homeId, nodeId: source.health?.nodeId, name: source.displayName)
+        }()
+        discuss(.project(item, home: remote))
+    }
 
     // MARK: Header
 
@@ -304,7 +490,6 @@ struct HomeView: View {
         }
         .padding(.horizontal, margin)
         .padding(.top, split ? 6 : 10).padding(.bottom, split ? 10 : 12)
-        // The wordmark is a mark, not reading text: it grows like a bar's title and never loses its end.
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
 
@@ -329,26 +514,19 @@ struct HomeView: View {
 
     // MARK: The team
 
-    /// The chat, then one list across every Home: the pinned employees, then whoever has something waiting, whoever is
-    /// working, and the latest answers first. Whoever has said nothing for two weeks waits under one line. Beside an
-    /// open place a Home is a quiet word on a row and a filter over the list. On a phone the list is every Home's and
-    /// names none: the person reads a team, not its machines.
     private func team(waiting: Set<String>) -> some View {
         let homes = library.teamHomes, several = split && homes.count > 1
         let chosen = split ? library.shownHome(arrangement) : nil
         let waits = { (member: TeamMember) in waiting.contains(member.route.connectionID + ":" + member.profile.id) }
         let list = library.teamList(arrangement, waiting: Set(library.team.map(\.member).filter(waits).map(\.id)), everyHome: !split) { isQuiet($0, on: $1) }
-        // On a phone a Home is named only to tell two employees of one name apart.
         let twins = Set(Dictionary(grouping: library.team.map { $0.member.profile.name.lowercased() }, by: { $0 }).filter { $0.value.count > 1 }.keys)
         let named = { (member: TeamMember) in split ? several && chosen == nil : twins.contains(member.profile.name.lowercased()) }
         return VStack(alignment: .leading, spacing: split ? 2 : 0) {
             if several { homeFilter(homes, chosen: chosen) }
             row(.chat, identifier: "teamLead") { TeamLeadRow(selected: selection == .chat) }
-            // Another Home's own assistant is listed when that Home alone is in sight.
             if let chosen, chosen !== library.primary {
                 let assistant = HomePlace.reader(ReaderRoute(connectionID: chosen.id, kind: .main, title: "OpenStrudel"))
                 row(assistant, identifier: "teamAssistant-" + chosen.id) {
-                    // Two assistants now stand one under the other; this one says whose it is.
                     TeamRow(content: TeamRowContent(name: "OpenStrudel", appearance: nil, preview: L("Главный помощник"), date: nil,
                                                     state: chosen.isOffline(nil) ? .offline : .resting, home: chosen.displayName), selected: selection == assistant)
                 }
@@ -362,28 +540,23 @@ struct HomeView: View {
             footer
         }
         .animation(.smooth(duration: 0.3), value: list.shown.map(\.member.id))
-        // A pin taken or given back is felt.
         .sensoryFeedback(.selection, trigger: arrangement.pinned)
     }
 
     private func member(_ member: TeamMember, on source: HomeClient, pinned: Bool = false, named: Bool = false, waits: Bool = false) -> some View {
         let place = HomePlace.reader(member.route)
         return row(place, identifier: "teamMember-" + member.profile.id) {
-            // The Home is a quiet word beside the name, and only where it is not the chat's own.
             TeamMemberRow(member: member, source: source, selected: selection == place, pinned: pinned,
                           home: named && source !== library.primary ? source.displayName : nil, waits: waits)
         }
         .modifier(TeamMenu(member: member, source: source, renaming: $renaming, moving: $moving))
     }
 
-    /// Quiet for two weeks, with nothing unread and not the page that is open.
     private func isQuiet(_ member: TeamMember, on source: HomeClient) -> Bool {
         guard Team.isQuiet(member.profile), selection != .reader(member.route) else { return false }
         return member.isDesk ? newsroom.feed(member.route, on: source).unseen == 0 : !marks.isUnread(member.profile, on: source)
     }
 
-    /// «Все», then each Home by name: one word chooses whose employees are listed. A Home with something new that
-    /// the list does not show carries a dot; one out of reach says so beside its name.
     private func homeFilter(_ homes: [HomeClient], chosen: HomeClient?) -> some View {
         ScrollView(.horizontal) {
             HStack(spacing: 0) {
@@ -420,7 +593,6 @@ struct HomeView: View {
         .accessibilityIdentifier("teamHome-" + (source?.id ?? "all"))
     }
 
-    /// «Давно молчат» and their faces: a tap brings the rows back for as long as the home is open.
     private func quietLine(_ quiet: [TeamMember]) -> some View {
         Button {
             withAnimation(.smooth(duration: 0.25)) { showsQuiet.toggle() }
@@ -441,37 +613,45 @@ struct HomeView: View {
         .accessibilityIdentifier("teamQuiet")
     }
 
-    /// Something on a Home this device has not had on screen.
     private func hasNew(on source: HomeClient) -> Bool {
         library.team(on: source).contains { member in
             member.isDesk ? newsroom.feed(member.route, on: source).unseen > 0 : marks.isUnread(member.profile, on: source)
         }
     }
 
-    /// The list ends with its quiet doors: the numbers, with the fullest limit as a figure, and who is hidden here.
     private var footer: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Button { open(.statistics, AnyHashable(HomePlace.statistics)) } label: {
-                HStack(spacing: 6) {
-                    Label(L("Статистика"), systemImage: "chart.bar")
-                    if limits.scope == scope, let limit = Shelf.limit(limits.accounts) {
-                        Text(verbatim: "· " + (limit.weekly ? L("Лимит недели") : L("Лимит")).lowercased(with: L10n.locale) + " " + limit.used.formatted(.percent.precision(.fractionLength(0))))
-                            .monospacedDigit().foregroundStyle(limit.used >= 0.9 ? AppTheme.warning : AppTheme.faint)
+        let board = polls.boards(library.pollHomes).first { $0.latestDay != nil }
+        return VStack(alignment: .leading, spacing: 2) {
+            if let board {
+                Button { open(.checkIns, AnyHashable(HomePlace.checkIns)) } label: {
+                    HStack(spacing: 6) {
+                        Text(board.title).lineLimit(1)
+                        Image(systemName: "chevron.forward").imageScale(.small)
                     }
+                    .foregroundStyle(AppTheme.secondaryText)
+                    .frame(minHeight: max(32, controlTarget * 0.8)).contentShape(Rectangle())
                 }
-                .foregroundStyle(AppTheme.secondaryText)
-                .frame(minHeight: max(32, controlTarget * 0.8)).contentShape(Rectangle())
+                .buttonStyle(.plain)
+                .zoomSource(AnyHashable(HomePlace.checkIns), in: zoom)
+                .accessibilityIdentifier("homeCheckIns")
             }
-            .buttonStyle(.plain)
-            .zoomSource(AnyHashable(HomePlace.statistics), in: zoom)
-            .accessibilityIdentifier("homeStatistics")
+            if !split {
+                if projects.items.isEmpty {
+                    Button { open(.projects, AnyHashable(HomePlace.projects)) } label: {
+                        Label(L("Проекты"), systemImage: "shippingbox")
+                            .foregroundStyle(AppTheme.secondaryText)
+                            .frame(minHeight: max(32, controlTarget * 0.8)).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("openProjects")
+                }
+            }
             HiddenEmployeesButton().frame(minHeight: max(32, controlTarget * 0.8))
         }
         .font(RowMetrics.preview)
-        .padding(.horizontal, margin).padding(.top, 14)
+        .padding(.horizontal, margin).padding(.top, 10)
     }
 
-    /// A row is its own button. Beside an open place, the selected row sits on a warm soft block with a 3 pt leading ink bar.
     private func row<Label: View>(_ place: HomePlace, identifier: String, @ViewBuilder label: () -> Label) -> some View {
         let selected = split && selection == place
         return Button { open(place, AnyHashable(place)) } label: {
@@ -499,7 +679,7 @@ struct HomeView: View {
 
     // MARK: The dock
 
-    /// Crisp flat Bauspiel composer bar and search block (zero blurry glass).
+    /// Crisp flat Bauspiel composer bar (with 1-tap Project quick-pick on `+`) and search block.
     @ViewBuilder private var dock: some View {
         if split {
             Button(action: openSearch) {
@@ -519,20 +699,56 @@ struct HomeView: View {
             .accessibilityLabel(L("Переписки")).accessibilityIdentifier("openChats")
         } else {
             HStack(spacing: 8) {
-                Button { open(.chat, AnyHashable("composer")) } label: {
-                    HStack(spacing: 12) {
-                        Image(systemName: "plus").font(.system(size: 18, weight: .bold)).foregroundStyle(Bauspiel.Palette.ink)
-                        Text(L("Сообщение")).bauspiel(Bauspiel.Typography.body).foregroundStyle(Bauspiel.Palette.grey).lineLimit(1)
-                        Spacer(minLength: 0)
-                        Image(systemName: "mic.fill").font(.system(size: 16, weight: .bold)).foregroundStyle(Bauspiel.Palette.red)
+                HStack(spacing: 0) {
+                    if !projects.items.isEmpty {
+                        Menu {
+                            Section(L("Написать по проекту")) {
+                                ForEach(projects.items) { item in
+                                    Button {
+                                        discussProject(item)
+                                    } label: {
+                                        Label(item.project.name, systemImage: "shippingbox.fill")
+                                    }
+                                }
+                            }
+                            Divider()
+                            Button(L("Все проекты"), systemImage: "square.grid.2x2") {
+                                open(.projects, AnyHashable("projectsAll"))
+                            }
+                            Button(L("Общий чат"), systemImage: "bubble.left") {
+                                open(.chat, AnyHashable("composer"))
+                            }
+                        } label: {
+                            Image(systemName: "plus")
+                                .font(.system(size: 18, weight: .bold))
+                                .foregroundStyle(Bauspiel.Palette.ink)
+                                .frame(width: 44, height: 52)
+                                .contentShape(Rectangle())
+                        }
+                        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+                        .accessibilityLabel(L("Выбрать проект"))
+                        .accessibilityIdentifier("homeProjectQuickPick")
                     }
-                    .padding(.horizontal, 16).frame(minHeight: 52)
-                    .contentShape(RoundedRectangle(cornerRadius: Bauspiel.Radius.large, style: .continuous))
-                    .dockGlass()
+                    Button { open(.chat, AnyHashable("composer")) } label: {
+                        HStack(spacing: 12) {
+                            if projects.items.isEmpty {
+                                Image(systemName: "plus").font(.system(size: 18, weight: .bold)).foregroundStyle(Bauspiel.Palette.ink)
+                            }
+                            Text(L("Сообщение")).bauspiel(Bauspiel.Typography.body).foregroundStyle(Bauspiel.Palette.grey).lineLimit(1)
+                            Spacer(minLength: 0)
+                            Image(systemName: "mic.fill").font(.system(size: 16, weight: .bold)).foregroundStyle(Bauspiel.Palette.red)
+                        }
+                        .padding(.leading, projects.items.isEmpty ? 16 : 4)
+                        .padding(.trailing, 16)
+                        .frame(minHeight: 52)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(TilePressStyle())
+                    .zoomSource(AnyHashable("composer"), in: zoom)
+                    .accessibilityLabel(L("Сообщение")).accessibilityIdentifier("homeComposer")
                 }
-                .buttonStyle(TilePressStyle())
-                .zoomSource(AnyHashable("composer"), in: zoom)
-                .accessibilityLabel(L("Сообщение")).accessibilityIdentifier("homeComposer")
+                .dockGlass()
+
                 Button(action: openSearch) {
                     Image(systemName: "magnifyingglass").font(.system(size: 18, weight: .bold)).foregroundStyle(Bauspiel.Palette.ink)
                         .frame(width: 52, height: 52).contentShape(RoundedRectangle(cornerRadius: Bauspiel.Radius.large, style: .continuous))
@@ -548,19 +764,19 @@ struct HomeView: View {
     }
 }
 
-/// The pages of the phone's home, in their order.
+/// The three pages of the phone's home: Team, News (AI + Startups), Statistics.
 enum HomePage: String, CaseIterable, Identifiable {
-    case today, team, projects
+    case team, news, statistics
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .today: return L("Сегодня")
         case .team: return L("Команда")
-        case .projects: return L("Проекты")
+        case .news: return L("Новости")
+        case .statistics: return L("Статистика")
         }
     }
 
-    /// «Четверг, 26 ноября»: the day the page is read on, in the interface's language.
+    /// «Четверг, 10 декабря»: the day the page is read on, in the interface's language.
     static func day(_ date: Date, locale: Locale = L10n.locale) -> String {
         let text = date.formatted(Date.FormatStyle(locale: locale).weekday(.wide).day().month(.wide))
         return text.prefix(1).uppercased(with: locale) + text.dropFirst()
@@ -577,7 +793,7 @@ enum HomeMetrics {
     static let sidebarMargin: CGFloat = 16
     static let wordmark: CGFloat = 24
     /// The words over the phone's pages.
-    static let word: CGFloat = 23
+    static let word: CGFloat = 20
     #endif
     /// How far a selected row's plate reaches past its content.
     static let plate: CGFloat = 10

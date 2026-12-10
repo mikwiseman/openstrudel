@@ -24,7 +24,7 @@ import { isSpeechFile, transcribeRecording } from "./speech.js";
 import { connectorOutcome, reportConnectorIssues, errorProblem, failureCode, failedRun, quietReply, splitOutcome, problemText, reportIssue, resolveIssue, resolveVoiceIssue, runtimeIssues, toolProblem, toolRecovered, type ProblemCode, type ConnectorOutcome } from "./operations.js";
 import { ownerKnowledge, audienceConversation, workingMemory } from "./knowledge.js";
 import { privateSourceAudience } from "./private-sources.js";
-import { correspondenceAudience, correspondenceCheckpoint, correspondenceModel, correspondenceTriageModel, correspondenceTriagePrompt } from "./correspondence.js";
+import { manualReplyDraftsOnly, correspondenceAudience, correspondenceCheckpoint, correspondenceModel, correspondenceTriageModel, correspondenceTriagePrompt } from "./correspondence.js";
 import { writeJsonLines } from "./history-export.js";
 import { groupWithoutAccess, hasAccess, ownerTurn } from "./telegram-tools.js";
 import { automaticGroupReply } from "./group-replies.js";
@@ -278,6 +278,7 @@ export class MessageService {
         }
         // The owner's pipelines (WAI News urgent batches) post "operations:" requests into their group: unattended owner work, sandboxed like a schedule.
         const scheduled = input.scheduled === true || input.channel === "api" && input.byOwner === true && Boolean(input.externalId?.startsWith("operations:"));
+        const disableReplyDrafts = scheduled && manualReplyDraftsOnly(this.store);
         // A native app may ask its own chat to think at a lighter level; a model the owner chose for that chat wins.
         const appEffort = input.reasoningEffort && !readConversationModelSelection(this.store, current.id).model ? { reasoningEffort: input.reasoningEffort } : {};
         // The owner may give event runs their own model; its level is that model's own unless he chose one.
@@ -354,7 +355,7 @@ export class MessageService {
             const triage = await engine.run(triageText, {
               threadId: undefined, conversationId: current.id, messageId: inbound.id, ...triageModel, reasoningEffort: triageModel.reasoningEffort ?? null,
               fast: false, ephemeral: true, reserves: false, employees: [], signal: running.abort.signal,
-              approvalMode: readApprovalMode(this.store.getSetting(approvalSetting)), groupContext: false, groupChat: false, byOwner: false, access, scheduled: true,
+              approvalMode: readApprovalMode(this.store.getSetting(approvalSetting)), groupContext: false, groupChat: false, byOwner: false, access, scheduled: true, disableReplyDrafts,
               privateSourceAccess: triagePrivateSourceAccess || undefined,
               profile: [ownerTimezone(this.store) ? `Owner timezone: ${ownerTimezone(this.store)}.` : undefined, delivery].filter(Boolean).join("\n\n"),
               tools: triageTools,
@@ -363,7 +364,7 @@ export class MessageService {
                 if (event.type === "turn.usage") spent.push(event.payload as UsageReport);
                 const failure = toolProblem(event);
                 if (failure) triageProblem = failure;
-                else if (toolRecovered(event)) triageProblem = undefined;
+                else if (toolRecovered(event, triageProblem)) triageProblem = undefined;
                 const connector = connectorOutcome(event);
                 if (connector) triageConnectors.push(connector);
               },
@@ -386,7 +387,7 @@ export class MessageService {
             ...correspondence || desk || drafting ? { ephemeral: true } : {}, ...eventModel ? { reserves: false } : {},
             employees: access && !correspondence ? this.store.listProfiles().filter(p => p.id !== currentProfile?.id && !agentTransfer(this.store, p.id) && !this.store.getSetting("employee.deleted." + p.id))
               .map(p => ({...p,...resolveModelSelection(this.store,p.id)})) : [],
-            approvalMode: readApprovalMode(this.store.getSetting(approvalSetting)), groupContext, groupChat: groupContext && this.isGroupChat(current.id), byOwner: input.byOwner === true, access, scheduled,
+            approvalMode: readApprovalMode(this.store.getSetting(approvalSetting)), groupContext, groupChat: groupContext && this.isGroupChat(current.id), byOwner: input.byOwner === true, access, scheduled, disableReplyDrafts,
             readPaths:knowledge?.readPaths,
             outputSchema:input.outputSchema,
             privateSourceAccess:privateSourceAccess || undefined,
@@ -422,7 +423,7 @@ export class MessageService {
               }
               const failure=toolProblem(event);
               if(failure)problem=failure;
-              else if(toolRecovered(event))problem=undefined;
+              else if(toolRecovered(event, problem))problem=undefined;
               const connector=connectorOutcome(event);
               if(connector)connectors.push(connector);
             },

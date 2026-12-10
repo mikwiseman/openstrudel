@@ -4,8 +4,11 @@ import SwiftUI
 /// Read-only. Requests are executed turns; tokens and cost are what the engines reported, at API prices.
 struct StatisticsScreen: View {
     @EnvironmentObject private var library: DeviceLibrary
+    @EnvironmentObject private var projects: ProjectsModel
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.colorScheme) private var scheme
+    /// True when shown inline as the Statistics page on a phone without an enclosing NavigationBar.
+    var embedded = false
     /// The fullest limit the chat's Home reports, when the page was opened from the home.
     var limit: (used: Double, weekly: Bool)? = nil
     @StateObject private var model = StatisticsModel()
@@ -36,22 +39,10 @@ struct StatisticsScreen: View {
         Group {
             if homes.isEmpty { state } else { report }
         }
-        .navigationTitle(L("Статистика"))
-        #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
-        #endif
-        .background(AppTheme.canvas)
-        .toolbar {
-            ToolbarItem(placement: .principal) {
-                Picker(L("Период"), selection: $period) { ForEach(UsagePeriod.allCases) { Text($0.title).tag($0) } }
-                    .pickerStyle(.segmented).fixedSize()
-                    .accessibilityIdentifier("statisticsPeriod")
-            }
-            ToolbarItem(placement: .primaryAction) {
-                Button { Task { await refresh() } } label: { Image(systemName: "arrow.clockwise") }
-                    .disabled(model.refreshing).accessibilityLabel(L("Обновить")).accessibilityIdentifier("refreshStatistics")
-            }
-        }
+        .background(Bauspiel.Palette.page)
+        .modifier(StatisticsNavigationChrome(embedded: embedded, period: $period, refreshing: model.refreshing) {
+            Task { await refresh() }
+        })
         .onChange(of: period) { _, _ in chosen = nil; previewed = nil }
         .onChange(of: scope) { _, _ in chosen = nil; previewed = nil }
         .task(id: refreshKey) { await refresh() }
@@ -75,11 +66,17 @@ struct StatisticsScreen: View {
         return ScrollView {
             if let slice, let current {
                 VStack(alignment: .leading, spacing: 0) {
+                    if embedded {
+                        embeddedControls.padding(.bottom, 16)
+                    }
                     if clients.count > 1 { scopePicker }
                     tiles(slice, in: all)
                     UsageBars(slices: all, period: period, highlighted: slice.id, chosen: $chosen, previewed: $previewed)
                         .padding(.top, 12)
-                    if scope == "all" && current.homes.count > 1 { homeSplit(current).padding(.top, 48) }
+                    if !projects.items.isEmpty {
+                        projectsPulse.padding(.top, 32)
+                    }
+                    if scope == "all" && current.homes.count > 1 { homeSplit(current).padding(.top, 40) }
                     rows(L("Где работали"), current.chats, key: "chats")
                     rows(L("Расписания"), current.schedules, key: "schedules", schedule: true)
                     if current.models.contains(where: { $0.id != "/" }) { rows(L("Модели"), current.models, key: "models", model: true) }
@@ -96,8 +93,8 @@ struct StatisticsScreen: View {
                     .accessibilityIdentifier("openProgress")
                 }
                 .frame(maxWidth: Layout.column + 80, alignment: .leading)
-                .padding(.horizontal, Layout.edge)
-                .padding(.top, Layout.belowToolbar)
+                .padding(.horizontal, embedded ? HomeMetrics.margin : Layout.edge)
+                .padding(.top, embedded ? 8 : Layout.belowToolbar)
                 .padding(.bottom, 48)
                 .frame(maxWidth: .infinity)
                 .animation(.smooth(duration: 0.25), value: current.id)
@@ -159,11 +156,87 @@ struct StatisticsScreen: View {
                     .accessibilityIdentifier("statisticsSpend")
             }
             if slice.measured > 0 {
-                NumberTile(label: L("Токены"), value: Self.compact(slice.totalTokens),
+                let cacheRate: String? = slice.tokens.input > 0 && slice.tokens.cached > 0
+                    ? L("кэш \(Int(round(Double(slice.tokens.cached) / Double(slice.tokens.input) * 100)))%")
+                    : nil
+                NumberTile(label: L("Токены"), value: Self.compact(slice.totalTokens), caption: cacheRate,
                            skin: .paper(AgentAppearance.tint(AgentAppearance(kind: "coil", tone: 1), dark: scheme == .dark)))
+            }
+            if slice.outcomes.failed > 0 {
+                NumberTile(label: L("Сбои"), value: slice.outcomes.failed.formatted(.number.locale(L10n.locale)),
+                           caption: slice.requests > 0 ? L("\(Int(round(Double(slice.outcomes.failed) / Double(slice.requests) * 100)))% от всех") : nil,
+                           skin: .paper(Bauspiel.Palette.red.opacity(scheme == .dark ? 0.25 : 0.14)))
+                    .accessibilityIdentifier("statisticsFailures")
             }
         }
         .animation(.smooth(duration: 0.25), value: slice.id)
+    }
+
+    private var embeddedControls: some View {
+        HStack(spacing: 10) {
+            BauspielSwitcher(
+                options: UsagePeriod.allCases.map { ($0, $0.title) },
+                selection: $period,
+                label: L("Период")
+            )
+            .accessibilityIdentifier("statisticsPeriod")
+            Spacer(minLength: 4)
+            Button { Task { await refresh() } } label: {
+                if model.refreshing {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Image(systemName: "arrow.clockwise").font(.system(size: 14, weight: .bold))
+                }
+            }
+            .buttonStyle(.bauspielIconBlock)
+            .disabled(model.refreshing)
+            .accessibilityLabel(L("Обновить"))
+            .accessibilityIdentifier("refreshStatistics")
+        }
+    }
+
+    private var projectsPulse: some View {
+        let allRuns = projects.items.flatMap(\.project.recentRuns)
+        let shipped = allRuns.filter { $0.state == "completed" }.count
+        let failed = allRuns.filter { $0.state == "failed" }.count
+        return BauspielSurface(radius: Bauspiel.Radius.large) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text(L("Проекты и сборки"))
+                        .bauspiel(Bauspiel.Typography.label)
+                        .foregroundStyle(Bauspiel.Palette.ink)
+                    Spacer()
+                    Text("\(projects.items.count)")
+                        .bauspiel(Bauspiel.Typography.smallLabel)
+                        .monospacedDigit()
+                        .foregroundStyle(Bauspiel.Palette.grey)
+                }
+                HStack(spacing: 14) {
+                    pulseStat(label: L("В работе"), value: projects.activeBuildCount, tone: Bauspiel.Palette.blue)
+                    pulseStat(label: L("Ждут решения"), value: projects.attentionCount, tone: projects.attentionCount > 0 ? Bauspiel.Palette.yellowEdge : Bauspiel.Palette.grey)
+                    pulseStat(label: L("Выкачено"), value: shipped, tone: Bauspiel.Palette.green)
+                    if failed > 0 {
+                        pulseStat(label: L("Сбои"), value: failed, tone: Bauspiel.Palette.red)
+                    }
+                }
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .accessibilityIdentifier("statisticsProjects")
+    }
+
+    private func pulseStat(label: String, value: Int, tone: Color) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(value.formatted(.number.locale(L10n.locale)))
+                .font(.custom(Bauspiel.Typography.labelFace, size: 18))
+                .monospacedDigit()
+                .foregroundStyle(value > 0 ? tone : Bauspiel.Palette.grey)
+            Text(label)
+                .bauspiel(Bauspiel.Typography.meta)
+                .foregroundStyle(Bauspiel.Palette.grey)
+                .lineLimit(1)
+        }
     }
 
     /// The share of each Home; a row narrows the report to that Home.
@@ -462,5 +535,35 @@ private struct UsageBars: View {
         if slice.id == slices.last?.id { return period == .day ? L("Сегодня") : L("Эта неделя") }
         guard let date = StatisticsScreen.date(slice.start) else { return slice.start }
         return date.formatted(Date.FormatStyle(timeZone: .gmt).day().month(.abbreviated).locale(L10n.locale))
+    }
+}
+
+private struct StatisticsNavigationChrome: ViewModifier {
+    let embedded: Bool
+    @Binding var period: UsagePeriod
+    let refreshing: Bool
+    let refresh: () -> Void
+
+    func body(content: Content) -> some View {
+        if embedded {
+            content
+        } else {
+            content
+                .navigationTitle(L("Статистика"))
+                #if os(iOS)
+                .navigationBarTitleDisplayMode(.inline)
+                #endif
+                .toolbar {
+                    ToolbarItem(placement: .principal) {
+                        Picker(L("Период"), selection: $period) { ForEach(UsagePeriod.allCases) { Text($0.title).tag($0) } }
+                            .pickerStyle(.segmented).fixedSize()
+                            .accessibilityIdentifier("statisticsPeriod")
+                    }
+                    ToolbarItem(placement: .primaryAction) {
+                        Button(action: refresh) { Image(systemName: "arrow.clockwise") }
+                            .disabled(refreshing).accessibilityLabel(L("Обновить")).accessibilityIdentifier("refreshStatistics")
+                    }
+                }
+        }
     }
 }

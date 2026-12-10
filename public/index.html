@@ -84,6 +84,30 @@
     .projects-door:active { background: var(--pressed); transform: translateY(var(--flat-travel)); }
     .projects-door[aria-current=page] { background: var(--selection); box-shadow: inset var(--line-selection-bar) 0 0 var(--ink); }
     .projects-mark { width: 38px; height: 38px; border-radius: var(--radius-control); background: var(--ink); color: var(--on-ink); display: grid; place-items: center; flex: none; }
+    .projects-mark.soft { background: var(--soft); color: var(--ink); }
+    .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--space-3); }
+    .stat-tile { display: flex; flex-direction: column; gap: 4px; padding: var(--space-4); border-radius: var(--radius-card); background: var(--soft); }
+    .stat-tile.ink { background: var(--ink); color: var(--on-ink); }
+    .stat-tile.fail { background: color-mix(in srgb, var(--red) 14%, var(--soft)); }
+    .stat-label { font: var(--t-cap); opacity: .72; }
+    .stat-value { font: var(--semibold) 28px/32px var(--font-display); font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+    .stat-sub { font: var(--t-meta); opacity: .72; }
+    .stat-bars { flex: none; display: flex; align-items: stretch; gap: 4px; height: 120px; min-height: 120px; padding: var(--space-3) 0 var(--space-2); border-bottom: 1px solid var(--separator); }
+    .stat-bar { flex: 1; min-width: 4px; height: 100%; padding: 0; border: 0; background: transparent; display: flex; align-items: flex-end; cursor: pointer; }
+    .stat-bar > i { display: block; width: 100%; min-height: 2px; border-radius: 3px 3px 0 0; background: var(--soft-3); transition: background-color var(--quick); }
+    .stat-bar[aria-pressed=true] > i, .stat-bar:hover > i { background: var(--ink); }
+    .stat-list { display: flex; flex-direction: column; }
+    .stat-list-row { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); padding: 10px 0; border-bottom: 1px solid var(--separator); }
+    .stat-list-row:last-child { border-bottom: 0; }
+    .news-hero-img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: var(--radius-control); display: block; background: var(--soft-2); }
+    .news-view-line { display: flex; gap: 6px; font: var(--t-note); color: var(--ink); }
+    .news-view-line::before { content: '→'; color: var(--blue); font-weight: 700; flex: none; }
+    .composer-context { flex: 1 0 100%; display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-1) 0; }
+    .context-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 6px 4px 10px; border-radius: var(--radius-control); background: var(--soft); font: var(--t-label-s); color: var(--ink); max-width: 100%; }
+    .context-chip button { width: 20px; height: 20px; display: grid; place-items: center; color: var(--grey); border-radius: var(--radius-inline); }
+    .context-chip button:hover { background: var(--soft-2); color: var(--ink); }
+    .composer-footer { flex: 1 0 100%; display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding-inline: var(--space-2); }
+    .composer-project-select { max-width: 180px; min-height: 28px; padding: 2px 8px; border: 0; border-radius: var(--radius-control); background: var(--soft); font: var(--t-cap); color: var(--ink); cursor: pointer; }
     .sign-badge { flex: none; display: inline-flex; align-items: center; justify-content: center; font: var(--t-cap); min-width: 20px; height: 20px; padding: 0 6px; border-radius: var(--radius-control); }
     .sign-badge.needs { background: var(--yellow); color: var(--on-yellow); border: 1.5px solid var(--yellow-edge); }
     .sign-badge.working { background: var(--blue); color: var(--page); }
@@ -437,7 +461,11 @@
   <main class="app">
     <aside class="sidebar">
       <div class="sidebar-bar"><button class="icon-button" id="new-employee" data-i18n-aria-label="Новый сотрудник" aria-label="New assistant" data-i18n-title="Новый сотрудник" title="New assistant" data-icon="plus"></button></div>
-      <div style="padding: 0 var(--space-3) var(--space-1)"><button class="projects-door" id="projects-door" type="button"><span class="projects-mark" data-icon="projects"></span><span class="agent-copy"><span class="agent-name" data-i18n="Проекты">Projects</span><span class="agent-sub" id="projects-door-sub">Prompt to ship</span></span><span class="sign-badge" id="projects-door-badge" hidden></span></button></div>
+      <div style="padding: 0 var(--space-3) var(--space-1); display: flex; flex-direction: column; gap: 2px">
+        <button class="projects-door" id="projects-door" type="button"><span class="projects-mark" data-icon="projects"></span><span class="agent-copy"><span class="agent-name" data-i18n="Проекты">Projects</span><span class="agent-sub" id="projects-door-sub">Prompt to ship</span></span><span class="sign-badge" id="projects-door-badge" hidden></span></button>
+        <button class="projects-door" id="news-door" type="button"><span class="projects-mark soft" data-icon="news"></span><span class="agent-copy"><span class="agent-name" data-i18n="Новости">News</span><span class="agent-sub" id="news-door-sub" data-i18n="События и стартапы">News & startups</span></span><span class="sign-badge working" id="news-door-badge" hidden></span></button>
+        <button class="projects-door" id="statistics-door" type="button"><span class="projects-mark soft" data-icon="stats"></span><span class="agent-copy"><span class="agent-name" data-i18n="Статистика">Statistics</span><span class="agent-sub" id="statistics-door-sub" data-i18n="Расход, лимиты и сбои">Spend, limits & health</span></span></button>
+      </div>
       <nav class="agent-list" id="agents" data-i18n-aria-label="Сотрудники" aria-label="Assistants"></nav>
       <div class="side-bottom"><button class="device-row" id="settings" data-i18n-title="Устройства и настройки" title="Devices and settings"><span class="device-icon" data-icon="gear"></span><span class="agent-copy"><span class="agent-name" id="device-name" dir="auto">OpenStrudel</span><span class="agent-sub" data-i18n="Устройства и настройки">Devices and settings</span></span></button></div>
     </aside>
@@ -449,8 +477,10 @@
       </header>
       <div id="connection-notice" class="connection-notice" role="status" aria-live="polite"></div>
       <section class="projects-view" id="projects-view" hidden></section>
+      <section class="projects-view" id="news-view" hidden></section>
+      <section class="projects-view" id="statistics-view" hidden></section>
       <div class="messages" id="messages" role="log" aria-live="polite" aria-relevant="additions text"></div>
-      <div class="composer-wrap" id="composer-wrap"><form class="composer" id="composer"><div class="composer-files" id="composer-files" hidden></div><button type="button" class="icon-button" id="attach" data-i18n-aria-label="Прикрепить файл" aria-label="Attach file" data-i18n-title="Прикрепить фото или файл до 25 МБ" title="Attach a photo or file up to 25 MB" data-icon="plus" disabled></button><textarea dir="auto" id="draft" rows="1"></textarea><button type="button" class="icon-button" id="send-mode" hidden></button><button class="send" id="send" data-i18n-aria-label="Отправить" aria-label="Send" data-i18n-title="Отправить" title="Send" data-icon="arrowUp" disabled></button><div class="composer-model" id="composer-model" hidden><button type="button" id="conversation-model" data-i18n-aria-label="Модель и скорость" aria-label="Model and speed"></button></div></form></div>
+      <div class="composer-wrap" id="composer-wrap"><form class="composer" id="composer"><div class="composer-context" id="composer-context" hidden></div><div class="composer-files" id="composer-files" hidden></div><button type="button" class="icon-button" id="attach" data-i18n-aria-label="Прикрепить файл" aria-label="Attach file" data-i18n-title="Прикрепить фото или файл до 25 МБ" title="Attach a photo or file up to 25 MB" data-icon="plus" disabled></button><textarea dir="auto" id="draft" rows="1"></textarea><button type="button" class="icon-button" id="send-mode" hidden></button><button class="send" id="send" data-i18n-aria-label="Отправить" aria-label="Send" data-i18n-title="Отправить" title="Send" data-icon="arrowUp" disabled></button><div class="composer-footer" id="composer-footer" hidden><select class="composer-project-select" id="composer-project" aria-label="Project context" hidden></select><div class="composer-model" id="composer-model" hidden style="flex:0 1 auto;padding:0"><button type="button" id="conversation-model" data-i18n-aria-label="Модель и скорость" aria-label="Model and speed"></button></div></div></form></div>
     </section>
   </main>
   <div class="modal-backdrop" id="modal"><div class="modal" id="modal-content" role="dialog" aria-modal="true" data-i18n-aria-label="Настройки" aria-label="Settings"></div></div>
@@ -458,10 +488,12 @@
   <script src="/markdown.js"></script>
   <script src="/agent-characters.js"></script>
   <script>const $ = (id) => document.getElementById(id);
-    const state = { profiles: [], selected: null, view: 'chat', projectsData: null, projectsFilter: 'all', activeProjectId: null, messages: [], pending: [], attachments: [], sendMode: 'steer', telegram: null, loading: false };
+    const state = { profiles: [], selected: null, view: 'chat', projectsData: null, projectsFilter: 'all', activeProjectId: null, newsStories: [], newsCategory: 'all', statsData: null, statsPeriod: 'day', statsChosen: null, draftContext: null, messages: [], pending: [], attachments: [], sendMode: 'steer', telegram: null, loading: false };
     const ICONS = {
       plus: ['M10 4.5v11M4.5 10h11'],
       projects: ['M3.5 6.5 10 3l6.5 3.5L10 10 3.5 6.5Z', 'M3.5 10 10 13.5 16.5 10', 'M3.5 13.5 10 17l6.5-3.5'],
+      news: ['M4 4.5h9.5v11H4z', 'M13.5 7.5H16v6.5a1.5 1.5 0 0 1-1.5 1.5H13.5', 'M6.5 8h4.5', 'M6.5 11h4.5'],
+      stats: ['M4.5 15.5v-5', 'M10 15.5v-10', 'M15.5 15.5v-7.5'],
       gear: ['M7.98 4.14 8.59 2.02h2.82l.61 2.12.7.29 1.93-1.07 1.99 1.99-1.07 1.93.29.7 2.12.61v2.82l-2.12.61-.29.7 1.07 1.93-1.99 1.99-1.93-1.07-.7.29-.61 2.12H8.59l-.61-2.12-.7-.29-1.93 1.07-1.99-1.99 1.07-1.93-.29-.7-2.12-.61V8.59l2.12-.61.29-.7-1.07-1.93 1.99-1.99 1.93 1.07Z', 'M12.6 10a2.6 2.6 0 1 1-5.2 0 2.6 2.6 0 1 1 5.2 0Z'],
       sidebar: ['M4.5 4h11A2.5 2.5 0 0 1 18 6.5v7a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 2 13.5v-7A2.5 2.5 0 0 1 4.5 4Z', 'M7.5 4.5v11'],
       arrowUp: ['M10 15.5V4.5', 'M5.5 9 10 4.5 14.5 9'],
@@ -577,9 +609,9 @@
       target.focus();
     });
     function paintHeader() {
-      if (state.view === 'projects') {
+      if (state.view !== 'chat') {
         $('active-avatar').hidden = true;
-        $('active-name').textContent = t("Проекты");
+        $('active-name').textContent = state.view === 'projects' ? t("Проекты") : state.view === 'news' ? t("Новости") : t("Статистика");
         $('active-details').disabled = true;
         return;
       }
@@ -828,9 +860,41 @@
       const speed=model?.speeds.find(s=>s.id===data.effective.serviceTier);
       $('conversation-model').textContent=(model?.name||data?.effective.model||t("Модель"))+(speed&&speed.id!=='default'?' · '+t(speed.name):'')+' ⌄';
     }
+    function renderComposerContext() {
+      const box = $('composer-context'), sel = $('composer-project'), footer = $('composer-footer');
+      const apps = state.projectsData?.apps || [];
+      sel.hidden = !apps.length;
+      if (apps.length) {
+        const currentId = state.draftContext?.type === 'project' ? state.draftContext.projectId : '';
+        sel.replaceChildren();
+        const none = document.createElement('option'); none.value = ''; none.textContent = '+ ' + t("Проект"); sel.append(none);
+        for (const app of apps) { const o = document.createElement('option'); o.value = app.id; o.textContent = app.name; sel.append(o); }
+        sel.value = currentId;
+      }
+      footer.hidden = sel.hidden && $('composer-model').hidden;
+      box.hidden = !state.draftContext;
+      box.replaceChildren();
+      if (state.draftContext) {
+        const chip = element('span', '', 'context-chip');
+        const label = state.draftContext.type === 'project' ? (t("Проект") + ' · ' + state.draftContext.name)
+          : state.draftContext.type === 'story' ? (t("Новость") + ' · ' + state.draftContext.title) : (state.draftContext.title || '');
+        chip.append(element('span', label));
+        const rm = element('button', '', ''); rm.type = 'button'; rm.setAttribute('aria-label', t("Убрать контекст")); rm.append(icon('xmark'));
+        rm.onclick = () => { state.draftContext = null; renderComposerContext(); };
+        chip.append(rm);
+        box.append(chip);
+      }
+    }
+    $('composer-project').onchange = () => {
+      const id = $('composer-project').value;
+      const app = (state.projectsData?.apps || []).find(a => a.id === id);
+      state.draftContext = app ? { type: 'project', projectId: app.id, name: app.name, repo: app.repo, defaultBranch: app.defaultBranch || null, targets: (app.targets || []).map(x => x.name) } : null;
+      renderComposerContext();
+    };
     async function refreshConversationModel() {
       const id=state.conversationID;
       $('composer-model').hidden=!state.conversationModels||!id;
+      renderComposerContext();
       if(!state.conversationModels||!id)return;
       // The existing transcript refresh carries the effective choice. Only a
       // change or opening a chat fetches its catalog, never every poll.
@@ -855,13 +919,16 @@
     }
     async function selectAgent(id) { state.view = 'chat'; state.activeProjectId = null; syncView(); notify(''); try { saveDraft(); state.chat = null; state.selected = id; state.messages=[]; state.interactions=[]; paintHeader(); restoreDraft(); renderImportedChats(); renderAgents(); await loadConversation(); } catch(e) { renderMessages(); notify(e.message, true); } }
     function syncView() {
-      const proj = state.view === 'projects';
-      $('projects-view').hidden = !proj;
-      $('messages').hidden = proj;
-      $('composer-wrap').hidden = proj;
-      $('projects-door').toggleAttribute('aria-current', proj);
-      if (proj) $('projects-door').setAttribute('aria-current', 'page'); else $('projects-door').removeAttribute('aria-current');
-      if (proj) { $('active-avatar').hidden = true; $('active-name').textContent = t("Проекты"); $('active-details').disabled = true; $('imported-chat').hidden = true; }
+      const chat = state.view === 'chat';
+      $('projects-view').hidden = state.view !== 'projects';
+      $('news-view').hidden = state.view !== 'news';
+      $('statistics-view').hidden = state.view !== 'statistics';
+      $('messages').hidden = !chat;
+      $('composer-wrap').hidden = !chat;
+      for (const [id, name] of [['projects-door', 'projects'], ['news-door', 'news'], ['statistics-door', 'statistics']]) {
+        if (state.view === name) $(id).setAttribute('aria-current', 'page'); else $(id).removeAttribute('aria-current');
+      }
+      if (!chat) { $('active-avatar').hidden = true; $('active-name').textContent = state.view === 'projects' ? t("Проекты") : state.view === 'news' ? t("Новости") : t("Статистика"); $('active-details').disabled = true; $('imported-chat').hidden = true; }
       else { $('active-avatar').hidden = false; paintHeader(); }
       renderAgents();
     }
@@ -885,7 +952,9 @@
         const data = await api('/v1/projects');
         state.projectsData = data;
         updateProjectsDoor();
+        renderComposerContext();
         if (state.view === 'projects') renderProjects();
+        if (state.view === 'statistics') renderStatistics();
       } catch (e) {
         if (!quiet) notify(e.message, true);
       }
@@ -924,7 +993,7 @@
           const card = element('div', '', 'project-card attention');
           const top = element('div', '', 'project-card-top');
           top.append(element('h3', p.appId + ' · v' + p.version, 'project-card-title'), element('span', '! ' + p.provider.toUpperCase(), 'sign-badge needs'));
-          card.append(top, element('div', p.goal), element('div', p.repo + ' · ' + p.targets.join(', '), 'project-card-repo'));
+          card.append(top, element('div', p.goal || p.summary || ''), element('div', [p.repo, ...(p.targets || [])].filter(Boolean).join(' · '), 'project-card-repo'));
           const actions = element('div', '', 'project-actions');
           const ok = element('button', t("Одобрить и собрать"), 'primary');
           ok.onclick = async () => { ok.disabled = true; try { await api('/v1/projects/proposals/' + encodeURIComponent(p.id) + '/decide', { method:'POST', body: JSON.stringify({ version: p.version, action: 'approve' }) }); await loadProjects(false); } catch(e) { notify(e.message, true); ok.disabled = false; } };
@@ -1079,7 +1148,163 @@
       }
     }
     $('projects-door').onclick = () => { state.view = 'projects'; state.activeProjectId = null; syncView(); void loadProjects(false); };
-    async function refresh() { try { const [health, profiles, integrations, devices] = await Promise.all([api('/health'), api('/v1/profiles'), api('/v1/integrations'), api('/v1/devices').catch(() => null)]); state.unreachable=false; state.homeId=health.homeId;state.nodeId=health.nodeId;state.archiveEncryption=health.agentArchiveEncryption; state.hostingOrigin=health.hostingOrigin; state.archiveVersion = health.agentArchiveVersion; state.appearanceVersion=health.agentAppearanceVersion; state.turnControl=health.turnControlVersion===1; state.conversationModels=health.conversationModelsVersion===1; state.importedChats = profiles.importedConversations || []; state.profiles = profiles.profiles || []; state.telegram = integrations.telegram; if (devices?.devices) state.devices = devices.devices; renderAgents(); paintHeader(); await loadConversation(); void loadProjects(true); if ($('connection-notice').hasAttribute('data-loading')) notify(''); } catch (error) { state.unreachable = !error.status || error.status >= 500; await checkOutbox();renderAgents();paintHeader();renderMessages();notify(error.message, true); if(error.moved && !state.showedMoved) { state.showedMoved=true; const page=modalPage(t("Подключение изменилось"),t("Приложения переподключатся автоматически. Для браузера создайте новое приглашение на новом устройстве.")); const link=element('a',t("Открыть устройство")); const url=new URL(error.moved.url); if(url.protocol==='https:') { link.href=url.href;link.rel='noreferrer';page.content.append(link); } } } }
+    $('news-door').onclick = () => { state.view = 'news'; syncView(); void loadNews(false); };
+    $('statistics-door').onclick = () => { state.view = 'statistics'; syncView(); void loadStatistics(false); };
+    function newsCategoryOf(story) {
+      const sec = (story.section || '').toLowerCase(), st = (story.status || '').toLowerCase();
+      if (st === 'разбор' || st === 'analysis') return 'analysis';
+      if (/стартап|запуск|деньги|рынк|радар/.test(sec) || ['запуск','раунд','demo day','находка'].includes(st)) return 'startups';
+      if (/инструмент|агент|код/.test(sec)) return 'tools';
+      return 'ai';
+    }
+    async function loadNews(quiet = true) {
+      try {
+        const desks = (state.profiles || []).filter(p => p.news || /news|стартап|startup/i.test(p.name));
+        const feeds = await Promise.all(desks.map(async p => {
+          try {
+            const conv = await api('/v1/agents/' + encodeURIComponent(p.id) + '/conversation');
+            const convId = conv?.conversation?.id;
+            if (!convId) return null;
+            const feed = await api('/v1/conversations/' + encodeURIComponent(convId) + '/stories');
+            return { profile: p, feed };
+          } catch { return null; }
+        }));
+        const byId = new Map();
+        for (const item of feeds.filter(Boolean)) {
+          for (const m of (item.feed.messages || [])) {
+            if (!m.story) continue;
+            const prev = byId.get(m.story.id);
+            if (!prev || (m.createdAt || '') >= (prev.createdAt || '')) byId.set(m.story.id, { ...m, deskName: item.profile.name });
+          }
+        }
+        state.newsStories = [...byId.values()].sort((a, b) => ((a.story.rank ?? 999) - (b.story.rank ?? 999)) || String(b.createdAt).localeCompare(String(a.createdAt)));
+        const badge = $('news-door-badge');
+        badge.hidden = !state.newsStories.length;
+        if (state.newsStories.length) badge.textContent = String(state.newsStories.length);
+        if (state.view === 'news') renderNews();
+      } catch (e) { if (!quiet) notify(e.message, true); }
+    }
+    function renderNews() {
+      const root = $('news-view'); root.replaceChildren();
+      const head = element('div', '', 'projects-head'), tb = element('div');
+      tb.append(element('h1', t("Новости")), element('p', t("Единая лента событий, запусков и раундов")));
+      const refreshBtn = element('button', t("Обновить"), 'secondary'); refreshBtn.onclick = () => void loadNews(false);
+      head.append(tb, refreshBtn); root.append(head);
+      const cats = [['all', t("Все")], ['ai', t("Модели")], ['tools', t("Инструменты")], ['startups', t("Стартапы и раунды")], ['analysis', t("Разборы")]]
+        .filter(([k]) => k === 'all' || state.newsStories.some(m => newsCategoryOf(m.story) === k));
+      if (cats.length > 1) {
+        const bar = element('div', '', 'projects-filters');
+        for (const [k, label] of cats) {
+          const b = element('button', label); b.type = 'button'; b.setAttribute('aria-pressed', String(state.newsCategory === k));
+          b.onclick = () => { state.newsCategory = k; renderNews(); }; bar.append(b);
+        }
+        root.append(bar);
+      }
+      const list = state.newsStories.filter(m => state.newsCategory === 'all' || newsCategoryOf(m.story) === state.newsCategory);
+      const grid = element('div', '', 'projects-grid');
+      if (!list.length) {
+        const empty = element('div', '', 'project-card');
+        empty.append(element('h3', t("Пока нет свежих историй"), 'project-card-title'), element('div', t("Новости и запуски стартапов появятся здесь после первого выпуска."), 'project-card-repo'));
+        grid.append(empty);
+      }
+      list.forEach((m, idx) => {
+        const s = m.story, card = element('article', '', 'project-card');
+        if (idx === 0 && s.image) { const img = document.createElement('img'); img.src = s.image; img.alt = ''; img.className = 'news-hero-img'; img.onerror = () => img.remove(); card.append(img); }
+        card.append(element('div', [s.section, s.status, s.sources?.[0]?.title].filter(Boolean).join(' · '), 'project-card-repo'));
+        card.append(element('h3', s.title, 'project-card-title'));
+        if (s.numbers?.length) {
+          const chips = element('div', '', 'project-chips');
+          for (const n of s.numbers.slice(0, 3)) chips.append(element('span', n.value + ' — ' + n.label, 'chip'));
+          card.append(chips);
+        }
+        if (s.summary) card.append(element('div', s.summary));
+        if (s.view) card.append(element('div', s.view, 'news-view-line'));
+        const actions = element('div', '', 'project-actions');
+        for (const src of (s.sources || []).slice(0, 3)) {
+          const a = element('a', src.title || 'Source', 'secondary'); a.href = src.url; a.target = '_blank'; a.rel = 'noreferrer'; actions.append(a);
+        }
+        const discussBtn = element('button', t("Обсудить"), 'quiet-btn');
+        discussBtn.onclick = () => {
+          state.draftContext = { type: 'story', conversationId: m.conversationId, messageId: m.id, storyId: s.id, title: s.title };
+          void selectAgent(null).then(() => { renderComposerContext(); $('draft').focus(); });
+        };
+        actions.append(discussBtn); card.append(actions); grid.append(card);
+      });
+      root.append(grid);
+    }
+    async function loadStatistics(quiet = true) {
+      try {
+        state.statsData = await api('/v1/statistics');
+        if (state.view === 'statistics') renderStatistics();
+      } catch (e) { if (!quiet) notify(e.message, true); }
+    }
+    function fmtUsd(v) { return v == null ? '—' : (v > 0 && v < 0.01 ? '< $0.01' : '$' + v.toFixed(2)); }
+    function fmtCompact(n) { return new Intl.NumberFormat(i18n.language, { notation: 'compact', maximumFractionDigits: 1 }).format(n || 0); }
+    function renderStatistics() {
+      const root = $('statistics-view'); root.replaceChildren();
+      const head = element('div', '', 'projects-head'), tb = element('div');
+      tb.append(element('h1', t("Статистика")), element('p', t("Запросы, ориентировочная стоимость по ценам API, токены и сбои")));
+      const refreshBtn = element('button', t("Обновить"), 'secondary'); refreshBtn.onclick = () => void loadStatistics(false);
+      head.append(tb, refreshBtn); root.append(head);
+      const data = state.statsData;
+      if (!data) { const c = element('div', '', 'project-card'); c.append(element('div', t("Загружаем статистику…"), 'project-card-repo')); root.append(c); return; }
+      const sw = element('div', '', 'projects-filters');
+      for (const [k, label] of [['day', t("По дням")], ['week', t("По неделям")]]) {
+        const b = element('button', label); b.type = 'button'; b.setAttribute('aria-pressed', String(state.statsPeriod === k));
+        b.onclick = () => { state.statsPeriod = k; state.statsChosen = null; renderStatistics(); }; sw.append(b);
+      }
+      root.append(sw);
+      const raw = state.statsPeriod === 'day' ? (data.days || []) : (data.weeks || []);
+      const first = data.firstDay;
+      const slices = first ? raw.filter(s => s.start >= (state.statsPeriod === 'day' ? first : raw[0]?.start || '')) : raw.slice(-1);
+      const shown = slices.length ? slices : raw.slice(-1);
+      const cur = shown.find(s => s.start === state.statsChosen) || shown.at(-1);
+      if (!cur) return;
+      const totalTokens = (cur.tokens?.input || 0) + (cur.tokens?.output || 0);
+      const cachePct = cur.tokens?.input > 0 && cur.tokens?.cached > 0 ? Math.round(cur.tokens.cached / cur.tokens.input * 100) : null;
+      const kpis = element('div', '', 'stats-grid');
+      const tile = (label, val, sub, cls = '') => { const d = element('div', '', 'stat-tile ' + cls); d.append(element('span', label, 'stat-label'), element('span', String(val), 'stat-value')); if (sub) d.append(element('span', sub, 'stat-sub')); return d; };
+      kpis.append(tile(cur.start, cur.requests, cur.previousToDate ? t("Ранее к этому часу") + ': ' + cur.previousToDate.requests : '', 'ink'));
+      kpis.append(tile(t("Стоимость"), fmtUsd(cur.costUsd), t("по ценам API")));
+      kpis.append(tile(t("Токены"), fmtCompact(totalTokens), cachePct != null ? t("кэш") + ' ' + cachePct + '%' : ''));
+      if (cur.outcomes?.failed > 0) kpis.append(tile(t("Сбои"), cur.outcomes.failed, cur.requests ? Math.round(cur.outcomes.failed / cur.requests * 100) + '%' : '', 'fail'));
+      root.append(kpis);
+      const maxReq = Math.max(1, ...shown.map(s => s.requests || 0));
+      const bars = element('div', '', 'stat-bars');
+      for (const s of shown) {
+        const b = document.createElement('button'); b.type = 'button'; b.className = 'stat-bar';
+        b.setAttribute('aria-pressed', String(s.start === cur.start)); b.title = s.start + ': ' + s.requests;
+        const fill = document.createElement('i'); fill.style.height = s.requests ? Math.max(6, Math.round(s.requests / maxReq * 100)) + '%' : '2px';
+        b.append(fill); b.onclick = () => { state.statsChosen = s.start; renderStatistics(); }; bars.append(b);
+      }
+      root.append(bars);
+      const apps = state.projectsData?.apps || [];
+      if (apps.length) {
+        const pc = element('div', '', 'project-card');
+        pc.append(element('h3', t("Проекты и сборки"), 'project-card-title'));
+        const runs = apps.flatMap(a => a.recentRuns || []);
+        pc.append(element('div', [t("Проектов: {0}", apps.length), t("Выкачено") + ': ' + runs.filter(r => r.state === 'completed').length, t("Сбои") + ': ' + runs.filter(r => r.state === 'failed').length].join(' · '), 'project-card-repo'));
+        root.append(pc);
+      }
+      const addList = (title, items, fmt) => {
+        if (!items?.length) return;
+        const card = element('div', '', 'project-card');
+        card.append(element('h3', title, 'project-card-title'));
+        const ul = element('div', '', 'stat-list');
+        for (const item of items.slice(0, 8)) {
+          const r = element('div', '', 'stat-list-row');
+          const left = element('div'); left.append(element('strong', fmt.title(item)));
+          if (fmt.sub?.(item)) left.append(element('div', fmt.sub(item), 'project-card-repo'));
+          const right = element('div', [fmtUsd(item.costUsd), String(item.requests ?? item.runs ?? 0)].filter(x => x !== '—').join(' · '), 'project-card-repo');
+          r.append(left, right); ul.append(r);
+        }
+        card.append(ul); root.append(card);
+      };
+      addList(t("Где работали"), cur.chats, { title: c => data.chats?.[c.id]?.employee || data.chats?.[c.id]?.title || c.id, sub: c => c.failed ? t("сбои") + ' ' + c.failed : '' });
+      addList(t("Расписания"), cur.schedules, { title: s => data.schedules?.[s.id]?.name || s.id, sub: s => [s.quiet ? t("без новостей") + ' ' + s.quiet : '', s.failed ? t("сбои") + ' ' + s.failed : ''].filter(Boolean).join(' · ') });
+      addList(t("Модели"), cur.models, { title: m => m.name || m.model || t("Автоматически"), sub: m => m.tokens ? fmtCompact(m.tokens) + ' tok' : '' });
+    }
+    async function refresh() { try { const [health, profiles, integrations, devices] = await Promise.all([api('/health'), api('/v1/profiles'), api('/v1/integrations'), api('/v1/devices').catch(() => null)]); state.unreachable=false; state.homeId=health.homeId;state.nodeId=health.nodeId;state.archiveEncryption=health.agentArchiveEncryption; state.hostingOrigin=health.hostingOrigin; state.archiveVersion = health.agentArchiveVersion; state.appearanceVersion=health.agentAppearanceVersion; state.turnControl=health.turnControlVersion===1; state.conversationModels=health.conversationModelsVersion===1; state.importedChats = profiles.importedConversations || []; state.profiles = profiles.profiles || []; state.telegram = integrations.telegram; if (devices?.devices) state.devices = devices.devices; renderAgents(); paintHeader(); await loadConversation(); void loadProjects(true); void loadNews(true); if ($('connection-notice').hasAttribute('data-loading')) notify(''); } catch (error) { state.unreachable = !error.status || error.status >= 500; await checkOutbox();renderAgents();paintHeader();renderMessages();notify(error.message, true); if(error.moved && !state.showedMoved) { state.showedMoved=true; const page=modalPage(t("Подключение изменилось"),t("Приложения переподключатся автоматически. Для браузера создайте новое приглашение на новом устройстве.")); const link=element('a',t("Открыть устройство")); const url=new URL(error.moved.url); if(url.protocol==='https:') { link.href=url.href;link.rel='noreferrer';page.content.append(link); } } } }
     /* The reply the employee is working on now; an empty field turns Send into Stop for it, as on the Mac. */
     const runningMessage = () => state.turnControl ? state.messages.find(m => m.channel === 'api' && m.direction === 'inbound' && m.status === 'running' && !m.replyToId) : null;
     /* The empty field follows the interface so its placeholder lines up; typed text takes its own direction.

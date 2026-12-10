@@ -37,16 +37,17 @@ struct ContextChip: View {
     let remove: () -> Void
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: context.symbol).imageScale(.small).foregroundStyle(AppTheme.secondaryText)
-            Text(context.label).font(AppTypography.interface.weight(.medium)).lineLimit(1)
+            Image(systemName: context.symbol).imageScale(.small).foregroundStyle(context.type == .project ? Bauspiel.Palette.blue : Bauspiel.Palette.grey)
+            Text(context.label).bauspiel(Bauspiel.Typography.smallLabel).foregroundStyle(Bauspiel.Palette.ink).lineLimit(1)
             Button(action: remove) {
-                Image(systemName: "xmark").font(.caption.weight(.semibold)).frame(minWidth: 28, minHeight: 28).contentShape(Rectangle())
+                Image(systemName: "xmark").font(.caption.weight(.bold)).frame(minWidth: 28, minHeight: 28).contentShape(Rectangle())
             }
-            .buttonStyle(.plain).foregroundStyle(AppTheme.secondaryText)
+            .buttonStyle(.plain).foregroundStyle(Bauspiel.Palette.grey)
             .accessibilityLabel(L("Убрать контекст")).accessibilityIdentifier("removeDraftContext")
         }
-        .padding(.leading, 12).padding(.trailing, 4).padding(.vertical, 4)
-        .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+        .padding(.leading, 10).padding(.trailing, 4).padding(.vertical, 3)
+        .background(Bauspiel.Palette.soft, in: RoundedRectangle(cornerRadius: Bauspiel.Radius.block, style: .continuous))
+        .bauspielContrastEdge(RoundedRectangle(cornerRadius: Bauspiel.Radius.block, style: .continuous))
         .accessibilityElement(children: .contain)
         .accessibilityLabel(context.label)
         .accessibilityIdentifier("draftContext")
@@ -55,6 +56,8 @@ struct ContextChip: View {
 
 struct Composer: View {
     @EnvironmentObject private var client: HomeClient
+    @EnvironmentObject private var library: DeviceLibrary
+    @EnvironmentObject private var projects: ProjectsModel
     @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.layoutDirection) private var layoutDirection
     #if os(macOS)
@@ -162,12 +165,17 @@ struct Composer: View {
                         .padding(.leading, ComposerMetrics.textEdge).padding(.trailing, ComposerMetrics.padding).padding(.top, 12)
                 }
                 inputRow.padding(ComposerMetrics.padding)
-                // The model's line appears with the keyboard or the first words; at rest the composer is one capsule.
-                if focused || hasContent, client.health?.conversationModelsVersion == 1, !client.isEmployeeDraft, let conversationID = client.conversationID {
-                    HStack {
+                // The project context & model line appears with the keyboard or the first words; at rest the composer is one block.
+                if focused || hasContent, (!projects.items.isEmpty || (client.health?.conversationModelsVersion == 1 && !client.isEmployeeDraft && client.conversationID != nil)) {
+                    HStack(spacing: 8) {
+                        if !projects.items.isEmpty && context == nil {
+                            projectContextMenu
+                        }
                         Spacer(minLength: 0)
-                        ConversationModelControl(conversationID: conversationID)
-                            .id(conversationID)
+                        if client.health?.conversationModelsVersion == 1, !client.isEmployeeDraft, let conversationID = client.conversationID {
+                            ConversationModelControl(conversationID: conversationID)
+                                .id(conversationID)
+                        }
                     }
                     .padding(.horizontal, ComposerMetrics.textEdge)
                     .padding(.bottom, ComposerMetrics.padding)
@@ -263,8 +271,52 @@ struct Composer: View {
 
     /// A menu draws its own label only with the plain style; borderless hands it to AppKit,
     /// which drops the 32-pt target and the secondary colour.
+    private func makeProjectContext(_ item: HomeProject) -> ChatContext {
+        let remote: ChatContext.Home? = {
+            guard item.homeID != client.id,
+                  let source = library.teamHomes.first(where: { $0.id == item.homeID }),
+                  let homeId = source.health?.homeId else { return nil }
+            return ChatContext.Home(id: source.id, homeId: homeId, nodeId: source.health?.nodeId, name: source.displayName)
+        }()
+        return .project(item, home: remote)
+    }
+
+    private var projectContextMenu: some View {
+        Menu {
+            ForEach(projects.items) { item in
+                Button {
+                    context = makeProjectContext(item)
+                } label: {
+                    Label(item.project.name, systemImage: "shippingbox.fill")
+                }
+            }
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "shippingbox.fill").font(.system(size: 11, weight: .bold))
+                Text(L("Проект"))
+            }
+            .bauspiel(Bauspiel.Typography.smallLabel)
+            .foregroundStyle(Bauspiel.Palette.grey)
+            .padding(.horizontal, 8).padding(.vertical, 4)
+            .background(Bauspiel.Palette.soft, in: RoundedRectangle(cornerRadius: Bauspiel.Radius.block, style: .continuous))
+        }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+        .accessibilityLabel(L("Выбрать проект"))
+        .accessibilityIdentifier("composerProjectPicker")
+    }
+
     private var attachmentMenu: some View {
         Menu {
+            if !projects.items.isEmpty {
+                Menu(L("Проект"), systemImage: "shippingbox.fill") {
+                    ForEach(projects.items) { item in
+                        Button(item.project.name) {
+                            context = makeProjectContext(item)
+                        }
+                    }
+                }
+                Divider()
+            }
             Button(L("Выбрать фото…"), systemImage: "photo") { showPhotos = true }
             Button(L("Прикрепить файл…"), systemImage: "paperclip") { showFiles = true }
         } label: { ControlGlyph(name: "plus", font: ComposerMetrics.glyph, ink: true) }

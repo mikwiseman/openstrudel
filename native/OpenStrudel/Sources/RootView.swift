@@ -330,6 +330,7 @@ struct OpenStrudelRootView: View {
     private func home(selection: HomePlace?) -> some View {
         HomeView(activity: activity, limits: limits, scope: activityScope, selection: selection, split: selection != nil, zoom: zoom,
                  open: { place, source in open(place, from: source, writing: source == AnyHashable("composer")) },
+                 discuss: discuss,
                  openSearch: { showHistory = true },
                  openSettings: {
                      #if os(iOS)
@@ -379,7 +380,27 @@ struct OpenStrudelRootView: View {
         case .progress:
             ProgressPage(model: activity, limits: limits, scope: activityScope, refresh: { await refreshActivity(includeLimits: true, force: true) }, openChat: { open(.chat) })
         case .statistics: StatisticsScreen(limit: limits.scope == activityScope ? Shelf.limit(limits.accounts) : nil)
-        case .projects: ProjectsView()
+        case .projects: ProjectsView(onDiscussProject: { item in
+            let remote: ChatContext.Home? = {
+                guard item.homeID != client.id,
+                      let source = library.teamHomes.first(where: { $0.id == item.homeID }),
+                      let homeId = source.health?.homeId else { return nil }
+                return ChatContext.Home(id: source.id, homeId: homeId, nodeId: source.health?.nodeId, name: source.displayName)
+            }()
+            discuss(.project(item, home: remote))
+        })
+        case .news: UnifiedNewsView(
+            embedded: false,
+            openStory: { route, feed, storyID in
+                feed.storyScroll = nil
+                feed.place = NewsPlace(story: storyID)
+                open(.reader(route), from: AnyHashable("story:" + route.id + ":" + storyID))
+            },
+            openDesk: { route in
+                open(.reader(route), from: AnyHashable("tile:desk:" + route.id))
+            },
+            discuss: discuss
+        )
         }
     }
 
@@ -435,6 +456,7 @@ struct OpenStrudelRootView: View {
         }
         if known != nil { pages.append(PlaceCommand(id: "progress", title: L("Progress"), page: true) { open(.progress) }) }
         pages.append(PlaceCommand(id: "projects", title: L("Проекты"), page: true) { open(.projects) })
+        pages.append(PlaceCommand(id: "news", title: L("Новости"), page: true) { open(.news) })
         pages.append(PlaceCommand(id: "statistics", title: L("Статистика"), page: true) { open(.statistics) })
         return [PlaceCommand(id: "chat", title: L("Чат")) { open(.chat) }] + members + pages
     }

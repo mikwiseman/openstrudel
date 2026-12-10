@@ -19,13 +19,15 @@ final class NewspaperUITests: XCTestCase {
         let state = try await read("/")
         let lead = try XCTUnwrap(state["lead"] as? String)
 
-        // 1. The paper is the first thing on the home: one tile with the day's lead, one press from today's news.
-        let tile = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "tile-desk:")).firstMatch
-        XCTAssertTrue(tile.waitForExistence(timeout: 40), app.debugDescription)
-        XCTAssertTrue(tile.label.hasPrefix("News"), tile.label)
-        try await expect(tile, says: lead)
+        // 1. News is its own page on the home: lead story and one press into the desk's edition paper.
+        let newsPage = app.buttons["homePage-news"]
+        XCTAssertTrue(newsPage.waitForExistence(timeout: 40), app.debugDescription)
+        newsPage.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["newsLeadCard"].waitForExistence(timeout: 20), app.debugDescription)
         capture("01-home", app)
-        tile.tap()
+        let openEdition = app.buttons["openNewsEdition"]
+        XCTAssertTrue(openEdition.waitForExistence(timeout: 15), app.debugDescription)
+        openEdition.tap()
 
         // 2. The front page: the day, one line about the desk, three ways further, the lead.
         let front = app.scrollViews["newsToday"]
@@ -197,7 +199,7 @@ final class NewspaperUITests: XCTestCase {
         try await pair(app, "/invite")
         let consent = app.buttons["acceptAIDataSharing"]
         if consent.waitForExistence(timeout: 8) { consent.tap() }
-        let tile = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "tile-desk:")).firstMatch
+        let tile = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label == %@", "teamMember-", "News")).firstMatch
         XCTAssertTrue(tile.waitForExistence(timeout: 40), app.debugDescription)
         tile.tap()
         XCTAssertTrue(app.scrollViews["newsToday"].waitForExistence(timeout: 15), app.debugDescription)
@@ -257,10 +259,13 @@ final class NewspaperUITests: XCTestCase {
         try await pair(app, "/invite")
         let consent = app.buttons["acceptAIDataSharing"]
         if consent.waitForExistence(timeout: 8) { consent.tap() }
-        let tile = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "tile-desk:")).firstMatch
-        XCTAssertTrue(tile.waitForExistence(timeout: 40), app.debugDescription)
+        let newsPage = app.buttons["homePage-news"]
+        XCTAssertTrue(newsPage.waitForExistence(timeout: 40), app.debugDescription)
+        newsPage.tap()
         capture("01-home", app)
-        tile.tap()
+        let edition = app.buttons["openNewsEdition"]
+        XCTAssertTrue(edition.waitForExistence(timeout: 15), app.debugDescription)
+        edition.tap()
         let front = app.scrollViews["newsToday"]
         XCTAssertTrue(front.waitForExistence(timeout: 15), app.debugDescription)
         let leadTile = app.buttons["newsLead"]

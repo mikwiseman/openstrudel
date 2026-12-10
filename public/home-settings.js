@@ -473,6 +473,10 @@ function openNavigation() {
   }
   // Symbols sit in the avatar column so every title above and below starts on one edge.
   const symbol=name=>{const box=element('span','','avatar symbol');box.append(icon(name));return box;};
+  const views=group(page.content);
+  row(views,t("Проекты"),()=>{closeModal();state.view='projects';state.activeProjectId=null;syncView();void loadProjects(false);},{avatar:symbol('projects')});
+  row(views,t("Новости"),()=>{closeModal();state.view='news';syncView();void loadNews(false);},{avatar:symbol('news')});
+  row(views,t("Статистика"),()=>{closeModal();state.view='statistics';syncView();void loadStatistics(false);},{avatar:symbol('stats')});
   const more=group(page.content);
   row(more,t("Настройки"),openHomeSettings,{avatar:symbol('gear')});
   row(more,t("Новый сотрудник"),openCreateAgent,{avatar:symbol('plus')});
@@ -484,8 +488,9 @@ async function sendDraft(event) {
   if(!text && !files.length) { if(running) await stopReply(running); return; }
   if(state.loading) return;
   let draft; try { draft = saveDraft(); } catch(e) { notify(e.message); return; }
-  $('draft').value=''; state.attachments=[]; renderAttachments(); syncDraft();
-  await deliver({...draft,profile:state.selected||null,conversationId:state.chat||null,...(running?{mode:state.sendMode}:{})});
+  const ctx = state.draftContext || undefined;
+  $('draft').value=''; state.attachments=[]; state.draftContext=null; renderAttachments(); renderComposerContext(); syncDraft();
+  await deliver({...draft,profile:state.selected||null,conversationId:state.chat||null,...(ctx?{context:ctx}:{}),...(running?{mode:state.sendMode}:{})});
 }
 /* The plus attaches up to six files of 25 MB. Each one uploads to the conversation at once and shows as a tile
    inside the glass; Send waits until every tile has its id. The browser has no speech engine, so there is no microphone. */

@@ -13109,5 +13109,572 @@
     "es": "Ajustes del grupo «{0}»",
     "he": "הגדרות הקבוצה ״{0}״",
     "ru": "Настройки группы «{0}»"
+  },
+  "Новости": {
+    "en": "News",
+    "fr": "Actualités",
+    "es": "Noticias",
+    "he": "חדשות",
+    "ru": "Новости"
+  },
+  "События и стартапы": {
+    "en": "News & startups",
+    "fr": "Actualités et startups",
+    "es": "Noticias y startups",
+    "he": "חדשות וסטארטאפים",
+    "ru": "События и стартапы"
+  },
+  "Инструменты": {
+    "en": "Tools",
+    "fr": "Outils",
+    "es": "Herramientas",
+    "he": "כלים",
+    "ru": "Инструменты"
+  },
+  "Стартапы и раунды": {
+    "en": "Startups & rounds",
+    "fr": "Startups et levées",
+    "es": "Startups y rondas",
+    "he": "סטארטאפים וגיוסים",
+    "ru": "Стартапы и раунды"
+  },
+  "Разборы": {
+    "en": "Deep dives",
+    "fr": "Analyses",
+    "es": "Análisis",
+    "he": "ניתוחים",
+    "ru": "Разборы"
+  },
+  "Новых": {
+    "en": "New",
+    "fr": "Nouveaux",
+    "es": "Nuevos",
+    "he": "חדשים",
+    "ru": "Новых"
+  },
+  "Обновить новости": {
+    "en": "Refresh news",
+    "fr": "Actualiser les actualités",
+    "es": "Actualizar noticias",
+    "he": "רענן חדשות",
+    "ru": "Обновить новости"
+  },
+  "Первоисточник проверен": {
+    "en": "Primary source verified",
+    "fr": "Source primaire vérifiée",
+    "es": "Fuente primaria verificada",
+    "he": "מקור ראשוני אומת",
+    "ru": "Первоисточник проверен"
+  },
+  "Пока нет свежих историй": {
+    "en": "No fresh stories yet",
+    "fr": "Pas encore de nouvelles histoires",
+    "es": "Aún no hay historias recientes",
+    "he": "עדיין אין סיפורים חדשים",
+    "ru": "Пока нет свежих историй"
+  },
+  "Лента новостей готовится": {
+    "en": "News feed is getting ready",
+    "fr": "Le fil d’actualités se prépare",
+    "es": "El feed de noticias se está preparando",
+    "he": "פיד החדשות מתכונן",
+    "ru": "Лента новостей готовится"
+  },
+  "Нет связи с устройством": {
+    "en": "Device offline",
+    "fr": "Appareil hors ligne",
+    "es": "Dispositivo sin conexión",
+    "he": "המכשיר לא מקוון",
+    "ru": "Нет связи с устройством"
+  },
+  "Единая лента событий, запусков и раундов": {
+    "en": "Unified feed of events, launches, and rounds",
+    "fr": "Fil unifié des actualités, lancements et levées",
+    "es": "Feed unificado de eventos, lanzamientos y rondas",
+    "he": "פיד מאוחד של אירועים, השקות וגיוסים",
+    "ru": "Единая лента событий, запусков и раундов"
+  },
+  "Единая лента событий, запусков и раундов обновляется каждый час и каждое утро.": {
+    "en": "The unified feed of events, launches, and rounds updates every hour and every morning.",
+    "fr": "Le fil unifié des actualités, lancements et levées est mis à jour chaque heure et chaque matin.",
+    "es": "El feed unificado de eventos, lanzamientos y rondas se actualiza cada hora y cada mañana.",
+    "he": "הפיד המאוחד של אירועים, השקות וגיוסים מתעדכן מדי שעה ומדי בוקר.",
+    "ru": "Единая лента событий, запусков и раундов обновляется каждый час и каждое утро."
+  },
+  "Как только OpenStrudel подключится к Home, здесь появятся свежие новости и запуски стартапов.": {
+    "en": "As soon as OpenStrudel connects to Home, fresh news and startup launches will appear here.",
+    "fr": "Dès qu’OpenStrudel se connecte à Home, les actualités et lancements de startups apparaîtront ici.",
+    "es": "En cuanto OpenStrudel se conecte a Home, aparecerán aquí las noticias y lanzamientos de startups.",
+    "he": "ברגע ש-OpenStrudel יתחבר ל-Home, חדשות טריות והשקות סטארטאפים יופיעו כאן.",
+    "ru": "Как только OpenStrudel подключится к Home, здесь появятся свежие новости и запуски стартапов."
+  },
+  "Новости и запуски стартапов появятся здесь после первого выпуска.": {
+    "en": "News and startup launches will appear here after the first edition.",
+    "fr": "Les actualités et lancements de startups apparaîtront ici après la première édition.",
+    "es": "Las noticias y lanzamientos de startups aparecerán aquí tras la primera edición.",
+    "he": "חדשות והשקות סטארטאפים יופיעו כאן לאחר המהדורה הראשונה.",
+    "ru": "Новости и запуски стартапов появятся здесь после первого выпуска."
+  },
+  "Читать": {
+    "en": "Read",
+    "fr": "Lire",
+    "es": "Leer",
+    "he": "קרא",
+    "ru": "Читать"
+  },
+  "Проект": {
+    "en": "Project",
+    "fr": "Projet",
+    "es": "Proyecto",
+    "he": "פרויקט",
+    "ru": "Проект"
+  },
+  "Проекты": {
+    "en": "Projects",
+    "fr": "Projets",
+    "es": "Proyectos",
+    "he": "פרויקטים",
+    "ru": "Проекты"
+  },
+  "Все проекты": {
+    "en": "All projects",
+    "fr": "Tous les projets",
+    "es": "Todos los proyectos",
+    "he": "כל הפרויקטים",
+    "ru": "Все проекты"
+  },
+  "Выбрать проект": {
+    "en": "Choose project",
+    "fr": "Choisir un projet",
+    "es": "Elegir proyecto",
+    "he": "בחר פרויקט",
+    "ru": "Выбрать проект"
+  },
+  "Написать по проекту": {
+    "en": "Message about a project",
+    "fr": "Écrire au sujet d’un projet",
+    "es": "Escribir sobre un proyecto",
+    "he": "כתוב על פרויקט",
+    "ru": "Написать по проекту"
+  },
+  "Открыть проект": {
+    "en": "Open project",
+    "fr": "Ouvrir le projet",
+    "es": "Abrir proyecto",
+    "he": "פתח פרויקט",
+    "ru": "Открыть проект"
+  },
+  "Обновить любой проект": {
+    "en": "Update any project",
+    "fr": "Mettre à jour un projet",
+    "es": "Actualizar cualquier proyecto",
+    "he": "עדכן כל פרויקט",
+    "ru": "Обновить любой проект"
+  },
+  "Общий чат": {
+    "en": "General chat",
+    "fr": "Discussion générale",
+    "es": "Chat general",
+    "he": "צ׳אט כללי",
+    "ru": "Общий чат"
+  },
+  "Проекты и сборки": {
+    "en": "Projects & builds",
+    "fr": "Projets et builds",
+    "es": "Proyectos y compilaciones",
+    "he": "פרויקטים ובניות",
+    "ru": "Проекты и сборки"
+  },
+  "В работе": {
+    "en": "Building",
+    "fr": "En cours",
+    "es": "En curso",
+    "he": "בתהליך",
+    "ru": "В работе"
+  },
+  "Ждут решения": {
+    "en": "Needs approval",
+    "fr": "En attente",
+    "es": "Pendientes",
+    "he": "ממתין לאישור",
+    "ru": "Ждут решения"
+  },
+  "Ждёт решения": {
+    "en": "Needs approval",
+    "fr": "En attente",
+    "es": "Pendiente",
+    "he": "ממתין לאישור",
+    "ru": "Ждёт решения"
+  },
+  "Ждёт решения: {0}": {
+    "en": "Needs approval: {0}",
+    "fr": "En attente : {0}",
+    "es": "Pendientes: {0}",
+    "he": "ממתין לאישור: {0}",
+    "ru": "Ждёт решения: {0}"
+  },
+  "Ждут": {
+    "en": "Waiting",
+    "fr": "En attente",
+    "es": "Pendientes",
+    "he": "ממתינים",
+    "ru": "Ждут"
+  },
+  "Выкачено": {
+    "en": "Shipped",
+    "fr": "Déployé",
+    "es": "Publicado",
+    "he": "נפרס",
+    "ru": "Выкачено"
+  },
+  "Идёт сборка: {0}": {
+    "en": "Building: {0}",
+    "fr": "Build en cours : {0}",
+    "es": "Compilando: {0}",
+    "he": "בנייה פעילה: {0}",
+    "ru": "Идёт сборка: {0}"
+  },
+  "Проектов: {0}": {
+    "en": "Projects: {0}",
+    "fr": "Projets : {0}",
+    "es": "Proyectos: {0}",
+    "he": "פרויקטים: {0}",
+    "ru": "Проектов: {0}"
+  },
+  "Нужно переподключить: {0}": {
+    "en": "Reconnect needed: {0}",
+    "fr": "Reconnexion requise : {0}",
+    "es": "Reconectar: {0}",
+    "he": "נדרש חיבור מחדש: {0}",
+    "ru": "Нужно переподключить: {0}"
+  },
+  "Нужно разблокировать: {0}": {
+    "en": "Unlock needed: {0}",
+    "fr": "Déverrouillage requis : {0}",
+    "es": "Desbloquear: {0}",
+    "he": "נדרש שחרור נעילה: {0}",
+    "ru": "Нужно разблокировать: {0}"
+  },
+  "Нет связи: {0}": {
+    "en": "Offline: {0}",
+    "fr": "Hors ligne : {0}",
+    "es": "Sin conexión: {0}",
+    "he": "לא מקוון: {0}",
+    "ru": "Нет связи: {0}"
+  },
+  "Откройте настройки устройств, чтобы обновить связь": {
+    "en": "Open device settings to restore the connection",
+    "fr": "Ouvrez les réglages des appareils pour rétablir la connexion",
+    "es": "Abre los ajustes de dispositivos para restaurar la conexión",
+    "he": "פתח את הגדרות המכשירים כדי לחדש את החיבור",
+    "ru": "Откройте настройки устройств, чтобы обновить связь"
+  },
+  "Проверьте сеть или нажмите «Повторить»": {
+    "en": "Check your network or tap Retry",
+    "fr": "Vérifiez le réseau ou appuyez sur Réessayer",
+    "es": "Comprueba la red o pulsa Reintentar",
+    "he": "בדוק את הרשת או הקש על נסה שוב",
+    "ru": "Проверьте сеть или нажмите «Повторить»"
+  },
+  "Расход, лимиты и сбои": {
+    "en": "Spend, limits & errors",
+    "fr": "Coût, limites et erreurs",
+    "es": "Gasto, límites y errores",
+    "he": "הוצאות, מגבלות ושגיאות",
+    "ru": "Расход, лимиты и сбои"
+  },
+  "Запросы, ориентировочная стоимость по ценам API, токены и сбои": {
+    "en": "Requests, estimated API cost, tokens, and failures",
+    "fr": "Requêtes, coût estimé de l’API, jetons et échecs",
+    "es": "Solicitudes, coste estimado de API, tokens y fallos",
+    "he": "בקשות, עלות API משוערת, טוקנים ותקלות",
+    "ru": "Запросы, ориентировочная стоимость по ценам API, токены и сбои"
+  },
+  "Загружаем статистику…": {
+    "en": "Loading statistics…",
+    "fr": "Chargement des statistiques…",
+    "es": "Cargando estadísticas…",
+    "he": "טוען סטטיסטיקה…",
+    "ru": "Загружаем статистику…"
+  },
+  "Ранее к этому часу": {
+    "en": "Earlier by this time",
+    "fr": "Auparavant à cette heure",
+    "es": "Antes a esta hora",
+    "he": "קודם לכן בשעה זו",
+    "ru": "Ранее к этому часу"
+  },
+  "без новостей": {
+    "en": "quiet",
+    "fr": "sans nouveauté",
+    "es": "sin novedades",
+    "he": "שקט",
+    "ru": "без новостей"
+  },
+  "кэш": {
+    "en": "cache",
+    "fr": "cache",
+    "es": "caché",
+    "he": "מטמון",
+    "ru": "кэш"
+  },
+  "кэш {0}%": {
+    "en": "cache {0}%",
+    "fr": "cache {0} %",
+    "es": "caché {0}%",
+    "he": "מטמון {0}%",
+    "ru": "кэш {0}%"
+  },
+  "{0}% от всех": {
+    "en": "{0}% of total",
+    "fr": "{0} % du total",
+    "es": "{0}% del total",
+    "he": "{0}% מהכלל",
+    "ru": "{0}% от всех"
+  },
+  "сбои": {
+    "en": "failed",
+    "fr": "échecs",
+    "es": "fallos",
+    "he": "תקלות",
+    "ru": "сбои"
+  },
+  "Preview": {
+    "en": "Preview",
+    "fr": "Aperçu",
+    "es": "Vista previa",
+    "he": "תצוגה מקדימה",
+    "ru": "Preview"
+  },
+  "Prompt to ship": {
+    "en": "Prompt to ship",
+    "fr": "Du prompt à la mise en ligne",
+    "es": "Del prompt a producción",
+    "he": "מהנחיה לפריסה",
+    "ru": "От задачи до выкатки"
+  },
+  "Выберите проект, опишите задачу, проверьте план и выкатите обновление.": {
+    "en": "Pick a project, describe the change, review the plan, and ship.",
+    "fr": "Choisissez un projet, décrivez le changement, vérifiez le plan et déployez.",
+    "es": "Elige un proyecto, describe el cambio, revisa el plan y publica.",
+    "he": "בחר פרויקט, תאר את השינוי, בדוק את התוכנית ופרוס.",
+    "ru": "Выберите проект, опишите задачу, проверьте план и выкатите обновление."
+  },
+  "Выкатить в прод": {
+    "en": "Ship to production",
+    "fr": "Déployer en production",
+    "es": "Publicar en producción",
+    "he": "פרוס לייצור",
+    "ru": "Выкатить в прод"
+  },
+  "Готовим план…": {
+    "en": "Preparing plan…",
+    "fr": "Préparation du plan…",
+    "es": "Preparando el plan…",
+    "he": "מכין תוכנית…",
+    "ru": "Готовим план…"
+  },
+  "Движок разработки": {
+    "en": "Build engine",
+    "fr": "Moteur de développement",
+    "es": "Motor de desarrollo",
+    "he": "מנוע פיתוח",
+    "ru": "Движок разработки"
+  },
+  "Журнал и проверки": {
+    "en": "Logs & checks",
+    "fr": "Journaux et vérifications",
+    "es": "Registros y pruebas",
+    "he": "יומנים ובדיקות",
+    "ru": "Журнал и проверки"
+  },
+  "Загружаем проекты…": {
+    "en": "Loading projects…",
+    "fr": "Chargement des projets…",
+    "es": "Cargando proyectos…",
+    "he": "טוען פרויקטים…",
+    "ru": "Загружаем проекты…"
+  },
+  "Куда доставить": {
+    "en": "Delivery target",
+    "fr": "Destination",
+    "es": "Destino de entrega",
+    "he": "יעד פריסה",
+    "ru": "Куда доставить"
+  },
+  "Меняйте любой проект голосом или текстом — от плана до выкатки": {
+    "en": "Change any project by voice or text — from plan to deploy",
+    "fr": "Modifiez n’importe quel projet à la voix ou au texte — du plan au déploiement",
+    "es": "Cambia cualquier proyecto por voz o texto — del plan al despliegue",
+    "he": "שנה כל פרויקט בקול או בטקסט — מתוכנית ועד פריסה",
+    "ru": "Меняйте любой проект голосом или текстом — от плана до выкатки"
+  },
+  "Найти проект или репозиторий": {
+    "en": "Find project or repo",
+    "fr": "Chercher un projet ou dépôt",
+    "es": "Buscar proyecto o repositorio",
+    "he": "חפש פרויקט או מאגר",
+    "ru": "Найти проект или репозиторий"
+  },
+  "Например: добавь тёмную тему в карточку и обнови сборку": {
+    "en": "For example: add dark mode to the card and update the build",
+    "fr": "Par exemple : ajoute un thème sombre à la carte et mets à jour le build",
+    "es": "Por ejemplo: añade modo oscuro a la tarjeta y actualiza la compilación",
+    "he": "לדוגמה: הוסף מצב כהה לכרטיס ועדכן את הבנייה",
+    "ru": "Например: добавь тёмную тему в карточку и обнови сборку"
+  },
+  "Нет проектов по фильтру": {
+    "en": "No matching projects",
+    "fr": "Aucun projet correspondant",
+    "es": "No hay proyectos que coincidan",
+    "he": "אין פרויקטים תואמים",
+    "ru": "Нет проектов по фильтру"
+  },
+  "Обновить проекты": {
+    "en": "Refresh projects",
+    "fr": "Actualiser les projets",
+    "es": "Actualizar proyectos",
+    "he": "רענן פרויקטים",
+    "ru": "Обновить проекты"
+  },
+  "Одобрить и собрать": {
+    "en": "Approve & build",
+    "fr": "Approuver et compiler",
+    "es": "Aprobar y compilar",
+    "he": "אשר ובנה",
+    "ru": "Одобрить и собрать"
+  },
+  "Ожидают одобрения": {
+    "en": "Awaiting approval",
+    "fr": "En attente d’approbation",
+    "es": "Esperando aprobación",
+    "he": "ממתין לאישור",
+    "ru": "Ожидают одобрения"
+  },
+  "Опишите задачу для проекта…": {
+    "en": "Describe a change for this project…",
+    "fr": "Décrivez une tâche pour ce projet…",
+    "es": "Describe un cambio para este proyecto…",
+    "he": "תאר משימה עבור פרויקט זה…",
+    "ru": "Опишите задачу для проекта…"
+  },
+  "Откатить": {
+    "en": "Roll back",
+    "fr": "Revenir en arrière",
+    "es": "Revertir",
+    "he": "שחזר",
+    "ru": "Откатить"
+  },
+  "Откатить выкатку?": {
+    "en": "Roll back this release?",
+    "fr": "Annuler cette mise en ligne ?",
+    "es": "¿Revertir este despliegue?",
+    "he": "לשחזר פריסה זו?",
+    "ru": "Откатить выкатку?"
+  },
+  "Откатить эту выкатку?": {
+    "en": "Roll back this release?",
+    "fr": "Annuler cette mise en ligne ?",
+    "es": "¿Revertir este despliegue?",
+    "he": "לשחזר פריסה זו?",
+    "ru": "Откатить эту выкатку?"
+  },
+  "Подключите GitHub App или проект на OpenStrudel Home.": {
+    "en": "Connect the GitHub App or add a project on OpenStrudel Home.",
+    "fr": "Connectez l’application GitHub ou ajoutez un projet sur OpenStrudel Home.",
+    "es": "Conecta la GitHub App o añade un proyecto en OpenStrudel Home.",
+    "he": "חבר את אפליקציית GitHub או הוסף פרויקט ב-OpenStrudel Home.",
+    "ru": "Подключите GitHub App или проект на OpenStrudel Home."
+  },
+  "Подключите GitHub App или добавьте проект в OpenStrudel Home — он появится здесь автоматически.": {
+    "en": "Connect the GitHub App or add a project in OpenStrudel Home — it will appear here automatically.",
+    "fr": "Connectez l’application GitHub ou ajoutez un projet dans OpenStrudel Home — il apparaîtra ici automatiquement.",
+    "es": "Conecta la GitHub App o añade un proyecto en OpenStrudel Home — aparecerá aquí automáticamente.",
+    "he": "חבר את אפליקציית GitHub או הוסף פרויקט ב-OpenStrudel Home — הוא יופיע כאן אוטומטית.",
+    "ru": "Подключите GitHub App или добавьте проект в OpenStrudel Home — он появится здесь автоматически."
+  },
+  "Показать журнал и проверки": {
+    "en": "Show logs & checks",
+    "fr": "Afficher les journaux et vérifications",
+    "es": "Mostrar registros y pruebas",
+    "he": "הצג יומנים ובדיקות",
+    "ru": "Показать журнал и проверки"
+  },
+  "Предложить план": {
+    "en": "Propose plan",
+    "fr": "Proposer un plan",
+    "es": "Proponer plan",
+    "he": "הצע תוכנית",
+    "ru": "Предложить план"
+  },
+  "Предыдущая версия будет восстановлена в продакшене или откроется revert PR.": {
+    "en": "The previous version will be restored in production, or a revert pull request will be opened.",
+    "fr": "La version précédente sera restaurée en production ou une pull request d’annulation sera ouverte.",
+    "es": "Se restaurará la versión anterior en producción o se abrirá un PR de reversión.",
+    "he": "הגרסה הקודמת תשוחזר בייצור או שתיפתח בקשת משיכה לשחזור.",
+    "ru": "Предыдущая версия будет восстановлена в продакшене или откроется revert PR."
+  },
+  "Продиктуйте голосом или напишите задачу": {
+    "en": "Dictate or type a task",
+    "fr": "Dictez ou écrivez une tâche",
+    "es": "Dicta o escribe una tarea",
+    "he": "הכתב בקול או כתוב משימה",
+    "ru": "Продиктуйте голосом или напишите задачу"
+  },
+  "Проекты пока не подключены": {
+    "en": "No projects connected yet",
+    "fr": "Aucun projet connecté pour l’instant",
+    "es": "Aún no hay proyectos conectados",
+    "he": "עדיין אין פרויקטים מחוברים",
+    "ru": "Проекты пока не подключены"
+  },
+  "Сборки и выкатки": {
+    "en": "Builds & deployments",
+    "fr": "Builds et déploiements",
+    "es": "Compilaciones y despliegues",
+    "he": "בניות ופריסות",
+    "ru": "Сборки и выкатки"
+  },
+  "Скрыть детали": {
+    "en": "Hide details",
+    "fr": "Masquer les détails",
+    "es": "Ocultar detalles",
+    "he": "הסתר פרטים",
+    "ru": "Скрыть детали"
+  },
+  "Файлы: ": {
+    "en": "Files: ",
+    "fr": "Fichiers : ",
+    "es": "Archivos: ",
+    "he": "קבצים: ",
+    "ru": "Файлы: "
+  },
+  "Фильтр проектов": {
+    "en": "Filter projects",
+    "fr": "Filtrer les projets",
+    "es": "Filtrar proyectos",
+    "he": "סנן פרויקטים",
+    "ru": "Фильтр проектов"
+  },
+  "Что изменить?": {
+    "en": "What should change?",
+    "fr": "Que faut-il changer ?",
+    "es": "¿Qué quieres cambiar?",
+    "he": "מה לשנות?",
+    "ru": "Что изменить?"
+  },
+  "{0} готов к выкатке": {
+    "en": "{0} is ready to ship",
+    "fr": "{0} est prêt à être déployé",
+    "es": "{0} está listo para publicar",
+    "he": "{0} מוכן לפריסה",
+    "ru": "{0} готов к выкатке"
+  },
+  "…": {
+    "en": "…",
+    "fr": "…",
+    "es": "…",
+    "he": "…",
+    "ru": "…"
   }
 }

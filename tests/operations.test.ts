@@ -418,3 +418,46 @@ it("retains a legacy scheduled incident through an unrelated successful turn wit
   expect(runtimeIssues(store)).toEqual([]);
  } finally {await messages.close();}
 });
+
+it("ignores internal openstrudel_runtime failures and uses friendly titles on scheduled connector notices",async()=>{
+ const store=new Store(":memory:");stores.push(store);
+ const chat=store.getOrCreateConversation({channel:"telegram",externalId:"139287108",title:"Telegram 139287108"});
+ store.linkTelegramChat({chatId:"139287108",title:"Mik",allowedSenders:["139287108"]});
+ store.db.prepare("UPDATE telegram_chats SET conversation_id=? WHERE chat_id=?").run(chat.id,"139287108");
+ let server="openstrudel_runtime";
+ const messages=new MessageService(store,{async run(_text,options){
+  options!.onEvent!({type:"item/completed",payload:{item:{type:"mcpToolCall",server,tool:"list_schedules",status:"failed",error:{message:"bad args"}}}});
+  return{threadId:"t",response:"Morning brief ready",events:[]};
+ }});
+ const scheduler=new Scheduler(store,messages);
+ scheduler.save({conversationId:chat.id,name:"Morning brief",prompt:"Brief",cron:"0 7 * * *",timezone:"Europe/Moscow"},new Date("2026-12-10T03:00:00Z"));
+ try{
+  await scheduler.tick(new Date("2026-12-10T04:00:00Z"));await scheduler.idle();
+  expect(runtimeIssues(store)).toEqual([]);
+  expect(store.listMessages(store.primaryConversation().id).filter(m=>m.kind==="notice")).toEqual([]);
+  server="calendar";
+  await scheduler.tick(new Date("2026-12-11T04:00:00Z"));await scheduler.idle();
+  const notice=store.listMessages(store.primaryConversation().id).find(m=>m.kind==="notice")!.text;
+  expect(notice).toContain("Mik");
+  expect(notice).not.toContain("Telegram 139287108");
+  expect(notice).toContain("Расписание: Morning brief");
+ }finally{await messages.close();}
+});
+
+it("clears a tools problem when a later MCP or dynamic tool call succeeds, without clearing resources exhaustion",async()=>{
+ const store=new Store(":memory:");stores.push(store);
+ const profile=store.createProfile({name:"Inbox",instructions:"check"});
+ let kind:"tools"|"resources"="tools";
+ const messages=new MessageService(store,{async run(_text,options){
+  options!.onEvent!({type:"item/completed",payload:{item:{type:"commandExecution",exitCode:127,aggregatedOutput:kind==="tools"?"bash: jq: command not found":"bwrap: Resource temporarily unavailable"}}});
+  options!.onEvent!({type:"item/completed",payload:{item:{type:"mcpToolCall",server:"codex_apps",tool:"gmail.read_thread",status:"completed",error:null,result:{content:[{type:"text",text:"ok"}]}}}});
+  return{threadId:"t",response:"Checked cleanly",events:[]};
+ }});
+ try{
+  expect((await messages.handle({channel:"api",profile:profile.id,text:"check mail"})).text).toBe("Checked cleanly");
+  expect(runtimeIssues(store)).toEqual([]);
+  kind="resources";
+  await expect(messages.handle({channel:"api",profile:profile.id,text:"check again"})).rejects.toThrow("ресурсов");
+  expect(runtimeIssues(store)[0]?.code).toBe("resources");
+ }finally{await messages.close();}
+});
