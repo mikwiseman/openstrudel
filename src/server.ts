@@ -151,7 +151,18 @@ export class HttpApi {
       if (!canManageAccount) throw clientsRefusal("owner_only");
       if (!this.clients) throw new HomeError("Обновите OpenStrudel на этом устройстве, чтобы обсуждать клиентов.", 501);
     }
-    return resolveMessageContext(body.context, { store: this.store, homeId: this.home.state.id, nodeId: this.home.state.nodeId, verifyClient: (ref: ClientRef) => this.clients!.verify(ref) });
+    return resolveMessageContext(body.context, {
+      store: this.store,
+      homeId: this.home.state.id,
+      nodeId: this.home.state.nodeId,
+      verifyClient: (ref: ClientRef) => this.clients!.verify(ref),
+      resolveProject: async (projectId: string) => {
+        if (!canManageAccount || !this.messages.appUpdater) return null;
+        const overview = await this.messages.appUpdater.overview().catch(() => null);
+        const app = overview?.apps.find(a => a.id === projectId);
+        return app ? { projectId: app.id, name: app.name, repo: app.repo, defaultBranch: app.defaultBranch ?? null, targets: (app.targets ?? []).map(t => t.name) } : null;
+      },
+    });
   }
 
   localCredential(): string | null { return this.token ?? null; }

@@ -615,7 +615,7 @@ describe("a failed edition says so in the chat it was meant for", () => {
       ["-100", "Не получилось подготовить «Неделя». Закончился лимит модели. Следующая попытка 30 сентября в 09:00."],
     ]);
     // The app notice carries the same reason; the private chat that was told is not told twice.
-    expect(store.listMessages(root.id)[0]?.text).toBe("Требует внимания · Telegram 123\nРасписание: Сводка дня\nЗадача не выполнена: Лимиты основной и резервных моделей исчерпаны. Запрос сохранён; повторите его после восстановления лимита.");
+    expect(store.listMessages(root.id)[0]?.text).toBe("Требует внимания · Owner\nРасписание: Сводка дня\nЗадача не выполнена: Лимиты основной и резервных моделей исчерпаны. Запрос сохранён; повторите его после восстановления лимита.");
     expect(owner[0]?.[1]).toBe("123");
   });
 
@@ -656,7 +656,23 @@ describe("a failed edition says so in the chat it was meant for", () => {
     await scheduler.tick(new Date("2026-09-27T06:00:01Z")); await begun;
     const request = store.findMessageByExternal("api", "schedule:" + scheduler.runs(team.id)[0]!.id)!;
     messages.cancel(team.id, request.id); await scheduler.idle();
-    expect(scheduler.runs(team.id)[0]?.status).toBe("failed");
+    expect(scheduler.runs(team.id).filter(r => r.status === "failed")).toHaveLength(1);
     expect(sent).toEqual([]);
+  });
+
+  it("keeps News reader groups free of failure cards while notifying the owner privately", async () => {
+    const { publishStory } = await import("../src/news.js");
+    const { scheduler, sent, owner, run, store, team } = failing(() => "FAILED: источник недоступен");
+    publishStory(store, team.id, {
+      storyId: "demo-story", edition: null, rank: null, section: "Модели", status: "Вышло",
+      title: "Пример новости", summary: "Короткое содержание.", body: "Полный текст.",
+      view: null, check: null, verification: "Проверено.", eventAt: null, change: null,
+      sources: [{ title: "Блог", url: "https://example.com/post", role: "Первоисточник", publishedAt: null }],
+      telegram: null, image: null, numbers: null, topics: null,
+    });
+    scheduler.save({ conversationId: team.id, name: "WAI News · свежие события", prompt: "Радар", cron: "5 * * * *", timezone: "Europe/Moscow", delivery: "telegram", telegramChatId: "-100" }, saved);
+    await run("2026-09-27T06:05:01Z");
+    expect(sent).toEqual([]);
+    expect(owner).toHaveLength(1);
   });
 });

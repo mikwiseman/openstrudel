@@ -90,4 +90,27 @@ describe("context attached to a main-chat message", () => {
       expect(seen[1]).not.toContain("Business client context");
     } finally { await messages.close(); store.close(); }
   });
+
+  it("resolves verified local and cross-Home project context and formats its prompt cleanly", async () => {
+    const store = new Store(":memory:");
+    try {
+      const local = await resolveMessageContext(
+        { type: "project", projectId: "aigid", name: "Untrusted", repo: "evil/repo" },
+        {
+          store, homeId: "home-a",
+          resolveProject: async (id) => id === "aigid" ? { projectId: "aigid", name: "AiGid", repo: "mikwiseman/aigid", defaultBranch: "main", targets: ["ios", "android"] } : null,
+        },
+      );
+      expect(local).toEqual({ type: "project", home: null, projectId: "aigid", name: "AiGid", repo: "mikwiseman/aigid", defaultBranch: "main", targets: ["ios", "android"] });
+      expect(contextPrompt(local)).toContain("Project context chosen by the owner");
+      expect(contextPrompt(local)).toContain("mikwiseman/aigid");
+
+      const remote = await resolveMessageContext(
+        { type: "project", home: { id: "conn-b", homeId: "home-b", name: "Wolf" }, projectId: "openramble", name: "OpenRamble", repo: "mikwiseman/openramble", targets: ["macos"] },
+        { store, homeId: "home-a" },
+      );
+      expect(remote).toMatchObject({ type: "project", home: { homeId: "home-b", name: "Wolf" }, projectId: "openramble", name: "OpenRamble" });
+      expect(contextPrompt(remote)).toContain("Wolf");
+    } finally { store.close(); }
+  });
 });

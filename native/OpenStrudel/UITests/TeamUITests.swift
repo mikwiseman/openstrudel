@@ -33,24 +33,30 @@ final class TeamUITests: XCTestCase {
         let state = try await read("/")
         let id: (String) throws -> String = { key in try XCTUnwrap(state[key] as? String) }
 
-        // 1. Home is the first screen: no tab bar, two words over two pages, and one way to write. It opens on today;
-        // a swipe changes the page, and so does its word.
+        // 1. Home is the first screen: no tab bar, three words over three pages (Team, News, Statistics), opening on Team.
         let home = app.descendants(matching: .any)["homeRoot"]
         XCTAssertTrue(home.waitForExistence(timeout: 40), app.debugDescription)
-        XCTAssertEqual(app.tabBars.count, 0, "What waits, Progress and Statistics open from the home itself")
-        let today = app.buttons["homePage-today"], team = app.buttons["homePage-team"]
-        XCTAssertTrue(today.waitForExistence(timeout: 10) && team.exists, app.debugDescription)
-        XCTAssertEqual([today.label, team.label], ["Сегодня", "Команда"])
-        XCTAssertTrue(today.isSelected && !team.isSelected, "The home opens on today")
-        XCTAssertTrue(app.staticTexts["homeDay"].exists, app.debugDescription)
+        XCTAssertEqual(app.tabBars.count, 0, "Team, News, and Statistics live on the home itself")
+        let team = app.buttons["homePage-team"], news = app.buttons["homePage-news"], stats = app.buttons["homePage-statistics"]
+        XCTAssertTrue(team.waitForExistence(timeout: 10) && news.exists && stats.exists, app.debugDescription)
+        XCTAssertEqual([team.label, news.label, stats.label], ["Команда", "Новости", "Статистика"])
+        XCTAssertTrue(team.isSelected && !news.isSelected && !stats.isSelected, "The home opens on Team")
         let composer = app.buttons["homeComposer"], search = app.buttons["openChats"]
         XCTAssertTrue(composer.waitForExistence(timeout: 10) && search.exists, app.debugDescription)
         XCTAssertFalse(app.textFields["Сообщение"].exists, "The home's capsule opens the composer; it is not a second one")
-        home.swipeLeft()
-        try await expectSelected(team)
-        XCTAssertTrue(composer.isHittable && search.isHittable, "The dock stands under both pages")
-        home.swipeRight()
-        try await expectSelected(today)
+        try await Task.sleep(for: .seconds(1))
+        capture("01-team", app)
+        news.tap()
+        try await expectSelected(news)
+        XCTAssertTrue(composer.isHittable && search.isHittable, "The dock stands under Team and News")
+        XCTAssertTrue(app.descendants(matching: .any)["newsLeadCard"].waitForExistence(timeout: 15), app.debugDescription)
+        try await Task.sleep(for: .seconds(2))
+        capture("02-news", app)
+        stats.tap()
+        try await expectSelected(stats)
+        XCTAssertTrue(app.descendants(matching: .any)["statisticsRoot"].waitForExistence(timeout: 15), app.debugDescription)
+        try await Task.sleep(for: .seconds(1))
+        capture("03-statistics", app)
         team.tap()
         try await expectSelected(team)
 
@@ -96,13 +102,10 @@ final class TeamUITests: XCTestCase {
         XCTAssertFalse(value(fresh).contains("Закреплено"))
         for _ in 0..<3 { home.swipeDown() }
         XCTAssertTrue(value(gardener).contains("Ждёт вас"), "A row whose employee has a card waiting says so")
-        today.tap()
-        try await expectSelected(today)
 
-        // 2b. What waits leads today's page, from every Home, the newest first. The second Home keeps two cards: a
+        // 2b. What waits leads the Team page, from every Home, the newest first. The second Home keeps two cards: a
         // promise with its day, then words that will leave, which are read on their page before anything is sent. The
-        // first Home has an employee whose run failed, which comes last. Each leaves when it is decided, and one calm
-        // sentence stays.
+        // first Home has an employee whose run failed, which comes last. Each leaves when it is decided.
         let count = app.buttons["needsCount"], readFirst = app.buttons["needRead"]
         XCTAssertTrue(count.waitForExistence(timeout: 20), app.debugDescription)
         try await expectLabel(count, says: "3")
@@ -142,24 +145,19 @@ final class TeamUITests: XCTestCase {
         XCTAssertEqual(app.buttons["openEmployeeDetails"].value as? String, "Репетитор")
         back(app)
         XCTAssertTrue(later.waitForExistence(timeout: 10), app.debugDescription); later.tap()
-        let calm = app.buttons["needsCalm"]
-        XCTAssertTrue(calm.waitForExistence(timeout: 10), app.debugDescription)
-        XCTAssertFalse(card.exists)
+        XCTAssertTrue(card.waitForNonExistence(timeout: 10), app.debugDescription)
         try await expect(failing, says: "Нужен вход в аккаунт модели")
         capture("home-calm", app)
 
-        // 3. Under what waits stands the paper: each desk under its name, the first with its lead and its picture.
-        // No tiles and no gauges: the polls are one quiet line, the limit a figure at the foot of the team.
-        _ = try newsRoute(app, rows[0])
-        XCTAssertTrue(app.buttons["todayLead"].waitForExistence(timeout: 20), app.debugDescription)
-        for gone in ["tile-next", "tile-checkIns", "tile-important", "tile-limit", "tile-progress"] { XCTAssertFalse(app.buttons[gone].exists, gone) }
-        // The picture comes from the fixture itself; give it a moment before the first look.
+        // 3. Unified News page: combines AI News and Startups with category filters, hero card, and 1-tap Story/Edition.
+        news.tap()
+        try await expectSelected(news)
+        XCTAssertTrue(app.descendants(matching: .any)["homeNews"].waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(app.descendants(matching: .any)["newsLeadCard"].waitForExistence(timeout: 20), app.debugDescription)
         try await Task.sleep(for: .seconds(2))
-        capture("home", app)
-        // What scrolls up closes into the paper before it reaches the words.
-        home.swipeUp(velocity: .slow)
-        capture("home-scrolled", app)
-        home.swipeDown()
+        capture("home-news", app)
+        team.tap()
+        try await expectSelected(team)
 
         // 4. A result lands while the home is in sight: its row says so within a few seconds.
         _ = try await read("/arrive")
@@ -242,21 +240,23 @@ final class TeamUITests: XCTestCase {
         XCTAssertTrue(app.scrollViews["newsToday"].waitForExistence(timeout: 10), app.debugDescription)
         back(app)
 
-        // 8a. A headline on today's page opens its story over its desk's paper, and the way back leads through it.
-        let headline = app.buttons["todayLead"]
-        bring(headline, in: app)
-        XCTAssertTrue(headline.label.contains("Клён 3"), headline.label)
-        headline.tap()
+        // 8a. On the News page, tapping the lead card opens its story directly, and the way back returns to News.
+        news.tap()
+        try await expectSelected(news)
+        let leadButton = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "Клён 3")).firstMatch
+        XCTAssertTrue(leadButton.waitForExistence(timeout: 15), app.debugDescription)
+        leadButton.tap()
         XCTAssertTrue(app.scrollViews["newsStory"].waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertTrue(app.buttons["makePost"].waitForExistence(timeout: 10), "A post is one press from a story")
         back(app)
         XCTAssertTrue(app.scrollViews["newsToday"].waitForExistence(timeout: 10), app.debugDescription)
         back(app)
-        try await expectSelected(today)
+        try await expectSelected(news)
+        team.tap()
+        try await expectSelected(team)
 
-        // 9. The second desk opens from its name, reads under it and its edition under the name it was given.
-        let startups = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label BEGINSWITH %@", "tile-desk:", "Startups")).firstMatch
-        XCTAssertTrue(startups.waitForExistence(timeout: 10), app.debugDescription); bring(startups, in: app); startups.tap()
+        // 9. The second desk opens from its row in Team, reads under its name and its edition under the name it was given.
+        open(rows[1], in: app)
         XCTAssertTrue(app.scrollViews["newsToday"].waitForExistence(timeout: 15), app.debugDescription)
         XCTAssertTrue(app.staticTexts["Стартапы за день"].waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertFalse(app.staticTexts["Утренний выпуск"].exists)
@@ -269,13 +269,9 @@ final class TeamUITests: XCTestCase {
         XCTAssertTrue(app.scrollViews["newsToday"].waitForExistence(timeout: 10), app.debugDescription)
         back(app)
 
-        // 10. Statistics opens from the foot of the team, which says the fullest limit as a figure; the limits in full
-        // are a step further. What waits and the recent results are one page behind today's lead.
-        let statistics = app.buttons["homeStatistics"]
-        XCTAssertTrue(statistics.waitForExistence(timeout: 20), app.debugDescription)
-        bring(statistics, in: app)
-        try await expectLabel(statistics, says: "68 %".replacingOccurrences(of: " ", with: "\u{a0}"))
-        statistics.tap()
+        // 10. Statistics lives directly on the third page of Home.
+        stats.tap()
+        try await expectSelected(stats)
         XCTAssertTrue(app.descendants(matching: .any)["statisticsRoot"].waitForExistence(timeout: 10), app.debugDescription)
         try await Task.sleep(for: .seconds(2))
         capture("statistics", app)
@@ -284,13 +280,9 @@ final class TeamUITests: XCTestCase {
         XCTAssertTrue(progress.waitForExistence(timeout: 10), app.debugDescription); progress.tap()
         XCTAssertTrue(app.descendants(matching: .any)["progressRoot"].waitForExistence(timeout: 10), app.debugDescription)
         capture("progress", app)
-        back(app); back(app)
-        bring(calm, in: app)
-        XCTAssertTrue(calm.waitForExistence(timeout: 10), app.debugDescription); calm.tap()
-        XCTAssertTrue(app.descendants(matching: .any)["insightsRoot"].waitForExistence(timeout: 10), app.debugDescription)
-        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "insight-")).firstMatch.waitForExistence(timeout: 15), app.debugDescription)
-        capture("insights", app)
         back(app)
+        team.tap()
+        try await expectSelected(team)
 
         // 10a. The evening polls are a place behind one quiet line of today's page: the day's answers with the people
         // side by side, what stands out, each question over the weeks, and the chat they live in.
@@ -383,7 +375,7 @@ final class TeamUITests: XCTestCase {
         XCTAssertTrue(app.buttons["openEmployeeDetails"].waitForExistence(timeout: 20), "The chat is open beside the home: " + app.debugDescription)
         XCTAssertTrue(app.buttons["openChats"].exists && !app.buttons["homeComposer"].exists, app.debugDescription)
         XCTAssertEqual(app.tabBars.count, 0)
-        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "tile-desk:")).firstMatch.waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(app.buttons["openNews"].waitForExistence(timeout: 20), app.debugDescription)
         try await Task.sleep(for: .seconds(2))
         capture("ipad-home-chat", app)
         // The desk's row sits lower in the one list now: it is brought above the search capsule before it is pressed.
@@ -551,11 +543,11 @@ final class TeamUITests: XCTestCase {
         return String(tile.identifier.dropFirst("tile-desk:".count))
     }
 
-    /// The phone's home has two pages, and the word over a page brings it in sight. Beside an open place there are no
-    /// pages and nothing to do.
+    /// The phone's home has three pages: Team, News, Statistics.
     @MainActor private func show(pageOf element: XCUIElement, in app: XCUIApplication) {
         let identifier = element.exists ? element.identifier : ""
-        let word = app.buttons["homePage-" + (identifier.hasPrefix("team") || identifier == "homeStatistics" ? "team" : "today")]
+        let pageName = identifier.hasPrefix("news") ? "news" : identifier.hasPrefix("statistics") ? "statistics" : "team"
+        let word = app.buttons["homePage-" + pageName]
         guard word.exists, !word.isSelected else { return }
         word.tap()
         _ = XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "selected == true"), object: word)], timeout: 5)

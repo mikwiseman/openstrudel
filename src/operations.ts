@@ -14,6 +14,8 @@ export function connectorOutcome(event:EngineEvent):ConnectorOutcome|undefined {
   const item=(event.payload as any)?.item;
   if(event.type!=="item/completed" || item?.type!=="mcpToolCall" || !["failed","completed"].includes(item.status))return;
   if(![item.server,item.tool].every(v=>typeof v==="string" && /^[a-zA-Z0-9_.:-]+$/.test(v)))return;
+  // Home's internal dynamic-tool bridge is not an external service connector.
+  if(item.server==="openstrudel_runtime")return;
   if(/user rejected MCP tool call/i.test(item.error?.message ?? ""))return;
   const failed=item.status==="failed" || Boolean(item.error) || item.result?.isError===true;
   // A startup failure precedes the tool itself. A later call reaching this
@@ -27,6 +29,17 @@ function connectorService(tool:string):string {
   if(tool.startsWith("codex_apps.gmail."))return "Gmail";
   if(tool.startsWith("unipile."))return "Unipile";
   return tool.split(".")[0]!;
+}
+
+function issueChatTitle(store:Store,conversationId:string):string {
+  const conversation=store.getConversation(conversationId);
+  const raw=conversation?.title?.trim();
+  if(raw && !/^Telegram \d+$/.test(raw))return raw;
+  const bound=store.telegramChats().find(chat=>chat.conversationId===conversationId);
+  const chatTitle=bound?.title?.trim();
+  if(chatTitle && !/^Telegram \d+$/.test(chatTitle))return chatTitle;
+  if(conversation?.profileId)return store.getProfile(conversation.profileId)?.name ?? "Чат";
+  return bound && Number(bound.chatId)>0 ? "Главный чат" : raw || "Чат";
 }
 
 /** Keep partial answers and unresolved action failures, but close recovered connections. */
@@ -45,7 +58,7 @@ export function reportConnectorIssues(store:Store,conversationId:string,messageI
   }
   const names=[...tools].sort(),connectionServers=Object.fromEntries([...connections].sort());
   if(JSON.stringify(names)===JSON.stringify(previous?.tools ?? []) && JSON.stringify(connectionServers)===JSON.stringify(previous?.connections ?? {}))return;
-  const title=(inbox ? task.taskName : store.getConversation(conversationId)?.title) ?? "Чат";
+  const title=(inbox ? task.taskName : issueChatTitle(store,conversationId)) ?? "Чат";
   if(!names.length){store.deleteSetting(key);return;}
   const added=names.filter(name=>!previous?.tools?.includes(name));
   const audience=inbox?correspondenceNoticeId(store):undefined;
@@ -54,7 +67,7 @@ export function reportConnectorIssues(store:Store,conversationId:string,messageI
   if(!added.length)return;
   const services=[...new Set(added.map(connectorService))].join(", ");
   const text=inbox ? `${title}\nНет подтверждения от сервиса ${services}. ${task.nextAction}`
-    : `Требует внимания · ${title}\nНе выполнен запрос к сервису: ${services}. Подробности — в исходном чате.`;
+    : `Требует внимания · ${title}\n${task.taskName?`Расписание: ${task.taskName}\n`:""}Не выполнен запрос к сервису: ${services}. Подробности — в исходном чате.`;
   return store.addMessage({conversationId:store.primaryConversation().id,channel:"api",direction:"outbound",kind:"notice",text,
     externalId:audience});
 }
@@ -128,7 +141,7 @@ export function reportIssue(store:Store,conversationId:string,messageId:string,c
   const correspondence=task.scope?.startsWith("correspondence:")===true;
   // Provider errors can quote private correspondence. Only the local cause and event metadata belong in a notice.
   if(correspondence)detail=undefined;
-  const title=correspondence ? task.taskName! : conversation.title ?? "Чат";
+  const title=correspondence ? task.taskName! : issueChatTitle(store,conversationId);
   const root=store.primaryConversation(),last=previous ? JSON.parse(previous) as RuntimeIssue : null;
   const audience=correspondence?correspondenceNoticeId(store):undefined;
   store.setSetting(key,JSON.stringify({conversationId,messageId,title,code,detail,scope:task.scope,taskName:task.taskName,audience,time:new Date().toISOString()}));

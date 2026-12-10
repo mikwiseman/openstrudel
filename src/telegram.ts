@@ -1078,6 +1078,7 @@ export class TelegramAdapter {
     this.activeChats.set(chatId, (this.activeChats.get(chatId) ?? 0) + 1);
     const stopTyping = contextOnly ? () => {} : this.startTyping(chatId, message.message_thread_id);
     const externalId = chatId + ":" + String(message.message_id), author = [message.from?.first_name,message.from?.last_name].filter(Boolean).join(" ") || undefined;
+    const originalText = text;
     let received = false;
     const prepared=(this.preparations.get(chatId) ?? Promise.resolve({text:""})).catch(()=>({text:""})).then(async()=>{
       if (!this.authorizedSender(chatId,message.from?.id)) return {text:""};
@@ -1087,9 +1088,25 @@ export class TelegramAdapter {
       // A restricted turn reads text and speech only. In a protected audience nothing is downloaded or
       // transcribed unless the message addresses the bot, and photos or other files are never fetched.
       if (protectedAudience && (contextOnly || !speech)) return {text};
+      const groupOversizedNote = () => {
+        const label = message.video ? "Видео" : message.video_note ? "Видеосообщение" : message.voice ? "Голосовое" : message.audio ? "Аудио" : message.document?.file_name ? `Файл «${message.document.file_name}»` : "Файл";
+        return `[${label} больше 20 МБ не загружено — лимит Telegram Bot API 20 МБ]`;
+      };
+      // Telegram Bot API refuses files over 20 MB. In a group chat, keep the event as context instead of failing and paging the owner.
+      if (Number(chatId) < 0 && (media.file_size ?? 0) > 20_000_000) {
+        return { text: [text, groupOversizedNote()].filter(Boolean).join("\n"), oversizedGroupMedia: true };
+      }
       const cached = speech ? this.store.getSetting("telegram.transcript." + update.update_id) : null;
       if (cached && protectedAudience) return { text: [text, cached].filter(Boolean).join("\n"), transcript: cached };
-      const {bytes,path}=await this.downloadTelegramFile(media);
+      let bytes: Uint8Array, path: string;
+      try {
+        ({bytes,path}=await this.downloadTelegramFile(media));
+      } catch (error) {
+        if (Number(chatId) < 0 && error instanceof Error && /20 МБ|file is too big/i.test(error.message)) {
+          return { text: [text, groupOversizedNote()].filter(Boolean).join("\n"), oversizedGroupMedia: true };
+        }
+        throw error;
+      }
       const id=telegramUploadId(chatId,message.message_id,media.file_id);
       const name=message.video_note ? "video-note.mp4" : message.voice ? "voice.ogg" : message.audio ? message.audio.file_name ?? "audio."+(path.split(".").at(-1) ?? "mp3") : message.video ? message.video.file_name ?? "video.mp4" : message.document?.file_name ?? "photo.jpg";
       const mimeType=message.video_note ? "video/mp4" : message.voice ? message.voice.mime_type ?? "audio/ogg" : message.audio ? message.audio.mime_type ?? "application/octet-stream" : message.video ? message.video.mime_type ?? "video/mp4" : message.document ? message.document.mime_type ?? "application/octet-stream" : "image/jpeg";
@@ -1153,7 +1170,8 @@ export class TelegramAdapter {
       ...cardAnswer || waitingCard ? { cardReply: true } : {},
       // A person who dictates sends words, not a file: the recording that was heard is the message's only upload. A video is a file first.
       ...input.transcript && (message.voice || message.audio || message.video_note) ? { dictated: true } : {} };
-    if (contextOnly) {
+    const passiveOversized = Boolean(input.oversizedGroupMedia) && Number(chatId) < 0 && !replyToBot && !mentioned && !originalText;
+    if (contextOnly || passiveOversized) {
       await this.messages.submit({ ...submission, contextOnly:true });
       this.store.markTelegramUpdate(update.update_id); return;
     }

@@ -153,6 +153,8 @@ export interface CodexEngine {
       project?: import("./projects.js").ProjectTurn;
       /** A schedule started this turn. */
       scheduled?: boolean;
+      /** Set by the Home for unattended work when the owner reserves reply drafts for interactive requests. */
+      disableReplyDrafts?: boolean;
       /** Trusted, set only by MessageService: a new session that is never resumed. No saved thread is read or written
        * back on any provider. Codex also stores no rollout of it, so it never becomes a native memory. */
       ephemeral?: boolean;

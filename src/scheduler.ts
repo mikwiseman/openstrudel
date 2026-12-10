@@ -14,6 +14,7 @@ import { dailyMetricsCard } from "./daily-metrics-card.js";
 import { readStatistics } from "./statistics.js";
 import { homeName, statisticsCard } from "./statistics-card.js";
 import { accessOwners } from "./telegram-tools.js";
+import { newsStamp } from "./news.js";
 import { AttentionTriageStore } from "./triage.js";
 
 export interface ScheduleInput {
@@ -409,6 +410,9 @@ export class Scheduler {
     const now = new Date(run.scheduled_for), key = "schedule.failure_told." + run.id, today = localDate(now, run.timezone);
     if (this.store.getSetting(key) === today) return;
     const owner = accessOwners(this.store).includes(chat);
+    // Keep News reader groups pure news: never post schedule failure cards into a News group;
+    // the owner still receives a single private notice via reportProblem.
+    if (!owner && newsStamp(this.store, String(run.conversation_id)) != null) return;
     const why = owner ? reason.trim().slice(0, 300).replace(/([^.!?])$/, "$1.")
       : code === "account" && /лимит/i.test(reason) ? "Закончился лимит модели." : failureWords[code] ?? "Задача завершилась с ошибкой.";
     const next = (this.store.db.prepare("SELECT MIN(next_run_at) AS at FROM schedules WHERE enabled=1 AND (id=? OR backup_of=?)").get(run.id, run.id) as { at: string | null }).at;

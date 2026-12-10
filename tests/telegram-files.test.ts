@@ -240,3 +240,38 @@ it("replies to the confirmed PDF when overlapping private requests produce the s
   expect(sent.slice(-2).map(s=>s.method)).toEqual(["sendMessage","sendDocument"]);
   expect(sent.at(-2)!.body.reply_parameters).toBeUndefined();
 });
+
+it("records oversized passive group media as context without failing or paging the owner",async()=>{
+  const root=mkdtempSync(resolve(tmpdir(),"strudel-telegram-group-20mb-"));
+  const prompts:string[]=[];
+  const runtime=new OpenStrudelRuntime({rootDirectory:root,dbPath:":memory:",startTelegram:false,engine:{async run(input){prompts.push(input);return {threadId:"t",response:"Учёл.",events:[]};}}});
+  runtime.store.linkTelegramChat({chatId:"42",title:"Owner",allowedSenders:["42"]});
+  runtime.store.linkTelegramChat({chatId:"-1001",title:"WAI HQ",allowedSenders:["42","77"]});
+  runtime.store.connectTelegramGroup("-1001");
+  const sent:Array<{method:string;body:any}>=[];
+  vi.stubGlobal("fetch",vi.fn(async(url:string,init?:RequestInit)=>{
+    const method=url.split("/").at(-1)!;
+    if(method!=="sendChatAction") sent.push({method,body:init?.body instanceof FormData?init.body:JSON.parse(String(init?.body))});
+    return Response.json({ok:true,result:{message_id:sent.length+1}});
+  }));
+  const {TelegramAdapter}=await import("../src/telegram.js");
+  const {runtimeIssues}=await import("../src/operations.js");
+  const adapter=new TelegramAdapter("123:test",runtime.store,runtime.messages);
+  runtime.messages.telegram=adapter;
+  try {
+    // Unaddressed >20 MB video drop in a group: stays quiet context, never fails or pages owner.
+    await adapter.processUpdate({update_id:10,message:{message_id:50,from:{id:77,first_name:"Grisha"},chat:{id:-1001,type:"supergroup",title:"WAI HQ"},video:{file_id:"bigvid",file_size:35_000_000}}});
+    expect(prompts).toEqual([]);
+    expect(runtimeIssues(runtime.store)).toEqual([]);
+    expect(sent).toEqual([]);
+    const stored=runtime.store.findMessageByExternal("telegram","-1001:50");
+    expect(stored?.status).toBe("completed");
+    expect(stored?.text).toContain("больше 20 МБ");
+    // Captioned >20 MB file in a group: hands the caption + note to the employee cleanly, still no owner outage.
+    await adapter.processUpdate({update_id:11,message:{message_id:51,from:{id:77,first_name:"Grisha"},chat:{id:-1001,type:"supergroup",title:"WAI HQ"},caption:"Вот запись",document:{file_id:"bigdoc",file_name:"demo.mp4",file_size:35_000_000}}});
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0]).toContain("Вот запись");
+    expect(prompts[0]).toContain("demo.mp4");
+    expect(runtimeIssues(runtime.store)).toEqual([]);
+  } finally {adapter.stop();await runtime.stop();rmSync(root,{recursive:true,force:true});}
+});

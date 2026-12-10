@@ -995,7 +995,7 @@ struct ClientSource: Codable, Hashable {
 /// messages sent before Clients left the app, a business client. The Home verifies a client against its source and resolves this Home's own quotes itself; another
 /// Home's quote travels only as bounded text with that Home's identity. Nothing here grants a tool.
 struct ChatContext: Codable, Hashable {
-    enum Kind: String, Codable { case client, message, story }
+    enum Kind: String, Codable { case client, message, story, project }
     /// Where a quote came from: the app's connection, that Home's canonical id, the node holding the record when it is
     /// not the chat's own, and the name the owner knows the device by.
     struct Home: Codable, Hashable { let id: String; let homeId: String; var nodeId: String? = nil; let name: String }
@@ -1012,6 +1012,10 @@ struct ChatContext: Codable, Hashable {
     var conversationId: String? = nil
     var messageId: String? = nil
     var storyId: String? = nil
+    var projectId: String? = nil
+    var repo: String? = nil
+    var defaultBranch: String? = nil
+    var targets: [String]? = nil
     var title: String? = nil
     var author: String? = nil
     var date: String? = nil
@@ -1026,22 +1030,28 @@ struct ChatContext: Codable, Hashable {
         ChatContext(type: .story, home: home, conversationId: version.conversationId, messageId: version.id, storyId: version.story?.id, title: version.story?.title,
                     quote: home == nil ? nil : String([version.story?.title, version.story?.summary, version.story?.body].compactMap { $0 }.joined(separator: "\n\n").prefix(1500)))
     }
+    static func project(_ item: HomeProject, home: Home? = nil) -> ChatContext {
+        ChatContext(type: .project, name: item.project.name, home: home, projectId: item.project.id, repo: item.project.repo,
+                    defaultBranch: item.project.defaultBranch, targets: item.project.targets.map(\.name), title: item.project.name)
+    }
 
     var symbol: String {
         switch type {
         case .client: "person.crop.square"
         case .message: "text.quote"
         case .story: "newspaper"
+        case .project: "shippingbox.fill"
         }
     }
     /// The one line that names the context: on the chip, and over the sent message.
     var label: String {
-        let subject = (type == .client ? name : title)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let subject = (type == .client || type == .project ? (name ?? title) : title)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let origin = home.map { " · " + $0.name } ?? ""
         switch type {
         case .client: return L("Клиент") + " · " + subject
         case .message: return L("Из переписки") + (subject.isEmpty ? "" : " · " + subject) + origin
         case .story: return L("Новость") + (subject.isEmpty ? "" : " · " + subject) + origin
+        case .project: return L("Проект") + (subject.isEmpty ? "" : " · " + subject) + origin
         }
     }
 }

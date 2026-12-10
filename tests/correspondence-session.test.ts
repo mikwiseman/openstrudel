@@ -129,3 +129,34 @@ it("triages correspondence on a lighter model first, skips Astra on NO_REPLY, es
   expect(calls[3]!.options.model).toBe("gpt-6.2-sol");
   expect(calls[4]!.options.model).toBe("gpt-6.2-astra");
 });
+
+it("keeps drafting interactive across a morning job, background operations and inbox triage", async () => {
+  vi.useFakeTimers();
+  const root = mkdtempSync(join(tmpdir(), "openstrudel-manual-replies-"));
+  const store = new Store(":memory:"), conversationId = store.primaryConversation().id;
+  const calls: Array<{input: string; options: any}> = [];
+  const messages = new MessageService(store, { async run(input, options) {
+    calls.push({input, options});
+    return { threadId: "session", response: input.includes("Read-only triage") ? "ESCALATE" : "NO_REPLY", events: [] };
+  } }, root);
+  const worker = new Correspondence(store, messages);
+  cleanup.push(() => rmSync(root, {recursive:true, force:true}), () => store.close(), () => messages.close(), () => worker.stop());
+  const token = "a-private-source-token-with-32-characters";
+  const configured = configureCorrespondence(store, true, { enabled:true, conversationId, calendarId:"owner@example.com", defaultDurationMinutes:60,
+    sources:[{id:"gmail",provider:"gmail",accountId:"owner",space:"both",token}], drafts:{ownerTelegram:null}, automaticDrafts: false });
+  expect(configured.automaticDrafts).toBe(false);
+  expect(worker.status(true).automaticDrafts).toBe(false);
+  store.setSetting("correspondence.triageModel", JSON.stringify({provider:"chatgpt",model:"gpt-6.2-sol",serviceTier:"default"}));
+  worker.start();
+  await messages.handle({channel:"api", conversationId, scheduled:true, text:"Morning check"});
+  await messages.handle({channel:"api", conversationId, byOwner:true, externalId:"operations:morning", text:"Check replies"});
+  worker.receive(correspondenceSource(store,"gmail","Bearer "+token),{id:"one",threadId:"thread",type:"message.new",occurredAt:new Date().toISOString()});
+  await vi.advanceTimersByTimeAsync(180_000); await worker.idle();
+  await messages.handle({channel:"api", conversationId, byOwner:true, text:"Make a Gmail reply draft"});
+  expect(calls.map(c => Boolean(c.options.disableReplyDrafts))).toEqual([true,true,true,true,false]);
+  expect(calls[2]!.input).toContain("Read-only triage");
+  expect(calls[3]!.input).toContain("Do not draft");
+  expect(calls[3]!.input).toContain("Capture confirmed");
+  expect(calls[3]!.input).not.toMatch(/Draft first|Save the draft|saved draft|purpose=draft/);
+  expect(calls[3]!.options.tools.definitions.some((t: any) => t.name === "correspondence_question")).toBe(false);
+});

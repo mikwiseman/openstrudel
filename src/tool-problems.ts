@@ -43,11 +43,18 @@ export function toolProblem(event:EngineEvent):ProblemCode|undefined {
   if(item.type==="dynamicToolCall" && item.success===false)return infrastructureProblem(JSON.stringify(item.contentItems));
 }
 
-export function toolRecovered(event:EngineEvent):boolean {
+export function toolRecovered(event:EngineEvent, problem?:ProblemCode):boolean {
   const item=(event.payload as any)?.item;
   if(event.type!=="item/completed" || !item || toolProblem(event))return false;
   if(item.type==="commandExecution")return item.exitCode===0;
-  return item.type==="functionCallOutput" && item.name==="exec" && execOutcomes(item).some(o=>o.success);
+  if(item.type==="functionCallOutput" && item.name==="exec")return execOutcomes(item).some(o=>o.success);
+  // A working MCP or runtime tool call clears tool-launch failures (e.g., an optional CLI check returning command not found),
+  // but does not prove local sandbox resource exhaustion recovered.
+  if(problem!=="resources") {
+    if(item.type==="mcpToolCall")return item.status==="completed" && !item.error && item.result?.isError!==true;
+    if(item.type==="dynamicToolCall")return item.success===true;
+  }
+  return false;
 }
 
 /** A failed run's cause as a client words it in its own language. The account's two cases stand apart: each has its own way out. */
