@@ -110,6 +110,20 @@
     .news-lightbox { position: fixed; inset: 0; z-index: 90; background: rgba(20, 20, 19, 0.88); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; cursor: zoom-out; }
     .news-lightbox img { max-width: min(1080px, 94vw); max-height: 82vh; object-fit: contain; border-radius: var(--radius-control); background: #F7F4EE; }
     .news-lightbox-cap { color: #F7F4EE; font: var(--t-note); text-align: center; max-width: 720px; }
+    .news-search-bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: var(--radius-control); background: var(--soft); border-bottom: 1.5px solid var(--edge); }
+    .news-search-bar:focus-within { border-bottom-color: var(--ink); }
+    .news-search-bar input { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--ink); font: var(--t-body); outline: none; }
+    .news-search-bar input::placeholder { color: var(--grey); }
+    .news-cat-count { margin-left: 5px; opacity: .65; font-variant-numeric: tabular-nums; }
+    .news-numbers-strip { display: flex; flex-wrap: wrap; gap: 8px; }
+    .news-num-tile { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: var(--radius-control); background: var(--page); min-width: 112px; }
+    .news-num-val { font: var(--t-label); color: var(--ink); font-variant-numeric: tabular-nums; }
+    .news-num-lbl { font: var(--t-meta); color: var(--grey); }
+    .news-take-card { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: var(--radius-control); background: var(--page); box-shadow: inset 3px 0 0 var(--blue); }
+    .news-take-kicker { font: var(--t-cap); letter-spacing: .04em; text-transform: uppercase; color: var(--blue); }
+    .news-take-body { font: var(--t-note); color: var(--ink); line-height: 1.45; }
+    .news-check-card { display: flex; flex-direction: column; gap: 3px; padding: 8px 12px; border-radius: var(--radius-control); background: var(--page); box-shadow: inset 3px 0 0 var(--yellow); }
+    .news-check-kicker { font: var(--t-cap); letter-spacing: .04em; text-transform: uppercase; color: var(--grey); }
     .news-view-line { display: flex; gap: 6px; font: var(--t-note); color: var(--ink); }
     .news-view-line::before { content: '→'; color: var(--blue); font-weight: 700; flex: none; }
     .composer-context { flex: 1 0 100%; display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-1) 0; }
@@ -498,7 +512,7 @@
   <script src="/markdown.js"></script>
   <script src="/agent-characters.js"></script>
   <script>const $ = (id) => document.getElementById(id);
-    const state = { profiles: [], selected: null, view: 'chat', projectsData: null, projectsFilter: 'all', activeProjectId: null, newsStories: [], newsCategory: 'all', statsData: null, statsPeriod: 'day', statsChosen: null, draftContext: null, messages: [], pending: [], attachments: [], sendMode: 'steer', telegram: null, loading: false };
+    const state = { profiles: [], selected: null, view: 'chat', projectsData: null, projectsFilter: 'all', activeProjectId: null, newsStories: [], newsCategory: 'all', newsQuery: '', statsData: null, statsPeriod: 'day', statsChosen: null, draftContext: null, messages: [], pending: [], attachments: [], sendMode: 'steer', telegram: null, loading: false };
     const ICONS = {
       plus: ['M10 4.5v11M4.5 10h11'],
       projects: ['M3.5 6.5 10 3l6.5 3.5L10 10 3.5 6.5Z', 'M3.5 10 10 13.5 16.5 10', 'M3.5 13.5 10 17l6.5-3.5'],
@@ -1162,10 +1176,23 @@
     $('statistics-door').onclick = () => { state.view = 'statistics'; syncView(); void loadStatistics(false); };
     function newsCategoryOf(story) {
       const sec = (story.section || '').toLowerCase(), st = (story.status || '').toLowerCase();
-      if (st === 'разбор' || st === 'analysis' || st === 'deep dive') return 'analysis';
-      if (/стартап|запуск|деньги|рынк|радар|startup|launch|funding|money|market|deal/.test(sec) || ['запуск','раунд','launch','funding','round','demo day','находка'].includes(st)) return 'startups';
-      if (/инструмент|агент|код|tool|agent|dev|code/.test(sec)) return 'tools';
-      return 'ai';
+      if (st === 'разбор' || st === 'analysis' || st === 'deep dive' || /интервью|разбор|политик|правил|безопасн|interview|policy|safety|trend|analysis/.test(sec)) return 'analysis';
+      if (/робот|медиа|видео|голос|музык|аудио|robot|media|voice|video|audio|music|image|hardware/.test(sec)) return 'robotics';
+      if (/стартап|запуск|радар|startup|launch/.test(sec) || ['запуск','launch','demo day','находка','demo'].includes(st)) return 'startups';
+      if (/деньги|рынк|финанс|чип|вычисл|люди|компан|funding|money|market|deal|chip|compute|people|compan/.test(sec) || ['раунд','funding','round'].includes(st)) return 'funding';
+      if (/инструмент|агент|код|разраб|tool|agent|dev|code/.test(sec)) return 'tools';
+      return 'models';
+    }
+    function newsMatchesCategory(story, cat) {
+      if (cat === 'all') return true;
+      if (cat === 'top') return Boolean(story?.telegram || story?.rank != null);
+      return newsCategoryOf(story) === cat;
+    }
+    function newsMatchesQuery(story, q) {
+      if (!q) return true;
+      const needle = q.toLowerCase();
+      const hay = [story?.title, story?.summary, story?.view, story?.section, story?.status, ...(story?.topics || []), ...(story?.sources || []).map(x => x.title)].filter(Boolean).join(' ').toLowerCase();
+      return hay.includes(needle);
     }
     async function loadNews(quiet = true) {
       try {
@@ -1187,7 +1214,7 @@
             if (!prev || (m.createdAt || '') >= (prev.createdAt || '')) byId.set(m.story.id, { ...m, deskName: item.profile.name });
           }
         }
-        state.newsStories = [...byId.values()].sort((a, b) => ((a.story.rank ?? 999) - (b.story.rank ?? 999)) || String(b.createdAt).localeCompare(String(a.createdAt)));
+        state.newsStories = [...byId.values()].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)) || ((a.story.rank ?? 999) - (b.story.rank ?? 999)));
         const badge = $('news-door-badge');
         badge.hidden = !state.newsStories.length;
         if (state.newsStories.length) badge.textContent = String(state.newsStories.length);
@@ -1195,22 +1222,51 @@
       } catch (e) { if (!quiet) notify(e.message, true); }
     }
     function renderNews() {
-      const root = $('news-view'); root.replaceChildren();
+      const root = $('news-view');
+      const hadSearchFocus = document.activeElement?.id === 'news-search-input';
+      const selStart = hadSearchFocus ? document.activeElement.selectionStart : null;
+      root.replaceChildren();
       const head = element('div', '', 'projects-head'), tb = element('div');
       tb.append(element('h1', t("Новости")), element('p', t("Единая лента событий, запусков и раундов")));
       const refreshBtn = element('button', t("Обновить"), 'secondary'); refreshBtn.onclick = () => void loadNews(false);
       head.append(tb, refreshBtn); root.append(head);
-      const cats = [['all', t("Все")], ['ai', t("Модели")], ['tools', t("Инструменты")], ['startups', t("Стартапы и раунды")], ['analysis', t("Разборы")]]
-        .filter(([k]) => k === 'all' || state.newsStories.some(m => newsCategoryOf(m.story) === k));
+      const searchWrap = element('div', '', 'news-search-bar');
+      const searchInput = document.createElement('input');
+      searchInput.id = 'news-search-input';
+      searchInput.type = 'search';
+      const isRu = i18n.language === 'ru';
+      searchInput.placeholder = isRu ? 'Поиск по новостям, стартапам и темам…' : 'Search news, startups, topics…';
+      searchInput.value = state.newsQuery || '';
+      searchInput.oninput = () => { state.newsQuery = searchInput.value; renderNews(); };
+      searchWrap.append(searchInput);
+      root.append(searchWrap);
+      const q = (state.newsQuery || '').trim();
+      const searched = state.newsStories.filter(m => newsMatchesQuery(m.story, q));
+      const catDefs = [
+        ['all', t("Все")],
+        ['top', isRu ? 'Топ' : 'Top'],
+        ['models', isRu ? 'Модели и наука' : 'Models & Research'],
+        ['tools', isRu ? 'Инструменты' : 'Tools & Agents'],
+        ['startups', isRu ? 'Стартапы' : 'Startups & Launches'],
+        ['funding', isRu ? 'Деньги и рынки' : 'Funding & Markets'],
+        ['robotics', isRu ? 'Роботы и медиа' : 'Robotics & Media'],
+        ['analysis', isRu ? 'Разборы и интервью' : 'Deep Dives & Policy'],
+      ];
+      const cats = catDefs
+        .map(([k, label]) => [k, label, searched.filter(m => newsMatchesCategory(m.story, k)).length])
+        .filter(([k, , cnt]) => k === 'all' || cnt > 0);
       if (cats.length > 1) {
+        if (!cats.some(([k]) => k === state.newsCategory)) state.newsCategory = 'all';
         const bar = element('div', '', 'projects-filters');
-        for (const [k, label] of cats) {
-          const b = element('button', label); b.type = 'button'; b.setAttribute('aria-pressed', String(state.newsCategory === k));
+        for (const [k, label, cnt] of cats) {
+          const b = document.createElement('button'); b.type = 'button'; b.setAttribute('aria-pressed', String(state.newsCategory === k));
+          b.append(document.createTextNode(label));
+          if (cnt > 0) b.append(element('span', String(cnt), 'news-cat-count'));
           b.onclick = () => { state.newsCategory = k; renderNews(); }; bar.append(b);
         }
         root.append(bar);
       }
-      const list = state.newsStories.filter(m => state.newsCategory === 'all' || newsCategoryOf(m.story) === state.newsCategory);
+      const list = searched.filter(m => newsMatchesCategory(m.story, state.newsCategory));
       const grid = element('div', '', 'projects-grid');
       if (!list.length) {
         const empty = element('div', '', 'project-card');
@@ -1268,12 +1324,31 @@
         card.append(element('div', [s.section, s.status, s.sources?.[0]?.title].filter(Boolean).join(' · '), 'project-card-repo'));
         card.append(element('h3', s.title, 'project-card-title'));
         if (s.numbers?.length) {
-          const chips = element('div', '', 'project-chips');
-          for (const n of s.numbers.slice(0, 3)) chips.append(element('span', n.value + ' — ' + n.label, 'chip'));
-          card.append(chips);
+          const strip = element('div', '', 'news-numbers-strip');
+          for (const n of s.numbers.slice(0, 4)) {
+            const tile = element('div', '', 'news-num-tile');
+            tile.append(element('div', n.value, 'news-num-val'), element('div', n.label, 'news-num-lbl'));
+            strip.append(tile);
+          }
+          card.append(strip);
         }
         if (s.summary) card.append(element('div', s.summary));
-        if (s.view) card.append(element('div', s.view, 'news-view-line'));
+        if (s.view) {
+          const take = element('div', '', 'news-take-card');
+          take.append(
+            element('div', isRu ? 'Взгляд · проверка фактов' : 'Take · reality check', 'news-take-kicker'),
+            element('div', s.view, 'news-take-body')
+          );
+          card.append(take);
+        }
+        if (s.check) {
+          const chk = element('div', '', 'news-check-card');
+          chk.append(
+            element('div', isRu ? 'Открытый вопрос' : 'Open question', 'news-check-kicker'),
+            element('div', s.check, 'news-take-body')
+          );
+          card.append(chk);
+        }
         const actions = element('div', '', 'project-actions');
         for (const src of (s.sources || []).slice(0, 3)) {
           const a = element('a', src.title || 'Source', 'secondary'); a.href = src.url; a.target = '_blank'; a.rel = 'noreferrer'; actions.append(a);
@@ -1286,6 +1361,10 @@
         actions.append(discussBtn); card.append(actions); grid.append(card);
       });
       root.append(grid);
+      if (hadSearchFocus) {
+        const el = $('news-search-input');
+        if (el) { el.focus(); if (selStart != null) el.setSelectionRange(selStart, selStart); }
+      }
     }
     async function loadStatistics(quiet = true) {
       try {

@@ -102,21 +102,50 @@ struct QuietLine: View {
     }
 }
 
-/// The desk's own conclusion, set apart by one arrow in the signal colour.
+/// Dedicated Bauspiel Editorial Take & Reality Check block: flat warm plane with a 3 pt Blue leading bar
+/// separating the desk's cross-source opinion & BS-check cleanly from the factual news above.
+struct BauspielTakeCard: View {
+    let text: String
+    var surface: Color = Bauspiel.Palette.soft
+    var limit: Int? = nil
+    var compact = false
+
+    var body: some View {
+        let ru = Locale.preferredLanguages.first?.hasPrefix("ru") == true
+        HStack(alignment: .top, spacing: 10) {
+            RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                .fill(Bauspiel.Palette.blue)
+                .frame(width: 3)
+            VStack(alignment: .leading, spacing: compact ? 3 : 4) {
+                Text(ru ? "ВЗГЛЯД · ПРОВЕРКА ФАКТОВ" : "TAKE · REALITY CHECK")
+                    .bauspiel(Bauspiel.Typography.smallLabel)
+                    .foregroundStyle(Bauspiel.Palette.blue)
+                Text(text)
+                    .bauspiel(compact ? Bauspiel.Typography.meta : Bauspiel.Typography.note)
+                    .foregroundStyle(Bauspiel.Palette.ink)
+                    .lineLimit(limit)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, compact ? 10 : 12)
+        .padding(.vertical, compact ? 8 : 10)
+        .background(surface, in: RoundedRectangle(cornerRadius: Bauspiel.Radius.block, style: .continuous))
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// The desk's own conclusion & BS-check, set in a crisp Bauspiel Take card.
 struct ViewLine: View {
     let text: String
     var limit: Int? = nil
     @Environment(\.newsWords) private var words
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            // A symbol, so it points the other way in a language that reads from the right.
-            Image(systemName: "arrow.forward").imageScale(.small).fontWeight(.semibold).foregroundStyle(AppTheme.signalText).accessibilityHidden(true)
-            Text(text).lineLimit(limit).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-        }
-        .font(AppTypography.reading).lineSpacing(AppTypography.readingLineSpacing)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(words("Наш взгляд") + ": " + text)
+        BauspielTakeCard(text: text, surface: Bauspiel.Palette.soft, limit: limit)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(words("Наш взгляд") + ": " + text)
     }
 }
 
@@ -1095,6 +1124,28 @@ private struct NewsArticle: View {
                     .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                 if item.developments.count > 1, let change = item.newest.story?.change { development(item.newest, change).padding(.top, 14) }
                 if let view = story.view { ViewLine(text: view).padding(.top, 14) }
+                if let check = story.check, !check.isEmpty {
+                    let ru = Locale.preferredLanguages.first?.hasPrefix("ru") == true
+                    HStack(alignment: .top, spacing: 10) {
+                        RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                            .fill(Bauspiel.Palette.yellow)
+                            .frame(width: 3)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(ru ? "ОТКРЫТЫЙ ВОПРОС" : "OPEN QUESTION")
+                                .bauspiel(Bauspiel.Typography.smallLabel)
+                                .foregroundStyle(Bauspiel.Palette.grey)
+                            Text(check)
+                                .bauspiel(Bauspiel.Typography.note)
+                                .foregroundStyle(Bauspiel.Palette.ink)
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .padding(.horizontal, 12).padding(.vertical, 10)
+                    .background(Bauspiel.Palette.soft, in: RoundedRectangle(cornerRadius: Bauspiel.Radius.block, style: .continuous))
+                    .padding(.top, 10)
+                }
                 if let numbers = story.numbers, !numbers.isEmpty { NewsNumbers(numbers: numbers).padding(.top, 22) }
                 if !links.isEmpty {
                     Capsules {

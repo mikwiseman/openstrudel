@@ -21,15 +21,21 @@ CLI: `python3 .agents/skills/wai-news/scripts/news/wai-news.py --state wai-news/
   `for u in URL1 URL2; do echo "$u"; curl -sL --max-time 15 -A "Mozilla/5.0" "$u" | grep -oiE '<meta[^>]+(og:image|twitter:image)[^>]*>' | head -2; done`
   Only use direct `https://` **JPG, PNG, or WebP** URLs. NEVER pass `.avif`, `.svg`, `.mp4`, `.webm`, logos, avatars, placeholders, or Telegram CDN URLs (`t.me`, `telesco.pe`, `telegram-cdn.org`).
 
-## Illustrate (Multi-Image Bauhaus Editorial Visuals via Built-in `image_gen`)
+## Illustrate (OpenStrudel / OpenRamble Bauspiel Bauhaus Visuals via Built-in `image_gen`)
 
-For every breaking card (`telegram: "card"` or `"alert"`) and top Morning Digest leads:
-- Produce **2 to 3 purposeful visuals** so the reader understands the entire story in 3 seconds:
-  1. Real source photo/screenshot/chart (when strong) OR built-in `image_gen` Bauhaus editorial cover graphic.
-  2. Built-in `image_gen` **"At-a-Glance" infographic / comparison / architecture diagram** (3–6 short English labels + bold headline numbers; zero tiny walls of text).
-  3. Optional 3rd visual (secondary real chart/screenshot or 3-step timeline/flow) when it genuinely clarifies the story.
-- Style for every `image_gen` prompt: warm archival cream paper `#F7F4EE`, deep matte black ink `#141413`, bold Swiss geometric sans typography, strict Bauhaus accents (`#1543E0` Cobalt Blue, `#E03A1E` Vermilion Red, `#E8B014` Ochre Yellow), flat editorial print aesthetic, generous whitespace, zero 3D AI-slop, zero neon, zero clutter.
-- Pass `image_gen`'s exact `savedPath` directly in `publish_story`'s `images: [{ path, url, caption }]` array (OpenStrudel ingests it durably from `$CODEX_HOME/generated_images/...` and uploads all 2–3 images as one native Telegram photo album + swipeable app gallery).
+For every Telegram breaking card (`telegram: "card"` or `"alert"`) and top Morning Digest leads:
+- Produce **2 cohesive visuals** (or **3** for flagship stories) so the reader grasps both the essence and the real numbers in 3 seconds:
+  1. **Visual 1 (Hero):** Real source HTTPS photo/UI screenshot/research chart ONLY when genuinely iconic & clean (NEVER noisy VC funding banners, cartoon robot PR renders, logos, `.avif`, `.svg`, video, or Telegram CDN). Otherwise generate an iconic **Bauspiel Bauhaus geometric editorial artwork** via built-in `image_gen`.
+  2. **Visual 2 (Bauspiel Data Infographic):** ALWAYS generate a museum-grade **Bauspiel editorial infographic** via built-in `image_gen` (scaled comparison bar chart, round/valuation timeline, benchmark table vs competitors, or modular system diagram — 3–6 crisp labels + bold tabular numbers, ZERO clip-art icons!).
+- **Exact Bauspiel Art Direction for every `image_gen` prompt:**
+  - Ground `#FBFAF6` warm lime-wash paper, inset blocks `#E9E5DA`, ink `#161616`, structural grey `#615F59`, plus 1–2 functional Bauspiel accents (`#2456C8` Blue, `#E03A26` Red, `#2F8F5B` Green, `#F4C21C` Yellow with `#161616` ink/outline). Flat geometric print aesthetic (`3–6 pt` corners, 4pt modular grid), bold Swiss geometric sans (`Geologica Bauspiel` spirit), generous whitespace, zero 3D AI-slop, zero neon, zero clip-art.
+  - **SAFE-ZONE MANDATE:** Always use a **3:2 landscape canvas (`1536×1024`)** and keep ALL text, numbers, charts, and focal subjects inside the **central 72% safe box** (at least 14% clean `#FBFAF6` paper margin on all four edges) so Telegram's stacked 2-photo album preview NEVER clips any letter or number.
+- Pass `image_gen`'s exact `savedPath` directly in `publish_story`'s `images: [{ path, url, caption }]` array.
+
+## Opinion & BS-Check (Mandatory)
+
+- **Never write sterile press-release recaps.** Pull vivid, concrete details and memorable fun/human facts from the real article into `summary` and `body`.
+- **Always fill `view` (140–260 chars, never `null` on Telegram cards or top stories):** cross-check multiple sources & competitors, separate verified proof from PR hype (BS-check!), and state the honest builder takeaway. OpenStrudel renders it clearly separated as **Take** in Telegram and as a dedicated Bauspiel **Take · Reality Check** card in the App.
 
 Ignore `pendingClaims` and `recentlySent` in queue output: `read_news` is the single source of truth for what has already been published.
 

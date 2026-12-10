@@ -5,35 +5,51 @@ import SwiftUI
 /// with category filters, hero images/figures, key numbers, founder takeaways, and 1-tap discuss/post.
 struct UnifiedNewsView: View {
     enum Category: String, CaseIterable, Identifiable {
-        case all, ai, tools, startups, analysis
+        case all, top, models, tools, startups, funding, robotics, analysis
         var id: String { rawValue }
         var title: String {
+            let ru = Locale.preferredLanguages.first?.hasPrefix("ru") == true
             switch self {
             case .all: return L("Все")
-            case .ai: return L("Модели")
-            case .tools: return L("Инструменты")
-            case .startups: return L("Стартапы и раунды")
-            case .analysis: return L("Разборы")
+            case .top: return ru ? "Топ" : "Top"
+            case .models: return ru ? "Модели и наука" : "Models & Research"
+            case .tools: return ru ? "Инструменты" : "Tools & Agents"
+            case .startups: return ru ? "Стартапы" : "Startups & Launches"
+            case .funding: return ru ? "Деньги и рынки" : "Funding & Markets"
+            case .robotics: return ru ? "Роботы и медиа" : "Robotics & Media"
+            case .analysis: return ru ? "Разборы и политика" : "Deep Dives & Policy"
             }
         }
 
         func matches(_ item: NewsDesk.Item) -> Bool {
+            let sec = item.story.section.lowercased()
+            let st = item.story.status.lowercased()
             switch self {
-            case .all: return true
-            case .analysis: return item.isAnalysis
+            case .all:
+                return true
+            case .top:
+                return item.story.rank != nil || item.story.telegram != nil
+            case .analysis:
+                return item.isAnalysis
+                    || sec.contains("интервью") || sec.contains("разбор") || sec.contains("политик") || sec.contains("правил") || sec.contains("безопасн")
+                    || sec.contains("interview") || sec.contains("policy") || sec.contains("safety") || sec.contains("trend") || sec.contains("analysis")
+            case .robotics:
+                return sec.contains("робот") || sec.contains("медиа") || sec.contains("видео") || sec.contains("голос") || sec.contains("музык") || sec.contains("аудио")
+                    || sec.contains("robot") || sec.contains("media") || sec.contains("voice") || sec.contains("video") || sec.contains("audio") || sec.contains("music") || sec.contains("image") || sec.contains("hardware")
             case .startups:
-                let sec = item.story.section.lowercased()
-                let st = item.story.status.lowercased()
-                return sec.contains("стартап") || sec.contains("запуск") || sec.contains("деньги") || sec.contains("рынк")
-                    || sec.contains("радар") || sec.contains("startup") || sec.contains("launch") || sec.contains("funding")
-                    || sec.contains("money") || sec.contains("market") || sec.contains("deal")
-                    || ["запуск", "раунд", "launch", "funding", "round", "demo day", "находка"].contains(st)
+                return sec.contains("стартап") || sec.contains("запуск") || sec.contains("радар")
+                    || sec.contains("startup") || sec.contains("launch")
+                    || ["запуск", "launch", "demo day", "находка", "demo"].contains(st)
+            case .funding:
+                return sec.contains("деньги") || sec.contains("рынк") || sec.contains("финанс") || sec.contains("чип") || sec.contains("вычисл") || sec.contains("люди") || sec.contains("компан")
+                    || sec.contains("funding") || sec.contains("money") || sec.contains("market") || sec.contains("deal") || sec.contains("chip") || sec.contains("compute") || sec.contains("people") || sec.contains("compan")
+                    || ["раунд", "funding", "round"].contains(st)
             case .tools:
-                let sec = item.story.section.lowercased()
-                return sec.contains("инструмент") || sec.contains("агент") || sec.contains("код")
+                return sec.contains("инструмент") || sec.contains("агент") || sec.contains("код") || sec.contains("разраб")
                     || sec.contains("tool") || sec.contains("agent") || sec.contains("dev") || sec.contains("code")
-            case .ai:
-                return !Self.startups.matches(item) && !Self.tools.matches(item) && !item.isAnalysis
+            case .models:
+                return !Self.analysis.matches(item) && !Self.robotics.matches(item) && !Self.startups.matches(item)
+                    && !Self.funding.matches(item) && !Self.tools.matches(item)
             }
         }
     }
@@ -58,6 +74,7 @@ struct UnifiedNewsView: View {
     let discuss: (ChatContext) -> Void
 
     @State private var category: Category = .all
+    @State private var query = ""
     @State private var refreshing = false
 
     private var desks: [(member: TeamMember, source: HomeClient, feed: NewsFeed)] {
@@ -119,15 +136,29 @@ struct UnifiedNewsView: View {
         }
     }
 
+    private var searched: [Entry] {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !q.isEmpty else { return entries }
+        return entries.filter { e in
+            let s = e.item.story
+            let hay = ([s.title, s.summary, s.view ?? "", s.section, s.status] + (s.topics ?? []) + s.sources.map(\.title)).joined(separator: " ").lowercased()
+            return hay.contains(q)
+        }
+    }
+
     private var availableCategories: [Category] {
-        let all = entries
+        let pool = searched
         return Category.allCases.filter { cat in
-            cat == .all || all.contains { cat.matches($0.item) }
+            cat == .all || pool.contains { cat.matches($0.item) }
         }
     }
 
     private var filtered: [Entry] {
-        entries.filter { category.matches($0.item) }
+        searched.filter { category.matches($0.item) }
+    }
+
+    private func categoryCount(_ cat: Category) -> Int {
+        cat == .all ? searched.count : searched.filter { cat.matches($0.item) }.count
     }
 
     private var unseenCount: Int {
@@ -138,6 +169,7 @@ struct UnifiedNewsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 headerBar
+                searchBar
                 if availableCategories.count > 1 {
                     categoryStrip
                 }
@@ -232,24 +264,59 @@ struct UnifiedNewsView: View {
         }
     }
 
+    private var searchBar: some View {
+        let ru = Locale.preferredLanguages.first?.hasPrefix("ru") == true
+        return HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Bauspiel.Palette.grey)
+            TextField(ru ? "Поиск по новостям, стартапам и темам…" : "Search news, startups, topics…", text: $query)
+                .textFieldStyle(.plain)
+                .bauspiel(Bauspiel.Typography.body)
+                .foregroundStyle(Bauspiel.Palette.ink)
+            if !query.isEmpty {
+                Button {
+                    query = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Bauspiel.Palette.grey)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 12)
+        .frame(minHeight: 36)
+        .background(Bauspiel.Palette.soft, in: RoundedRectangle(cornerRadius: Bauspiel.Radius.block, style: .continuous))
+        .accessibilityIdentifier("newsSearchField")
+    }
+
     private var categoryStrip: some View {
         ScrollView(.horizontal) {
             HStack(spacing: 8) {
                 ForEach(availableCategories) { cat in
                     let selected = category == cat
+                    let count = categoryCount(cat)
                     Button {
                         withAnimation(Bauspiel.Motion.slide) { category = cat }
                     } label: {
-                        Text(cat.title)
-                            .bauspiel(Bauspiel.Typography.smallLabel)
-                            .foregroundStyle(selected ? Bauspiel.Palette.onInk : Bauspiel.Palette.ink)
-                            .padding(.horizontal, 12)
-                            .frame(minHeight: 34)
-                            .background(
-                                selected ? Bauspiel.Palette.ink : Bauspiel.Palette.soft,
-                                in: RoundedRectangle(cornerRadius: Bauspiel.Radius.block, style: .continuous)
-                            )
-                            .bauspielContrastEdge(RoundedRectangle(cornerRadius: Bauspiel.Radius.block, style: .continuous), shown: !selected)
+                        HStack(spacing: 5) {
+                            Text(cat.title)
+                                .bauspiel(Bauspiel.Typography.smallLabel)
+                            if count > 0 {
+                                Text("\(count)")
+                                    .bauspiel(Bauspiel.Typography.meta)
+                                    .opacity(0.68)
+                            }
+                        }
+                        .foregroundStyle(selected ? Bauspiel.Palette.onInk : Bauspiel.Palette.ink)
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 34)
+                        .background(
+                            selected ? Bauspiel.Palette.ink : Bauspiel.Palette.soft,
+                            in: RoundedRectangle(cornerRadius: Bauspiel.Radius.block, style: .continuous)
+                        )
+                        .bauspielContrastEdge(RoundedRectangle(cornerRadius: Bauspiel.Radius.block, style: .continuous), shown: !selected)
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(selected ? .isSelected : [])
@@ -321,19 +388,29 @@ private struct UnifiedLeadCard: View {
                     VStack(alignment: .leading, spacing: 12) {
                         if slides.count > 1 {
                             ScrollView(.horizontal) {
-                                HStack(spacing: 10) {
+                                HStack(alignment: .top, spacing: 10) {
                                     ForEach(Array(slides.enumerated()), id: \.element.url) { idx, slide in
                                         if let cg = pictures[slide.url] ?? StoryPictures.cached(slide.url) {
-                                            ZStack(alignment: .topTrailing) {
-                                                Image(decorative: cg, scale: 1).resizable().scaledToFill()
-                                                    .frame(width: 280, height: 175)
-                                                    .clipShape(RoundedRectangle(cornerRadius: Bauspiel.Radius.block, style: .continuous))
-                                                Text("\(idx + 1)/\(slides.count)")
-                                                    .font(.caption2.weight(.semibold)).monospacedDigit()
-                                                    .foregroundStyle(Color(red: 0.97, green: 0.96, blue: 0.93))
-                                                    .padding(.horizontal, 7).padding(.vertical, 2)
-                                                    .background(Color.black.opacity(0.68), in: Capsule())
-                                                    .padding(8)
+                                            VStack(alignment: .leading, spacing: 5) {
+                                                ZStack(alignment: .topTrailing) {
+                                                    Image(decorative: cg, scale: 1).resizable().scaledToFit()
+                                                        .frame(width: 300, height: 200)
+                                                        .background(Bauspiel.Palette.page)
+                                                        .clipShape(RoundedRectangle(cornerRadius: Bauspiel.Radius.block, style: .continuous))
+                                                    Text("\(idx + 1)/\(slides.count)")
+                                                        .font(.caption2.weight(.semibold)).monospacedDigit()
+                                                        .foregroundStyle(Color(red: 0.97, green: 0.96, blue: 0.93))
+                                                        .padding(.horizontal, 7).padding(.vertical, 2)
+                                                        .background(Color.black.opacity(0.68), in: Capsule())
+                                                        .padding(8)
+                                                }
+                                                if let cap = slide.caption, !cap.isEmpty {
+                                                    Text(cap)
+                                                        .bauspiel(Bauspiel.Typography.meta)
+                                                        .foregroundStyle(Bauspiel.Palette.grey)
+                                                        .lineLimit(2)
+                                                        .frame(width: 300, alignment: .leading)
+                                                }
                                             }
                                         }
                                     }
@@ -343,8 +420,9 @@ private struct UnifiedLeadCard: View {
                             .scrollTargetBehavior(.viewAligned)
                             .scrollIndicators(.hidden)
                         } else if let shown {
-                            Color.clear.aspectRatio(16 / 9, contentMode: .fit)
-                                .overlay { Image(decorative: shown, scale: 1).resizable().scaledToFill() }
+                            Color.clear.aspectRatio(3 / 2, contentMode: .fit)
+                                .background(Bauspiel.Palette.page)
+                                .overlay { Image(decorative: shown, scale: 1).resizable().scaledToFit() }
                                 .clipShape(RoundedRectangle(cornerRadius: Bauspiel.Radius.block, style: .continuous))
                         } else if let hero = story.numbers?.first {
                             HStack(alignment: .firstTextBaseline, spacing: 10) {
@@ -427,17 +505,7 @@ private struct UnifiedLeadCard: View {
                         }
 
                         if let view = story.view, !view.isEmpty {
-                            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                                Text("→")
-                                    .bauspiel(Bauspiel.Typography.label)
-                                    .foregroundStyle(Bauspiel.Palette.blue)
-                                Text(view)
-                                    .bauspiel(Bauspiel.Typography.note)
-                                    .foregroundStyle(Bauspiel.Palette.ink)
-                                    .lineLimit(3)
-                                    .multilineTextAlignment(.leading)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
+                            BauspielTakeCard(text: view, surface: Bauspiel.Palette.page, limit: 4)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -561,16 +629,7 @@ private struct UnifiedStoryRow: View {
                     }
 
                     if let view = story.view, !view.isEmpty {
-                        HStack(alignment: .firstTextBaseline, spacing: 5) {
-                            Text("→")
-                                .bauspiel(Bauspiel.Typography.smallLabel)
-                                .foregroundStyle(Bauspiel.Palette.blue)
-                            Text(view)
-                                .bauspiel(Bauspiel.Typography.meta)
-                                .foregroundStyle(Bauspiel.Palette.ink)
-                                .lineLimit(2)
-                                .multilineTextAlignment(.leading)
-                        }
+                        BauspielTakeCard(text: view, surface: Bauspiel.Palette.page, limit: 3, compact: true)
                     }
                 }
                 .padding(14)

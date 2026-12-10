@@ -70,7 +70,7 @@ describe("News in Telegram", () => {
       const { text, entities, link_preview_options, disable_notification, chat_id, reply_markup } = calls[0]!.body;
       expect(chat_id).toBe("-100");
       expect(text.split("\n\n")).toEqual(["Диктовка на Mac стала бесплатной и безлимитной", "Приложение для заметок открыло диктовку в любом окне на Mac.",
-        "Лимита слов нет, платный план для этого не нужен.", "→ Голосовой ввод становится частью рабочего инструмента, а не отдельной подпиской.",
+        "Лимита слов нет, платный план для этого не нужен.", "→ Взгляд: Голосовой ввод становится частью рабочего инструмента, а не отдельной подпиской.",
         expect.stringMatching(/^анонс · The Example Times · 10 ноября.+11:03$/)]);
       expect(entities).toContainEqual({ type: "bold", offset: 0, length: "Диктовка на Mac стала бесплатной и безлимитной".length });
       expect(entities.filter((e: { type: string }) => e.type === "text_link").map((e: { url: string }) => e.url)).toEqual(["https://example.com/blog/voice-typing", "https://news.example.org/2026/voice"]);
@@ -98,7 +98,7 @@ describe("News in Telegram", () => {
       expect(calls[0]!.body.disable_notification).toBe(true);
       const html = calls[0]!.body.rich_message.html as string;
       expect(html.startsWith('<img src="https://example.com/charts/remote-work.png?v=2&amp;size=large"/><p><b>Диктовка на Mac стала бесплатной и безлимитной</b></p><p>Приложение для заметок открыло диктовку в любом окне на Mac.</p>')).toBe(true);
-      expect(html).toContain('<p>→ Голосовой ввод становится частью рабочего инструмента, а не отдельной подпиской.</p><p><a href="https://example.com/blog/voice-typing">анонс</a> · <a href="https://news.example.org/2026/voice">The Example Times</a> · 10 ноября');
+      expect(html).toContain('<p>→ <b>Взгляд:</b> Голосовой ввод становится частью рабочего инструмента, а не отдельной подпиской.</p><p><a href="https://example.com/blog/voice-typing">анонс</a> · <a href="https://news.example.org/2026/voice">The Example Times</a> · 10 ноября');
       // A development still answers under that post.
       const update = await publish({ image: chart, status: "Обновление", change: "Вышла версия для Windows." });
       expect(update.telegram).toMatchObject({ sent: true, kind: "update" });
@@ -416,7 +416,7 @@ describe("multi-image visual stories via Codex image_gen", () => {
       const media = JSON.parse(String(calls[0]!.body.media)) as Array<{ type: string; caption?: string }>;
       expect(media).toHaveLength(2);
       expect(media[0]!.caption).toContain("Arizona county votes 7–2 for SpaceX's $50B Colossus 3 data center");
-      expect(media[0]!.caption).toContain("→ Watch the utility interconnection decision next.");
+      expect(media[0]!.caption).toContain("→ Take: Watch the utility interconnection decision next.");
       expect(calls[0]!.body.reply_markup).toBeUndefined();
       // Stored story carries durable /v1/files/<uuid> URLs for Web/iOS/macOS carousels and lead image fallback.
       const saved = store.getMessage(conversation.id, res.messageId)!;

@@ -51,9 +51,16 @@ function eventDay(story: NewsStory, zone: string | null): string | null {
 const footer = (story: NewsStory, zone: string | null) =>
   [...links(story).map(source => `[${plain(label(source))}](<${source.url}>)`), eventDay(story, zone)].filter(Boolean).join(" · ");
 
-/** A story as one post: what happened in bold, the account in short paragraphs, why it matters after an arrow, then where it comes from. */
+/** The editorial opinion / BS-check line, clearly separated from the factual news above. */
+const takeLine = (story: NewsStory) => {
+  if (!story.view) return null;
+  const tag = russian(story.title) || russian(story.view) ? "Взгляд" : "Take";
+  return `→ **${tag}:** ${plain(oneLine(story.view))}`;
+};
+
+/** A story as one post: what happened in bold, the account in short paragraphs, separated editorial Take/BS-check, then sources. */
 export function storyCard(story: NewsStory, zone: string | null): string {
-  return [`**${plain(oneLine(story.title))}**`, ...paragraphs(story.summary).map(plain), story.view ? `→ ${plain(oneLine(story.view))}` : null, footer(story, zone)]
+  return [`**${plain(oneLine(story.title))}**`, ...paragraphs(story.summary).map(plain), takeLine(story), footer(story, zone)]
     .filter(Boolean).join("\n\n");
 }
 
@@ -77,7 +84,7 @@ export function fitAlbumCaption(story: NewsStory, zone: string | null): string {
   const fits = (md: string) => { const c = telegramText(md); return c.length === 1 && c[0]!.text.length <= CAPTION_MAX; };
   if (fits(full)) return full;
   const head = `**${plain(oneLine(story.title))}**`, tail = footer(story, zone);
-  const view = story.view ? `→ ${plain(oneLine(story.view))}` : null;
+  const view = takeLine(story);
   const compose = (summary: string, includeView: boolean) => [head, ...paragraphs(summary).map(plain), includeView ? view : null, tail].filter(Boolean).join("\n\n");
   for (const includeView of [true, false]) {
     const raw = story.summary.trim();
@@ -99,8 +106,9 @@ export function pictureCard(story: NewsStory, zone: string | null): string | nul
   const remote = storyVisuals(story).find(u => u.startsWith("https://"));
   if (!remote) return null;
   const day = eventDay(story, zone);
+  const tag = story.view ? (russian(story.title) || russian(story.view) ? "Взгляд" : "Take") : "";
   return [`<img src="${attribute(remote)}"/>`, `<p><b>${html(oneLine(story.title))}</b></p>`,
-    ...paragraphs(story.summary).map(paragraph => `<p>${html(paragraph)}</p>`), story.view ? `<p>→ ${html(oneLine(story.view))}</p>` : "",
+    ...paragraphs(story.summary).map(paragraph => `<p>${html(paragraph)}</p>`), story.view ? `<p>→ <b>${tag}:</b> ${html(oneLine(story.view))}</p>` : "",
     `<p>${[...links(story).map(source => `<a href="${attribute(source.url)}">${html(label(source))}</a>`), ...day ? [html(day)] : []].join(" · ")}</p>`].join("");
 }
 
