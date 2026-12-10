@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { CodexRpc, type RpcMessage } from "./rpc.js";
 import { problemText, toolProblem, toolRecovered, type ProblemCode } from "./tool-problems.js";
+import { ModelCapacityError, isModelCapacityError } from "./account-errors.js";
 import type { CodexAuthTokens } from "./account.js";
 import type { CodexEngine, CodexRunResult, Connection, EngineEvent } from "./types.js";
 import { withoutTelegramDraftWrites, telegramMcpConfig, type TelegramMcpServers } from "./telegram-mcp.js";
@@ -81,7 +82,7 @@ const tokenTotals = (value: any): TokenTotals | undefined => value && typeof val
 const tokenDifference = (a: TokenTotals, b: TokenTotals): TokenTotals => Object.fromEntries(tokenFields.map(f => [f, Math.max(0, a[f] - b[f])])) as TokenTotals;
 /** A turn's share of each thread's counters: from where the thread stood before the turn to its latest reading. */
 type TurnTokens = Map<string, { start: TokenTotals; end: TokenTotals }>;
-type ActiveTurn = { thread: string; options: RunOptions; events: EngineEvent[]; response: string; startedAt: number; children: Set<string>; childModels: Map<string, string>; tokens: TurnTokens; answering?: boolean; turnId?: string; runtimeProblem?:ProblemCode; recoveryTimer?:ReturnType<typeof setTimeout>; toolCalls?:number; resolve: (r: CodexRunResult) => void; reject: (e: Error) => void };
+type ActiveTurn = { thread: string; options: RunOptions; events: EngineEvent[]; response: string; startedAt: number; children: Set<string>; childModels: Map<string, string>; tokens: TurnTokens; answering?: boolean; turnId?: string; runtimeProblem?:ProblemCode; recoveryTimer?:ReturnType<typeof setTimeout>; capacityError?: ModelCapacityError; capacityTimer?: ReturnType<typeof setTimeout>; toolCalls?:number; resolve: (r: CodexRunResult) => void; reject: (e: Error) => void };
 export interface CodexEngineOptions { model?: string; workingDirectory?: string; codexHome?: string; sharedExtensionsPath?: string; mode?: "codex" | "mock"; scoped?: boolean; config?: Record<string, unknown>; telegramServers?: TelegramMcpServers; reservedServers?: string[]; inheritedApps?: string[]; catalogPath?: string; authTokens?: (refresh?: boolean) => Promise<CodexAuthTokens>;
   /** Only RestrictedExecutor supplies this, with a fresh empty home/workspace. */
   restricted?: boolean;
@@ -367,6 +368,7 @@ export class CodexEngineAdapter implements CodexEngine {
       // A failed or stopped turn has spent its tokens too.
       this.reportUsage(active, model, "serviceTier" in tier ? tier.serviceTier : undefined, effort ?? undefined);
       clearTimeout(active.recoveryTimer);
+      clearTimeout(active.capacityTimer);
       options.signal?.removeEventListener("abort", abort);
       if (this.active.get(threadId) === active) this.active.delete(threadId);
       for (const [child, parent] of this.parents) if (parent === threadId) this.parents.delete(child);
@@ -494,12 +496,33 @@ export class CodexEngineAdapter implements CodexEngine {
     // A delegated employee may run on its own model; the spawning call names it.
     if (p.item?.type === "collabAgentToolCall" && typeof p.item.model === "string") for (const child of p.item.receiverThreadIds ?? []) if (typeof child === "string") active.childModels.set(child, p.item.model);
     active.options.onEvent?.(event);
+    if (message.method === "error" && isModelCapacityError(p?.error)) {
+      const detail = [p.error?.additionalDetails, p.error?.message].find((v): v is string => typeof v === "string" && v.trim().length > 0)
+        ?? "Selected model is at capacity. Please try a different model.";
+      active.options.onEvent?.({ type: "model.capacity", payload: { message: detail, codexErrorInfo: p.error?.codexErrorInfo ?? null } });
+      // Before any tool or answer starts, interrupt Codex's 5-minute retry backoff so a reserve model can take over immediately.
+      if (active.options.failFastOnCapacity && !active.answering && !active.capacityError) {
+        active.capacityError = new ModelCapacityError(detail);
+        const turnId = active.turnId ?? (typeof p.turnId === "string" ? p.turnId : undefined);
+        if (turnId) void this.rpc?.request("turn/interrupt", { threadId: p.threadId, turnId }, 5_000).catch(() => undefined);
+        active.capacityTimer = setTimeout(() => {
+          if (this.active.get(p.threadId) === active) active.reject(active.capacityError!);
+        }, 5_000);
+        active.capacityTimer.unref();
+      }
+    }
     // Do not retain the whole streaming history a second time in product memory.
     if (message.method === "item/completed" && p.item?.type === "agentMessage") {
       if (p.item.phase !== "commentary") active.response = p.item.text;
     }
     if (message.method === "turn/completed") {
-      if (p.turn.status === "failed") active.reject(new Error(p.turn.error?.message ?? "Codex не завершил ответ"));
+      if (active.capacityError) active.reject(active.capacityError);
+      else if (p.turn.status === "failed") {
+        const error = p.turn.error;
+        active.reject(isModelCapacityError(error)
+          ? new ModelCapacityError(error?.additionalDetails || error?.message || "Selected model is at capacity. Please try a different model.")
+          : new Error(error?.message ?? "Codex не завершил ответ"));
+      }
       else if (p.turn.status === "interrupted") active.reject(new Error("Ответ остановлен"));
       else active.resolve({ threadId: p.threadId, response: active.response || "Готово.", events: active.events });
     }

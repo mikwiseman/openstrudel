@@ -13,6 +13,32 @@ export class AccountUnavailableError extends HomeError {
   }
 }
 
+export class ModelCapacityError extends Error {
+  constructor(message = "Selected model is at capacity. Please try a different model.") {
+    super(message);
+    this.name = "ModelCapacityError";
+  }
+}
+
+const CAPACITY_CODEX_ERRORS = new Set(["serverOverloaded", "policyCapacityUnavailable", "flexUnavailable"]);
+const CAPACITY_ERROR_RE = /selected model is at capacity|model is at capacity|capacity is unavailable|server[_ ]is[_ ]overloaded|overloaded_error/i;
+
+/** Recognizes upstream model-capacity errors (distinct from account quota limits). */
+export function isModelCapacityError(error: unknown): boolean {
+  if (error instanceof ModelCapacityError) return true;
+  if (error && typeof error === "object" && !(error instanceof Error)) {
+    const info = (error as { codexErrorInfo?: unknown }).codexErrorInfo;
+    if (typeof info === "string" && CAPACITY_CODEX_ERRORS.has(info)) return true;
+    const text = [
+      (error as { message?: unknown }).message,
+      (error as { additionalDetails?: unknown }).additionalDetails,
+    ].filter((part): part is string => typeof part === "string").join(" ");
+    return CAPACITY_ERROR_RE.test(text);
+  }
+  const message = error instanceof Error ? error.message : String(error);
+  return CAPACITY_ERROR_RE.test(message);
+}
+
 export function isOpenAIAuthenticationError(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error);
   return /unauthorized|\b401\b|invalid_grant|refresh_token_(?:expired|reused|invalidated)|authentication required|refresh token.{0,160}(?:expired|already used|revoked|invalidated)|(?:expired|revoked|invalid) access token/i.test(message);

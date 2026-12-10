@@ -170,6 +170,8 @@ export interface CodexEngine {
       /** Trusted, set only by MessageService: false keeps the turn on its chosen model, without the device's reserves,
        * as a chat or employee with its own model already is. */
       reserves?: boolean;
+      /** Set by AccountEngines when another candidate model is ready to take over immediately if this model is at capacity before any output or tool runs. */
+      failFastOnCapacity?: boolean;
       /** Verified channel identity, supplied only by the Telegram adapter. */
       telegramActor?: { userId: string; chatId: string; messageId: string };
       tools?: { definitions: DynamicTool[]; call: (name: string, args: Record<string, unknown>) => Promise<unknown> };

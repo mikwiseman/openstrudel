@@ -5,7 +5,7 @@ import { HomeError, identifier } from "./home.js";
 import { ScopedCodexEngine } from "./scopes.js";
 import type { Store } from "./store.js";
 import type { CodexEngine } from "./types.js";
-import { AccountUnavailableError, isOpenAIAuthenticationError } from "./account-errors.js";
+import { AccountUnavailableError, ModelCapacityError, isModelCapacityError, isOpenAIAuthenticationError } from "./account-errors.js";
 import { resolveModelSelection, followsDeviceModel, readModelFallbacks } from "./model-settings.js";
 import { ProviderIncident, freshSession, providerConnected, providerFailure, providerInfo, providerInfos, providerKey, providerModels, providerNotConnected, subscriptionModels, type ProviderInfo } from "./providers.js";
 import { ClaudeEngine } from "./claude.js";
@@ -205,6 +205,12 @@ export class AccountEngines implements CodexEngine {
   private providers = new Map<string, { engine: CodexEngine; scope: ScopedCodexEngine }>();
   private directoryEngine?: CodexEngine;
   private limited = new Map<string, { until: number; failedAt: number; failures: number; error: unknown }>();
+  /** Per-(provider, model) capacity cooldowns, separate from account/provider quota limits. */
+  private modelLimited = new Map<string, { until: number; failedAt: number; failures: number; error: unknown }>();
+  private markModelCapacity(ref: string, error: unknown): void {
+    const failures = (this.modelLimited.get(ref)?.failures ?? 0) + 1;
+    this.modelLimited.set(ref, { failedAt: Date.now(), until: Date.now() + Math.min(120_000 * 2 ** (failures - 1), 900_000), failures, error });
+  }
   get connectionNotice() { return this.directoryEngine?.connectionNotice; }
   constructor(private readonly accounts: Accounts) { accounts.onChange = id => { this.engines.get(id)?.close(); this.engines.delete(id); }; }
   private scoped(id: string, service: CodexAccountService): ScopedCodexEngine {
@@ -307,15 +313,32 @@ export class AccountEngines implements CodexEngine {
       const store = this.accounts.store, chat = options.conversationId ?? conversationId;
       const preferred = options.provider ? { provider:options.provider,model:options.model ?? null,serviceTier:options.serviceTier ?? null,reasoningEffort:options.reasoningEffort }
         : resolveModelSelection(store,agent,undefined,chat);
-      const candidates = [preferred, ...options.reserves !== false && followsDeviceModel(store,agent,chat) ? readModelFallbacks(store) : []];
-      const tried = new Set<string>();
-      let last: unknown = new AccountUnavailableError("limits");
-      for (const [index, candidate] of candidates.entries()) {
-        options.signal?.throwIfAborted();
-        const provider = candidate.provider!, ref = JSON.stringify([provider,candidate.model]);
-        if (tried.has(ref)) continue; tried.add(ref);
+      const followsDevice = followsDeviceModel(store,agent,chat);
+      const deviceReserves = options.reserves !== false ? readModelFallbacks(store) : [];
+      // Quota failover uses device reserves only when the agent/chat follows the device model.
+      // Model-capacity failover may also use same-provider reserves (same subscription/billing boundary)
+      // so a fixed ChatGPT chat does not stall 30 minutes when one model is at capacity.
+      const reserves = followsDevice ? deviceReserves : deviceReserves.filter(r => r.provider === preferred.provider);
+      const seenRefs = new Set<string>();
+      const entries = [preferred, ...reserves].flatMap((selection, index) => {
+        const provider = selection.provider!, ref = JSON.stringify([provider, selection.model]);
+        if (seenRefs.has(ref)) return [];
+        seenRefs.add(ref);
         // A personal subscription in the reserve cannot serve a group or a colleague.
-        if (index && providerInfo(provider)?.engine === "acp" && ((options.groupChat ?? options.groupContext) || !(options.byOwner || options.scheduled))) continue;
+        if (index && providerInfo(provider)?.engine === "acp" && ((options.groupChat ?? options.groupContext) || !(options.byOwner || options.scheduled))) return [];
+        return [{ selection, forQuota: index === 0 || followsDevice, provider, ref }];
+      });
+      const now = Date.now();
+      const activeEntries = entries.filter(entry => !((this.modelLimited.get(entry.ref)?.until ?? 0) > now));
+      // If every candidate is currently in capacity cooldown, still try the preferred model once without fast-failing.
+      const runOrder = activeEntries.length ? activeEntries : entries.slice(0, 1);
+      const quotaCandidates = entries.filter(entry => entry.forQuota);
+      let quotaMode = false;
+      let last: unknown = new AccountUnavailableError("limits");
+      for (const [pos, entry] of runOrder.entries()) {
+        options.signal?.throwIfAborted();
+        if (quotaMode && !entry.forQuota) continue;
+        const { selection: candidate, provider, ref } = entry;
         const excluded = new Set<string>();
         for (const [id, limit] of this.limited) {
           const usage = !id.startsWith("provider-") && this.accounts.entries().some(a=>a.id===id) ? this.accounts.get(id).usageSnapshot() : undefined;
@@ -323,27 +346,41 @@ export class AccountEngines implements CodexEngine {
           excluded.add(id); last = limit.error;
         }
         if (excluded.has("provider-" + provider)) continue;
+        const failFastOnCapacity = runOrder.slice(pos + 1).some(next => (!quotaMode || next.forQuota) && !excluded.has("provider-" + next.provider));
         while (true) {
           options.signal?.throwIfAborted();
-          let id: string | undefined, progressed = false;
+          let id: string | undefined, progressed = false, sawCapacity = false;
           try {
-            const result = await attempt(input, { ...options,...candidate,reasoningEffort:candidate.reasoningEffort ?? null,
+            const result = await attempt(input, { ...options,...candidate,reasoningEffort:candidate.reasoningEffort ?? null,failFastOnCapacity,
               tools:options.tools && {...options.tools,call:(name,args)=>{progressed=true;return options.tools!.call(name,args);}},
               onRequest:options.onRequest && ((method,params)=>{progressed=true;return options.onRequest!(method,params);}),
               onEvent:event=>{
+                if (event.type === "model.capacity") {
+                  sawCapacity = true;
+                  const message = typeof (event.payload as any)?.message === "string" ? (event.payload as any).message : undefined;
+                  this.markModelCapacity(ref, new ModelCapacityError(message));
+                }
                 if (event.type === "turn.progress" || /^item\/(?:started|completed)$/.test(event.type) && (event.payload as any)?.item?.type !== "userMessage"
                   || /^item\/.+\/delta$/.test(event.type)) progressed=true;
                 options.onEvent?.(event);
               },
             }, excluded, selected=>{id=selected;});
             if (id) this.limited.delete(id);
+            if (!sawCapacity) this.modelLimited.delete(ref);
             return result;
           } catch (error) {
+            if (isModelCapacityError(error)) {
+              if (!sawCapacity) this.markModelCapacity(ref, error);
+              if (progressed || options.signal?.aborted) throw error;
+              last = error;
+              break;
+            }
             // A key or subscription route's failure was named by providerFailure, from the agent's status before its words.
             const quota = error instanceof AccountUnavailableError ? error.reason === "limits"
               : error instanceof ProviderIncident ? error.reason.startsWith("limits:")
               : provider === "chatgpt" && /\b429\b|rate[_ -]?limit|quota|usage limit|too many requests/i.test(error instanceof Error ? error.message : "");
             if (!quota) throw error;
+            quotaMode = true;
             if (id) {
               const failures = (this.limited.get(id)?.failures ?? 0) + 1;
               this.limited.set(id,{failedAt:Date.now(),until:Date.now()+Math.min(60_000*5**(failures-1),900_000),failures,error});
@@ -356,7 +393,8 @@ export class AccountEngines implements CodexEngine {
           }
         }
       }
-      if (candidates.length > 1) throw new ProviderIncident("Лимиты основной и резервных моделей исчерпаны. Запрос сохранён; повторите его после восстановления лимита.",429,"limits:all");
+      if (isModelCapacityError(last)) throw last;
+      if (quotaCandidates.length > 1) throw new ProviderIncident("Лимиты основной и резервных моделей исчерпаны. Запрос сохранён; повторите его после восстановления лимита.",429,"limits:all");
       throw last;
     };
     return {
