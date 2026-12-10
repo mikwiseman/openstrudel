@@ -100,11 +100,11 @@
     .stat-list-row { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); padding: 10px 0; border-bottom: 1px solid var(--separator); }
     .stat-list-row:last-child { border-bottom: 0; }
     .news-hero-img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: var(--radius-control); display: block; background: var(--soft-2); cursor: zoom-in; }
-    .news-gallery { display: flex; gap: 10px; overflow-x: auto; scroll-snap-type: x mandatory; -webkit-overflow-scrolling: touch; padding-bottom: 4px; scrollbar-width: thin; }
+    .news-gallery { display: flex; gap: 10px; min-width: 0; max-width: 100%; overflow-x: auto; scroll-snap-type: x mandatory; -webkit-overflow-scrolling: touch; padding-bottom: 4px; scrollbar-width: thin; }
     .news-slide { flex: 0 0 88%; scroll-snap-align: start; display: flex; flex-direction: column; gap: 6px; }
     .news-gallery.single .news-slide { flex: 0 0 100%; }
     .news-slide-frame { position: relative; border-radius: var(--radius-control); overflow: hidden; background: var(--soft-2); }
-    .news-slide-frame img { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; display: block; cursor: zoom-in; }
+    .news-slide-frame img { width: 100%; aspect-ratio: 3 / 2; object-fit: contain; background: var(--soft-2); display: block; cursor: zoom-in; }
     .news-slide-count { position: absolute; top: 8px; right: 8px; padding: 2px 8px; border-radius: 999px; background: rgba(20, 20, 19, 0.72); color: #F7F4EE; font: var(--t-cap); letter-spacing: .02em; }
     .news-slide-cap { font: var(--t-meta); color: var(--grey); line-height: 1.35; }
     .news-lightbox { position: fixed; inset: 0; z-index: 90; background: rgba(20, 20, 19, 0.88); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; cursor: zoom-out; }
@@ -292,7 +292,7 @@
     .projects-filters button { min-height: 30px; padding: 0 14px; border-radius: var(--radius-inline); font: var(--t-label-s); color: var(--grey); }
     .projects-filters button[aria-pressed=true] { background: var(--page); color: var(--ink); box-shadow: inset 0 0 0 1px var(--edge); }
     .projects-grid { display: flex; flex-direction: column; gap: var(--space-3); }
-    .project-card { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); border-radius: var(--radius-card); background: var(--soft); border: 1px solid transparent; text-align: start; transition: background-color var(--quick), transform var(--press) var(--press-in); }
+    .project-card { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; padding: var(--space-4); border-radius: var(--radius-card); background: var(--soft); border: 1px solid transparent; text-align: start; transition: background-color var(--quick), transform var(--press) var(--press-in); }
     .project-card.attention { border-color: var(--yellow-edge); }
     .project-card.clickable:hover { background: var(--soft-2); }
     .project-card.clickable:active { transform: translateY(var(--flat-travel)); }

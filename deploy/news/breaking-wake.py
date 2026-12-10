@@ -32,26 +32,40 @@ SCHEDULE_ID = os.environ.get("WAI_NEWS_BREAKING_SCHEDULE_ID", "c73cef53-dc76-4d5
 WAKE_STATE_PATH = STATE_DIR / "breaking-wake-state.json"
 
 POOL_GUARD_PERCENT = float(os.environ.get("WAI_NEWS_POOL_GUARD", "70"))
-COOLDOWN_MINUTES = int(os.environ.get("WAI_NEWS_COOLDOWN_MINUTES", "15"))
-DAILY_MAX_WAKES = int(os.environ.get("WAI_NEWS_DAILY_MAX_WAKES", "12"))
-LOOKBACK_MINUTES = int(os.environ.get("WAI_NEWS_LOOKBACK_MINUTES", "45"))
-BULK_EMISSION_CAP = 4
+COOLDOWN_MINUTES = int(os.environ.get("WAI_NEWS_COOLDOWN_MINUTES", "10"))
+DAILY_MAX_WAKES = int(os.environ.get("WAI_NEWS_DAILY_MAX_WAKES", "24"))
+LOOKBACK_MINUTES = int(os.environ.get("WAI_NEWS_LOOKBACK_MINUTES", "60"))
+BULK_EMISSION_CAP = 6
 
-# High-value Tier-0 first-party, startup launchpad, and breaking channel sources whose fresh posts may wake Breaking immediately.
+# High-value Tier-0 first-party labs, research blogs, startup launchpads, and top AI Telegram channels.
 FAST_OFFICIAL_SOURCES = {
     "openai-news", "openai-developers-changelog", "openai-codex-changelog",
     "anthropic-news", "anthropic-api-release-notes", "anthropic-engineering-blog",
-    "anthropic-research-index", "claude-code-changelog",
+    "anthropic-research-index", "anthropic-sitemap", "claude-code-changelog",
     "deepmind-blog", "google-ai-blog", "google-antigravity-blog",
     "xai-api-release-notes", "deepseek-api-changelog", "deepseek-status",
     "github-openai-codex", "github-anthropics-claude-code", "openai-agents-sdk-releases",
-    "hf-org-openai-hub", "hf-org-deepseek-ai", "hf-org-minimaxai",
+    "hf-org-openai-hub", "hf-org-deepseek-ai", "hf-org-minimaxai", "huggingface-blog",
+    "uk-aisi-work", "elevenlabs-blog", "latent-space",
     "apple-newsroom", "apple-developer-news", "cursor-blog", "bfl-blog",
     "physical-intelligence-blog", "unitree-news", "waymo-blog", "microsoft-official-blog",
-    # Fast startup launchpads & top breaking channels
-    "yc-launches", "producthunt-posts", "productradar-page", "hn-launch-hn", "hnrss-300-points",
-    "tg-aihappens-news", "tg-ai-newz", "tg-testingcatalog",
+    # Fast startup launchpads & top breaking Telegram AI/tech channels
+    "yc-launches", "producthunt-posts", "productradar-page", "hn-launch-hn", "hn-show-hn", "hnrss-300-points",
+    "tg-aihappens-news", "tg-aihappens", "tg-ai-newz", "tg-denissexy", "tg-seeallochnaya",
+    "tg-testingcatalog", "tg-tochkinadai", "tg-cryptoessay", "tg-data-secrets", "tg-addmeto",
 }
+
+# Curated feeds that legitimately post batches (do not drop them via BULK_EMISSION_CAP).
+BATCH_CURATED_SOURCES = {
+    "yc-launches", "producthunt-posts", "productradar-page", "hn-launch-hn", "hn-show-hn", "hnrss-300-points",
+    "tg-aihappens-news", "tg-aihappens", "tg-ai-newz", "tg-denissexy", "tg-seeallochnaya",
+    "tg-testingcatalog", "tg-tochkinadai", "tg-cryptoessay", "tg-data-secrets", "tg-addmeto",
+}
+
+REF_LINE_RE = re.compile(
+    r"^(?P<key>[0-9a-f]{8})\s+(?P<date>\d{2}-\d{2})\s+(?P<time>\d{2}:\d{2})\s+"
+    r"★(?P<refs>\d+)\s+(?P<sources>.+?)\s+·\s+(?P<fp>.+?)\s+·\s+(?P<title>.+?)\s+(?P<url>https?://\S+)$"
+)
 
 WIRE_BREAKING_RE = re.compile(
     r"\b(launch(?:es|ed)?|releas(?:es|ed)?|introduc(?:es|ed)?|announc(?:es|ed)?|unveil(?:s|ed)?|"
@@ -157,11 +171,11 @@ def read_home_guards(now: datetime) -> tuple[str | None, set[str]]:
                 return f"grok_pool_{pct:.1f}pct", set()
             break
 
-        # 4. Already-published story URLs in the last 72h (avoid waking on already-covered events)
+        # 4. Already-delivered Telegram story URLs in the last 72h (do NOT treat app-only telegram:null stories as already sent!)
         since_72h = (now - timedelta(hours=72)).isoformat().replace("+00:00", "Z")
         published_urls: set[str] = set()
         for row in db.execute(
-            "SELECT story_json FROM messages WHERE conversation_id=? AND story_json IS NOT NULL AND hidden=0 AND created_at>=?",
+            "SELECT story_json FROM messages WHERE conversation_id=? AND story_json IS NOT NULL AND hidden=0 AND json_extract(story_json,'$.telegram') IS NOT NULL AND created_at>=?",
             (CONVERSATION_ID, since_72h),
         ):
             try:
@@ -177,7 +191,7 @@ def read_home_guards(now: datetime) -> tuple[str | None, set[str]]:
 
 
 def recent_official_urls(now: datetime) -> set[str]:
-    """Fresh Tier-0 official lab/tool URLs seen in the last LOOKBACK_MINUTES (excluding bulk re-emits)."""
+    """Fresh Tier-0 official lab/tool/channel URLs seen in the last LOOKBACK_MINUTES."""
     db_path = STATE_DIR / "items.db"
     if not db_path.exists():
         return set()
@@ -195,8 +209,8 @@ def recent_official_urls(now: datetime) -> set[str]:
         if source_id in FAST_OFFICIAL_SOURCES and url:
             by_source.setdefault(source_id, []).append(norm_url(str(url)))
     fresh: set[str] = set()
-    for urls in by_source.values():
-        if 1 <= len(urls) <= BULK_EMISSION_CAP:
+    for source_id, urls in by_source.items():
+        if source_id in BATCH_CURATED_SOURCES or (1 <= len(urls) <= BULK_EMISSION_CAP):
             fresh.update(urls)
     return fresh
 
@@ -213,6 +227,35 @@ def scan_candidates(now: datetime, published_urls: set[str], woken_keys: dict[st
 
     official_urls = recent_official_urls(now)
     matches: list[dict] = []
+    seen_keys: set[str] = set()
+
+    # 1. Always scan recent reference channels (Techmeme + Telegram AI channels) from the last 3 hours
+    ref_proc = subprocess.run(
+        [sys.executable, str(COLLECTOR_CLI), "--state", str(STATE_DIR), "reference", "--hours", "3"],
+        capture_output=True, text=True, timeout=30, check=False,
+    )
+    if ref_proc.returncode == 0:
+        for line in ref_proc.stdout.splitlines():
+            rm = REF_LINE_RE.match(line.strip())
+            if not rm:
+                continue
+            key = rm.group("key")
+            refs = int(rm.group("refs"))
+            fp = rm.group("fp").strip()
+            title = rm.group("title").strip()
+            url = rm.group("url").strip()
+            nurl = norm_url(url)
+            if key in woken_keys or key in seen_keys or nurl in published_urls or fp == "sent":
+                continue
+            # Wake on multi-reference consensus OR any curated channel story with a real non-t.me external link
+            if refs >= 2 or (not url.startswith("https://t.me/") and ("first-party" in fp or nurl in official_urls or WIRE_BREAKING_RE.search(title))):
+                seen_keys.add(key)
+                matches.append({
+                    "key": key, "pubs": refs, "star": True, "title": title, "url": url,
+                    "reason": f"reference_channel_{refs}" if refs >= 2 else "reference_channel",
+                })
+
+    # 2. Scan the live collector edition queue (first-party labs, startup launchpads, multi-publisher wire bursts)
     for line in proc.stdout.splitlines():
         m = QUEUE_LINE_RE.match(line.strip())
         if not m:
@@ -223,7 +266,7 @@ def scan_candidates(now: datetime, published_urls: set[str], woken_keys: dict[st
         title = m.group("title").strip()
         url = m.group("url").strip()
         nurl = norm_url(url)
-        if key in woken_keys or nurl in published_urls:
+        if key in woken_keys or key in seen_keys or nurl in published_urls:
             continue
         reason = None
         if nurl in official_urls:
@@ -235,8 +278,9 @@ def scan_candidates(now: datetime, published_urls: set[str], woken_keys: dict[st
         elif star and WIRE_BREAKING_RE.search(title):
             reason = "reference_breaking_signal"
         if reason:
+            seen_keys.add(key)
             matches.append({"key": key, "pubs": pubs, "star": star, "title": title, "url": url, "reason": reason})
-    return matches[:5]
+    return matches[:6]
 
 
 def trigger_schedule(candidates: list[dict]) -> dict:

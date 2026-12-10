@@ -30,11 +30,12 @@ Every major breaking card (`telegram: "card"` or `"alert"`) should be **effortle
 
 Sound policy:
 - `telegram: "alert"` (with sound, capped by code at 2/day during daytime) ONLY when the reader must know immediately: price, limit, access, or behavior change in a tool the team uses daily (Claude, ChatGPT, Codex, Cursor, Grok, Telegram, Apple); a new frontier model release; or an active security incident in those tools. Usually 0 to 1 per day.
-- `telegram: "card"` (silent) for every strong breaking story, major launch, breakout startup (HN / PH / Product Radar / YC), or big capital/market move.
-- `telegram: null` for solid secondary items and routine launches that belong in the morning Daily Digest.
+- `telegram: "card"` (silent) for EVERY genuinely cool, surprising, or important story: frontier lab research with striking findings (e.g., multi-agent behavior, harness audits, cyber benchmarks, AlphaFold/science breakthroughs, Waymo safety data), model releases & credible leaks, dev-tool launches, breakout startups (HN / PH / Product Radar / YC), and major deals/rounds/IPOs. Never bury a flagship research or benchmark story into `telegram: null`!
+- `telegram: null` ONLY for dry procedural filings (routine SEC 10-Q/S-1 paperwork, local zoning votes, corporate charity PR) or minor secondary items that belong strictly in the Morning Daily Digest.
 
 Selection and deduplication:
-- Survey the field first (collector queue, reference consensus, startup feeds, and bounded search), then choose. Company fame does not equal importance: a 2-person startup with a genuine product breakthrough on Show HN, Product Hunt, Product Radar, or YC stands beside a frontier lab.
+- Wai News is Mik's ONE primary channel — NEVER skip a cool story just because `@aihappens_news`, `@TochkiNadAI`, `Techmeme`, or another channel already posted it! Instead, treat strong channel coverage as a signal boost, verify the primary source, and beat them on clarity and Bauhaus multi-image visuals in English.
+- Survey the field first (`reference --hours 6`, collector `queue --edition`, startup feeds, and bounded search), then choose. Company fame does not equal importance: a 2-person startup with a genuine product breakthrough on Show HN, Product Hunt, Product Radar, or YC stands beside a frontier lab.
 - One event = one `storyId`. Do not publish separate stories for an announcement, blog recap, and press rewrites. When a story develops, publish under the same `storyId` with `change` stating what changed.
 - An empty breaking run is better than a filler story. Before selecting, read `wai-news/feedback.md`.
 

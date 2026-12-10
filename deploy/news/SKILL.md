@@ -15,7 +15,7 @@ CLI: `python3 .agents/skills/wai-news/scripts/news/wai-news.py --state wai-news/
 - `queue --edition --since <ISO>` — stories first seen or updated after `<ISO>`, ranked strongest evidence first: `key · first seen MSK · publisher count · ★ (in reference lane) · title · url`. Without `--since`, covers the last 24 hours.
 - `queue --since <ISO>` — same window ordered with unreferenced first-party announcements and startup launches on top.
 - `queue --detail KEY` — full score breakdown plus all linked reports, URLs, and snippets for that cluster.
-- `reference --hours 24` — stories carried by Techmeme, reference channels, and newsletters, consensus first.
+- `reference --hours 6` (or `--hours 24` for Morning Digest) — stories carried by Techmeme, Telegram AI channels (`@aihappens_news`, `@TochkiNadAI`, `@seeallochnaya`, `@denissexy`, `@ai_newz`, etc.), and newsletters, consensus first. **Always run this on every Breaking sweep** — never skip a cool story just because a channel already posted it.
 - Pagination: if output ends with `+N more stories…`, run the suggested next-page command at most once when needed.
 - Source image extraction: check the primary page for a clean product screenshot, chart, or `og:image` / `twitter:image` in one batch command:
   `for u in URL1 URL2; do echo "$u"; curl -sL --max-time 15 -A "Mozilla/5.0" "$u" | grep -oiE '<meta[^>]+(og:image|twitter:image)[^>]*>' | head -2; done`
