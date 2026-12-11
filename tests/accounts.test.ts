@@ -592,8 +592,41 @@ describe("model priority", () => {
     expect(engines.run.mock.calls[2]?.[3].threadId).toBe("default-thread");
     await messages.close();
   });
-  it("fails over immediately on model capacity to a same-provider reserve without marking the account quota-limited", async () => {
-    const { store, accounts, pool } = setup();
+  it("fails over across ChatGPT accounts first on capacity (even with reserves disabled or fixed model) without marking quota exhausted", async () => {
+    const { accounts, second, pool } = setup();
+    const recordQuota = vi.spyOn(accounts.get("default"), "recordQuotaLimit");
+    engines.run.mockImplementation(async (route, _context, _input, o) => {
+      if (route === "default") throw new Error("Selected model is at capacity. Please try a different model.");
+      return { threadId: route + "-thread", response: `served by ${route} on ${o.model}`, events: [] };
+    });
+    // Even with reserves: false (e.g. correspondence.model), failFastOnCapacity is true because another ChatGPT account exists.
+    await expect(pool.run("Check inbox", { provider: "chatgpt", model: "gpt-6.2-sol", serviceTier: "default", reserves: false })).resolves.toMatchObject({
+      response: `served by ${second} on gpt-6.2-sol`,
+    });
+    expect(engines.run.mock.calls.map(c => [c[0], c[3].model, c[3].failFastOnCapacity])).toEqual([
+      ["default", "gpt-6.2-sol", true],
+      [second, "gpt-6.2-sol", false],
+    ]);
+    expect(recordQuota).not.toHaveBeenCalled();
+    // During account capacity cooldown the next turn goes directly to the healthy account.
+    engines.run.mockClear();
+    await expect(pool.run("Next", { provider: "chatgpt", model: "gpt-6.2-sol", serviceTier: "default", reserves: false })).resolves.toMatchObject({
+      response: `served by ${second} on gpt-6.2-sol`,
+    });
+    expect(engines.run.mock.calls.map(c => [c[0], c[3].model, c[3].failFastOnCapacity])).toEqual([
+      [second, "gpt-6.2-sol", false],
+    ]);
+    // After account cooldown expires (5m), primary account is tried again.
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 301_000);
+    engines.run.mockResolvedValue({ threadId: "default-thread", response: "primary account recovered", events: [] });
+    engines.run.mockClear();
+    await expect(pool.run("Later", { provider: "chatgpt", model: "gpt-6.2-sol", serviceTier: "default", reserves: false })).resolves.toMatchObject({
+      response: "primary account recovered",
+    });
+    expect(engines.run.mock.calls[0]?.[0]).toBe("default");
+  });
+  it("fails over to a same-provider reserve model when all ChatGPT accounts hit capacity on the primary model", async () => {
+    const { store, accounts, second, pool } = setup();
     const recordQuota = vi.spyOn(accounts.get("default"), "recordQuotaLimit");
     const sameProviderReserve = { provider: "chatgpt", model: "gpt-6.1-sol", serviceTier: "default", reasoningEffort: "high" };
     store.setSetting("models.fallbacks", JSON.stringify([sameProviderReserve]));
@@ -604,40 +637,39 @@ describe("model priority", () => {
     await expect(pool.run("150 000 офис")).resolves.toMatchObject({ response: "served by gpt-6.1-sol" });
     expect(engines.run.mock.calls.map(c => [c[0], c[3].model, c[3].failFastOnCapacity])).toEqual([
       ["default", "chat-model", true],
-      ["default", "gpt-6.1-sol", false],
+      [second, "chat-model", true],
+      ["default", "gpt-6.1-sol", true],
     ]);
     expect(recordQuota).not.toHaveBeenCalled();
-    // During capacity cooldown the next turn skips the congested primary directly.
+    // During model cooldown the next turn skips the congested primary model directly.
     engines.run.mockClear();
     await expect(pool.run("Next")).resolves.toMatchObject({ response: "served by gpt-6.1-sol" });
-    expect(engines.run.mock.calls.map(c => [c[0], c[3].model, c[3].failFastOnCapacity])).toEqual([
-      ["default", "gpt-6.1-sol", false],
+    expect(engines.run.mock.calls.map(c => [c[0], c[3].model])).toEqual([
+      ["default", "gpt-6.1-sol"],
     ]);
-    // After cooldown expires, the primary model is tried again.
+    // After model cooldown expires, the primary model is tried again.
     vi.spyOn(Date, "now").mockReturnValue(Date.now() + 121_000);
     engines.run.mockResolvedValue({ threadId: "default-thread", response: "primary recovered", events: [] });
     engines.run.mockClear();
     await expect(pool.run("Later")).resolves.toMatchObject({ response: "primary recovered" });
     expect(engines.run.mock.calls[0]?.[3].model).toBe("chat-model");
   });
-  it("keeps capacity cooldown active after a mid-turn capacity event so the next queued turn switches cleanly", async () => {
-    const { store, pool } = setup();
-    const sameProviderReserve = { provider: "chatgpt", model: "gpt-6.1-sol", serviceTier: "default", reasoningEffort: "high" };
-    store.setSetting("models.fallbacks", JSON.stringify([sameProviderReserve]));
-    engines.run.mockImplementation(async (_route, _context, _input, o) => {
-      if (o.model === "chat-model") {
+  it("cools down the throttled account after a mid-turn capacity event so the next queued turn switches cleanly", async () => {
+    const { second, pool } = setup();
+    engines.run.mockImplementation(async (route, _context, _input, o) => {
+      if (route === "default") {
         o.onEvent?.({ type: "item/started", payload: { item: { type: "mcpToolCall" } } });
         o.onEvent?.({ type: "model.capacity", payload: { message: "Selected model is at capacity." } });
         return { threadId: "t-1", response: "finished slowly", events: [] };
       }
-      return { threadId: "t-1", response: "fast reserve", events: [] };
+      return { threadId: "t-2", response: "fast second account", events: [] };
     });
     await expect(pool.run("10 000 зп")).resolves.toMatchObject({ response: "finished slowly" });
-    await expect(pool.run("150 000 офис")).resolves.toMatchObject({ response: "fast reserve" });
-    expect(engines.run.mock.calls.map(c => c[3].model)).toEqual(["chat-model", "gpt-6.1-sol"]);
+    await expect(pool.run("150 000 офис")).resolves.toMatchObject({ response: "fast second account" });
+    expect(engines.run.mock.calls.map(c => c[0])).toEqual(["default", second]);
   });
-  it("lets a fixed ChatGPT employee use same-provider reserves on capacity without crossing to a paid API provider", async () => {
-    const { store, pool } = setup();
+  it("lets a fixed ChatGPT employee use same-provider reserves when all accounts hit capacity without crossing to a paid API provider", async () => {
+    const { store, second, pool } = setup();
     const news = store.createProfile({ name: "News" });
     saveModelSelection(store, { provider: "chatgpt", model: "gpt-6.2-sol", serviceTier: "default" }, news.id);
     store.setSetting("models.fallbacks", JSON.stringify([
@@ -651,14 +683,15 @@ describe("model priority", () => {
     await expect(pool.forAgent(news.id, "personal").run("Breaking")).resolves.toMatchObject({ response: "news by gpt-6.1-sol" });
     expect(engines.run.mock.calls.map(c => [c[0], c[3].model])).toEqual([
       ["default", "gpt-6.2-sol"],
+      [second, "gpt-6.2-sol"],
       ["default", "gpt-6.1-sol"],
     ]);
-    // If every candidate is in capacity cooldown, the preferred model is still tried without fast-failing.
-    engines.run.mockRejectedValueOnce(new Error("Selected model is at capacity. Please try a different model."));
+    // If every candidate is in capacity cooldown, the preferred model is still tried.
+    engines.run.mockRejectedValue(new Error("Selected model is at capacity. Please try a different model."));
     await expect(pool.forAgent(news.id, "personal").run("Cooldown both")).rejects.toThrow(/capacity/);
     engines.run.mockResolvedValueOnce({ threadId: "t-news", response: "retried primary", events: [] });
     engines.run.mockClear();
     await expect(pool.forAgent(news.id, "personal").run("All cooled down")).resolves.toMatchObject({ response: "retried primary" });
-    expect(engines.run.mock.calls.map(c => [c[3].model, c[3].failFastOnCapacity])).toEqual([["gpt-6.2-sol", false]]);
+    expect(engines.run.mock.calls[0]?.[3].model).toBe("gpt-6.2-sol");
   });
 });

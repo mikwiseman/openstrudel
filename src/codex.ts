@@ -82,7 +82,7 @@ const tokenTotals = (value: any): TokenTotals | undefined => value && typeof val
 const tokenDifference = (a: TokenTotals, b: TokenTotals): TokenTotals => Object.fromEntries(tokenFields.map(f => [f, Math.max(0, a[f] - b[f])])) as TokenTotals;
 /** A turn's share of each thread's counters: from where the thread stood before the turn to its latest reading. */
 type TurnTokens = Map<string, { start: TokenTotals; end: TokenTotals }>;
-type ActiveTurn = { thread: string; options: RunOptions; events: EngineEvent[]; response: string; startedAt: number; children: Set<string>; childModels: Map<string, string>; tokens: TurnTokens; answering?: boolean; turnId?: string; runtimeProblem?:ProblemCode; recoveryTimer?:ReturnType<typeof setTimeout>; capacityError?: ModelCapacityError; capacityTimer?: ReturnType<typeof setTimeout>; toolCalls?:number; resolve: (r: CodexRunResult) => void; reject: (e: Error) => void };
+type ActiveTurn = { thread: string; options: RunOptions; events: EngineEvent[]; response: string; startedAt: number; children: Set<string>; childModels: Map<string, string>; tokens: TurnTokens; answering?: boolean; turnId?: string; runtimeProblem?:ProblemCode; recoveryTimer?:ReturnType<typeof setTimeout>; capacityError?: ModelCapacityError; capacityTimer?: ReturnType<typeof setTimeout>; moderationSeen?: boolean; silentRetryTimer?: ReturnType<typeof setTimeout>; toolCalls?:number; resolve: (r: CodexRunResult) => void; reject: (e: Error) => void };
 export interface CodexEngineOptions { model?: string; workingDirectory?: string; codexHome?: string; sharedExtensionsPath?: string; mode?: "codex" | "mock"; scoped?: boolean; config?: Record<string, unknown>; telegramServers?: TelegramMcpServers; reservedServers?: string[]; inheritedApps?: string[]; catalogPath?: string; authTokens?: (refresh?: boolean) => Promise<CodexAuthTokens>;
   /** Only RestrictedExecutor supplies this, with a fresh empty home/workspace. */
   restricted?: boolean;
@@ -369,6 +369,7 @@ export class CodexEngineAdapter implements CodexEngine {
       this.reportUsage(active, model, "serviceTier" in tier ? tier.serviceTier : undefined, effort ?? undefined);
       clearTimeout(active.recoveryTimer);
       clearTimeout(active.capacityTimer);
+      clearTimeout(active.silentRetryTimer);
       options.signal?.removeEventListener("abort", abort);
       if (this.active.get(threadId) === active) this.active.delete(threadId);
       for (const [child, parent] of this.parents) if (parent === threadId) this.parents.delete(child);
@@ -488,7 +489,11 @@ export class CodexEngineAdapter implements CodexEngine {
       if (turn !== undefined && turn === compaction.turnId || !active) { if (message.method === "turn/completed") compaction.end(); return; }
     }
     if (!active) return;
-    if (message.method === "item/started" && p.item?.type && p.item.type !== "userMessage") active.answering = true;
+    if (message.method === "item/started" && p.item?.type && p.item.type !== "userMessage") {
+      active.answering = true;
+      clearTimeout(active.silentRetryTimer);
+      active.silentRetryTimer = undefined;
+    }
     const event = { type: message.method ?? "unknown", payload: p };
     active.runtimeProblem=toolProblem(event) ?? (toolRecovered(event) ? undefined : active.runtimeProblem);
     this.watch(active,p.threadId);
@@ -496,20 +501,24 @@ export class CodexEngineAdapter implements CodexEngine {
     // A delegated employee may run on its own model; the spawning call names it.
     if (p.item?.type === "collabAgentToolCall" && typeof p.item.model === "string") for (const child of p.item.receiverThreadIds ?? []) if (typeof child === "string") active.childModels.set(child, p.item.model);
     active.options.onEvent?.(event);
+    const sameTurn = !active.turnId || !p?.turnId || p.turnId === active.turnId;
+    if (message.method === "turn/moderationMetadata" && !active.answering && sameTurn) active.moderationSeen = true;
+    // Codex 0.170 swallows retry 1/5 of a capacity error without emitting `error`: it sends
+    // `turn/moderationMetadata` + `thread/tokenUsage/updated` with zero items and sleeps 5+ min.
+    if (message.method === "thread/tokenUsage/updated" && !active.answering && active.moderationSeen && sameTurn && !active.capacityError) {
+      clearTimeout(active.silentRetryTimer);
+      const threadId = p.threadId as string;
+      active.silentRetryTimer = setTimeout(() => {
+        if (this.active.get(threadId) === active && !active.answering && !active.capacityError) {
+          this.handleCapacitySignal(active, threadId, active.turnId, "Selected model is at capacity. Please try a different model.");
+        }
+      }, 5_000);
+      active.silentRetryTimer.unref();
+    }
     if (message.method === "error" && isModelCapacityError(p?.error)) {
       const detail = [p.error?.additionalDetails, p.error?.message].find((v): v is string => typeof v === "string" && v.trim().length > 0)
         ?? "Selected model is at capacity. Please try a different model.";
-      active.options.onEvent?.({ type: "model.capacity", payload: { message: detail, codexErrorInfo: p.error?.codexErrorInfo ?? null } });
-      // Before any tool or answer starts, interrupt Codex's 5-minute retry backoff so a reserve model can take over immediately.
-      if (active.options.failFastOnCapacity && !active.answering && !active.capacityError) {
-        active.capacityError = new ModelCapacityError(detail);
-        const turnId = active.turnId ?? (typeof p.turnId === "string" ? p.turnId : undefined);
-        if (turnId) void this.rpc?.request("turn/interrupt", { threadId: p.threadId, turnId }, 5_000).catch(() => undefined);
-        active.capacityTimer = setTimeout(() => {
-          if (this.active.get(p.threadId) === active) active.reject(active.capacityError!);
-        }, 5_000);
-        active.capacityTimer.unref();
-      }
+      this.handleCapacitySignal(active, p.threadId, typeof p.turnId === "string" ? p.turnId : undefined, detail, p.error?.codexErrorInfo ?? null);
     }
     // Do not retain the whole streaming history a second time in product memory.
     if (message.method === "item/completed" && p.item?.type === "agentMessage") {
@@ -525,6 +534,22 @@ export class CodexEngineAdapter implements CodexEngine {
       }
       else if (p.turn.status === "interrupted") active.reject(new Error("Ответ остановлен"));
       else active.resolve({ threadId: p.threadId, response: active.response || "Готово.", events: active.events });
+    }
+  }
+
+  private handleCapacitySignal(active: ActiveTurn, threadId: string, turnId: string | undefined, detail: string, codexErrorInfo: unknown = null): void {
+    clearTimeout(active.silentRetryTimer);
+    active.silentRetryTimer = undefined;
+    active.options.onEvent?.({ type: "model.capacity", payload: { message: detail, codexErrorInfo } });
+    // Before any tool or answer starts, interrupt Codex's 5-minute retry backoff so another account or reserve model can take over immediately.
+    if (active.options.failFastOnCapacity && !active.answering && !active.capacityError) {
+      active.capacityError = new ModelCapacityError(detail);
+      const id = active.turnId ?? turnId;
+      if (id) void this.rpc?.request("turn/interrupt", { threadId, turnId: id }, 5_000).catch(() => undefined);
+      active.capacityTimer = setTimeout(() => {
+        if (this.active.get(threadId) === active) active.reject(active.capacityError!);
+      }, 5_000);
+      active.capacityTimer.unref();
     }
   }
 

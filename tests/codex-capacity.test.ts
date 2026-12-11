@@ -18,7 +18,10 @@ function serve() {
   let turns = 0;
   wire.request.mockImplementation(async (method: string, params: any) => {
     if (method === "configRequirements/read") return { requirements: null };
-    if (method === "model/list") return { data: [{ model: "gpt-6.2-astra", displayName: "GPT-6.2-Astra", isDefault: true, supportedReasoningEfforts: [{ reasoningEffort: "high" }] }] };
+    if (method === "model/list") return { data: [
+      { model: "gpt-6.2-astra", displayName: "GPT-6.2-Astra", isDefault: true, supportedReasoningEfforts: [{ reasoningEffort: "high" }] },
+      { model: "gpt-6.2-sol", displayName: "GPT-6.2-Sol", isDefault: false, supportedReasoningEfforts: [{ reasoningEffort: "high" }] },
+    ] };
     if (method === "thread/start" || method === "thread/resume") return { thread: { id: params.threadId ?? "t-1" } };
     if (method === "turn/interrupt" || method === "thread/unsubscribe") return {};
     if (method === "turn/start") {
@@ -98,4 +101,40 @@ it("does not interrupt when failFastOnCapacity is false, and wraps failed capaci
     params: { threadId: "t-1", turn: { id: "turn-1", status: "failed", error: { message: "Selected model is at capacity. Please try a different model.", codexErrorInfo: "serverOverloaded", additionalDetails: null } } },
   });
   await expect(run).rejects.toBeInstanceOf(ModelCapacityError);
+});
+
+it("detects Codex silent retry 1/5 (moderationMetadata + tokenUsage with zero items) and fails fast after 5s", async () => {
+  serve();
+  const engine = new CodexEngineAdapter({});
+  const events: string[] = [];
+  const run = engine.run("Дома в Израиле", { model: "gpt-6.2-sol", serviceTier: "default", failFastOnCapacity: true, onEvent: e => events.push(e.type) });
+  await vi.advanceTimersByTimeAsync(0);
+  wire.notify?.({ method: "item/started", params: { threadId: "t-1", turnId: "turn-1", item: { type: "userMessage" } } });
+  wire.notify?.({ method: "item/completed", params: { threadId: "t-1", turnId: "turn-1", item: { type: "userMessage" } } });
+  wire.notify?.({ method: "turn/moderationMetadata", params: { threadId: "t-1", turnId: "turn-1", metadata: {} } });
+  const usage = { totalTokens: 1000, inputTokens: 1000, cachedInputTokens: 0, cacheWriteInputTokens: 0, outputTokens: 0, reasoningOutputTokens: 0 };
+  wire.notify?.({ method: "thread/tokenUsage/updated", params: { threadId: "t-1", turnId: "turn-1", tokenUsage: { total: usage, last: usage, modelContextWindow: 258400 } } });
+  await vi.advanceTimersByTimeAsync(4_999);
+  expect(wire.request).not.toHaveBeenCalledWith("turn/interrupt", expect.anything(), expect.anything());
+  await vi.advanceTimersByTimeAsync(1);
+  expect(events).toContain("model.capacity");
+  expect(wire.request).toHaveBeenCalledWith("turn/interrupt", { threadId: "t-1", turnId: "turn-1" }, 5_000);
+  wire.notify?.({ method: "turn/completed", params: { threadId: "t-1", turn: { id: "turn-1", status: "interrupted" } } });
+  await expect(run).rejects.toBeInstanceOf(ModelCapacityError);
+});
+
+it("does not trigger silent retry detection when a normal item starts before tokenUsage", async () => {
+  serve();
+  const engine = new CodexEngineAdapter({});
+  const run = engine.run("ping", { model: "gpt-6.2-sol", serviceTier: "default", failFastOnCapacity: true });
+  await vi.advanceTimersByTimeAsync(0);
+  wire.notify?.({ method: "turn/moderationMetadata", params: { threadId: "t-1", turnId: "turn-1", metadata: {} } });
+  wire.notify?.({ method: "item/started", params: { threadId: "t-1", turnId: "turn-1", item: { type: "reasoning" } } });
+  const usage = { totalTokens: 1000, inputTokens: 900, cachedInputTokens: 0, cacheWriteInputTokens: 0, outputTokens: 100, reasoningOutputTokens: 100 };
+  wire.notify?.({ method: "thread/tokenUsage/updated", params: { threadId: "t-1", turnId: "turn-1", tokenUsage: { total: usage, last: usage, modelContextWindow: 258400 } } });
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(wire.request).not.toHaveBeenCalledWith("turn/interrupt", expect.anything(), expect.anything());
+  wire.notify?.({ method: "item/completed", params: { threadId: "t-1", item: { type: "agentMessage", text: "OK" } } });
+  wire.notify?.({ method: "turn/completed", params: { threadId: "t-1", turn: { id: "turn-1", status: "completed" } } });
+  await expect(run).resolves.toMatchObject({ response: "OK" });
 });

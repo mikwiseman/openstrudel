@@ -205,8 +205,14 @@ export class AccountEngines implements CodexEngine {
   private providers = new Map<string, { engine: CodexEngine; scope: ScopedCodexEngine }>();
   private directoryEngine?: CodexEngine;
   private limited = new Map<string, { until: number; failedAt: number; failures: number; error: unknown }>();
+  /** Per-account capacity cooldowns (separate from quota exhaustion, never invalidates quota). */
+  private accountCapacity = new Map<string, { until: number; failedAt: number; failures: number; error: unknown }>();
   /** Per-(provider, model) capacity cooldowns, separate from account/provider quota limits. */
   private modelLimited = new Map<string, { until: number; failedAt: number; failures: number; error: unknown }>();
+  private markAccountCapacity(id: string, error: unknown): void {
+    const failures = (this.accountCapacity.get(id)?.failures ?? 0) + 1;
+    this.accountCapacity.set(id, { failedAt: Date.now(), until: Date.now() + Math.min(300_000 * 2 ** (failures - 1), 1_800_000), failures, error });
+  }
   private markModelCapacity(ref: string, error: unknown): void {
     const failures = (this.modelLimited.get(ref)?.failures ?? 0) + 1;
     this.modelLimited.set(ref, { failedAt: Date.now(), until: Date.now() + Math.min(120_000 * 2 ** (failures - 1), 900_000), failures, error });
@@ -332,6 +338,14 @@ export class AccountEngines implements CodexEngine {
       const activeEntries = entries.filter(entry => !((this.modelLimited.get(entry.ref)?.until ?? 0) > now));
       // If every candidate is currently in capacity cooldown, still try the preferred model once without fast-failing.
       const runOrder = activeEntries.length ? activeEntries : entries.slice(0, 1);
+      const policyIds = this.accounts.policy(agent) ?? this.accounts.entries().map(a => a.id);
+      const modeKey = (aid: string) => aid === "default" ? "codex.auth.mode" : `codex.account.${aid}.mode`;
+      const eligibleChatgpt = (excludedIds: ReadonlySet<string>) => policyIds.filter(aid => {
+        if (excludedIds.has(aid)) return false;
+        if (store.getSetting(modeKey(aid)) === "signed-out") return false;
+        const svc = this.accounts.get(aid);
+        return !svc.loginPending && svc.usageSnapshot()?.ordinaryUsageAllowed !== false;
+      });
       const quotaCandidates = entries.filter(entry => entry.forQuota);
       let quotaMode = false;
       let last: unknown = new AccountUnavailableError("limits");
@@ -346,9 +360,16 @@ export class AccountEngines implements CodexEngine {
           excluded.add(id); last = limit.error;
         }
         if (excluded.has("provider-" + provider)) continue;
-        const failFastOnCapacity = runOrder.slice(pos + 1).some(next => (!quotaMode || next.forQuota) && !excluded.has("provider-" + next.provider));
+        // Prefer non-throttled ChatGPT accounts first while another account is available; if all are in capacity cooldown, still try them.
+        if (provider === "chatgpt") {
+          const capacityExcluded = new Set(excluded);
+          for (const [aid, cap] of this.accountCapacity) if (cap.until > Date.now()) capacityExcluded.add(aid);
+          if (eligibleChatgpt(capacityExcluded).length > 0) for (const aid of capacityExcluded) excluded.add(aid);
+        }
+        const hasNextModelForCapacity = runOrder.slice(pos + 1).some(next => (!quotaMode || next.forQuota) && !excluded.has("provider-" + next.provider));
         while (true) {
           options.signal?.throwIfAborted();
+          const failFastOnCapacity = (provider === "chatgpt" && eligibleChatgpt(excluded).length > 1) || hasNextModelForCapacity;
           let id: string | undefined, progressed = false, sawCapacity = false;
           try {
             const result = await attempt(input, { ...options,...candidate,reasoningEffort:candidate.reasoningEffort ?? null,failFastOnCapacity,
@@ -358,21 +379,38 @@ export class AccountEngines implements CodexEngine {
                 if (event.type === "model.capacity") {
                   sawCapacity = true;
                   const message = typeof (event.payload as any)?.message === "string" ? (event.payload as any).message : undefined;
-                  this.markModelCapacity(ref, new ModelCapacityError(message));
+                  if (provider === "chatgpt" && id) this.markAccountCapacity(id, new ModelCapacityError(message));
+                  else this.markModelCapacity(ref, new ModelCapacityError(message));
                 }
                 if (event.type === "turn.progress" || /^item\/(?:started|completed)$/.test(event.type) && (event.payload as any)?.item?.type !== "userMessage"
                   || /^item\/.+\/delta$/.test(event.type)) progressed=true;
                 options.onEvent?.(event);
               },
             }, excluded, selected=>{id=selected;});
-            if (id) this.limited.delete(id);
+            if (id) {
+              this.limited.delete(id);
+              if (!sawCapacity) this.accountCapacity.delete(id);
+            }
             if (!sawCapacity) this.modelLimited.delete(ref);
             return result;
           } catch (error) {
             if (isModelCapacityError(error)) {
+              if (provider === "chatgpt" && id) {
+                if (!sawCapacity) this.markAccountCapacity(id, error);
+                if (progressed || options.signal?.aborted) throw error;
+                last = error;
+                excluded.add(id);
+                if (eligibleChatgpt(excluded).length > 0) continue;
+                this.markModelCapacity(ref, error);
+                break;
+              }
               if (!sawCapacity) this.markModelCapacity(ref, error);
               if (progressed || options.signal?.aborted) throw error;
               last = error;
+              break;
+            }
+            if (!id && error instanceof AccountUnavailableError && error.reason === "limits" && isModelCapacityError(last)) {
+              this.markModelCapacity(ref, last);
               break;
             }
             // A key or subscription route's failure was named by providerFailure, from the agent's status before its words.
