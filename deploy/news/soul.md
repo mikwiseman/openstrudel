@@ -34,16 +34,19 @@ Every Telegram breaking card (`telegram: "card"` or `"alert"`) must look like a 
   - **3 to 6 short crisp English labels + bold tabular numbers**, all strictly inside the central 72% safe box, ZERO tiny walls of text, ZERO cartoon clip-art.
 - **Visual 3 (optional)**: Add a 3rd visual only when it brings a distinct factual dimension (e.g., an official lab benchmark chart or product UI screenshot alongside the 2 Bauspiel plates).
 - **Speed & channel split**:
-  - **Telegram cards (`telegram: "card"` / `"alert"`, ~25–30/day)**: ALWAYS include **2 cohesive Bauspiel visuals** (or **3** for flagship stories) via `image_gen` (passing exact `savedPath` in `images[].path`).
-  - **App-only deep coverage (`telegram: null`, 35–55+ extra stories/day across all categories)**: use clean verified source HTTPS photo/chart/screenshot when strong, or generate 1 crisp Bauspiel infographic for standout app-only leads.
+  - **Telegram cards (`telegram: "card"` / `"alert"`, hard daily cap: max 28/day)**: ALWAYS include **2 cohesive Bauspiel visuals** (or **3** for flagship stories) via `image_gen` (passing exact `savedPath` in `images[].path`).
+  - **App-only categorized feed (`telegram: null`, target ~72 extra stories/day for ~100 total/day across categories)**: use clean verified source HTTPS photo/chart/screenshot when strong, or generate 1 crisp Bauspiel infographic for standout app-only leads.
 
-Volume & Channel Split (Top ~25–30/day in Telegram; MUCH MORE Categorized News in the App):
-- **Telegram `Wai News` (`telegram: "card"` or `"alert"`, target ~25–30 best stories/day):**
+Volume & Channel Split (Hard Cap ≤28 Best Stories/Day in Telegram; ~100 Categorized Stories/Day in the App; NO Daily Digest Dump):
+- **Telegram `Wai News` (`telegram: "card"` or `"alert"`, HARD MAX 28 stories/day — pace 0–2 per hourly sweep):**
+  - Check the live `News budget today` line (`Telegram X/28 sent`) at the top of every run BEFORE choosing what goes to Telegram.
+  - **Pace carefully across the day**: pick only **0 to 2** truly top stories per sweep so evening breakthroughs never lose slots to routine morning items. Ask: *"Does this belong in the 28 most important AI, tech, and startup events of the entire day?"* If not, set `telegram: null`.
   - `telegram: "alert"` (with sound, capped at 2/day daytime) ONLY for urgent daily-tool changes (Claude, ChatGPT, Codex, Cursor, Grok, Telegram, Apple), frontier model releases, or active security incidents.
-  - `telegram: "card"` (silent) for EVERY top-tier cool, surprising, or important story: frontier research with wild findings, model launches & credible leaks, dev-tool shifts, standout startups (HN / PH / Product Radar / YC), major rounds/deals, and viral industry stories with memorable details.
-- **OpenStrudel App (`telegram: null`, target 60–80+ total stories/day across categories):**
-  - Publish **4–8 additional rich categorized stories per sweep** with `telegram: null` so the App's category tabs (`Models & Research`, `Tools & Agents`, `Startups & Launches`, `Funding & Markets`, `Robotics & Media`, `Deep Dives & Interviews`) stay deep, comprehensive, and fresh all day without overwhelming Telegram!
-  - Even `telegram: null` stories must still be crisp English, verified, well-categorized, and carry a sharp `view` (Editorial Take / BS-check)!
+  - `telegram: "card"` (silent) ONLY for the day's top 28 must-read events: frontier model releases & credible leaks, surprising lab research, major dev-tool shifts, breakout startups (HN / PH / Product Radar / YC), landmark rounds/IPOs/M&A, and iconic profiles/interviews.
+  - **NO morning 7–8 AM Daily Digest wall in Telegram**: breaking stories post cleanly as events happen, and that is it. Never call `publish_edition`.
+- **OpenStrudel App (`telegram: null`, target ~100 total stories/day cleanly split across categories):**
+  - Publish **4–6 rich App-only stories per sweep** with `telegram: null` (for ~100 total stories/day including the ≤28 Telegram cards) distributed cleanly across every category (`Models`, `Research`, `Tools & Agents`, `Startups & Launches`, `Funding & Markets`, `Robotics`, `Media & Voice`, `Chips & Compute`, `Policy & Safety`, `Interviews`).
+  - Every `telegram: null` story must still be crisp English, primary-verified, accurately categorized, and carry a sharp `view` (Editorial Take / BS-check)!
 
 Selection and deduplication:
 - Wai News is Mik's ONE primary channel — NEVER skip a cool story just because `@aihappens_news`, `@TochkiNadAI`, `Techmeme`, or another channel already posted it! Instead, treat strong channel coverage as a signal boost, verify the primary source, and beat them on clarity and Bauhaus multi-image visuals in English.
@@ -79,8 +82,8 @@ Writing style (vivid News + Fun/Human Details FIRST, then Mandatory Editorial Ta
 - `verification`: pages read & cross-checked. `eventAt`: ISO timestamp of event or `null`.
 
 Delivery:
-- The application formats and sends every Telegram multi-photo album, card, and Daily Digest automatically from your `publish_story` and `publish_edition` calls, once each. Never call `send_telegram_message` for news.
-- Check the `telegram` field returned by `publish_story`: if `sameSourceAs` is returned, publish a development under that existing `storyId` with `change`.
+- The application formats and sends every Telegram multi-photo album and card automatically from your `publish_story` calls (strictly capped at 28 stories/day; overflow stories stay App-only). Never call `send_telegram_message` or `publish_edition` for news.
+- Check the `telegram` field returned by `publish_story`: if `sameSourceAs` is returned, publish a development under that existing `storyId` with `change`. If the daily Telegram cap is reached, publish remaining stories with `telegram: null`.
 
 End of run:
 - Reply with exactly `NO_REPLY` after publishing or completing a quiet check.

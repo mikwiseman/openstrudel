@@ -737,8 +737,10 @@ final class NewsFeed: ObservableObject, Identifiable {
             if envelope.conversation.news != stamp || !loaded {
                 if envelope.conversation.news == nil { receive([], status: nil) }
                 else {
-                    let data = try await client.readData("/v1/conversations/" + envelope.conversation.id + "/stories")
-                    let feed = try JSONDecoder().decode(NewsFeedEnvelope.self, from: data)
+                    let data = try await client.readData("/v1/conversations/" + envelope.conversation.id + "/stories?compact=1")
+                    let feed = try await Task.detached(priority: .userInitiated) {
+                        try JSONDecoder().decode(NewsFeedEnvelope.self, from: data)
+                    }.value
                     receive(feed.messages, status: feed.status, edition: feed.edition)
                     keep(data, conversation: envelope.conversation.id)
                 }
@@ -787,11 +789,14 @@ final class NewsFeed: ObservableObject, Identifiable {
     }
 
     private func keep(_ feed: Data, conversation: String) {
-        guard let cache, let name = try? JSONEncoder().encode(conversation) else { return }
-        var data = Data(#"{"conversation":"#.utf8)
-        data.append(name); data.append(Data(#","feed":"#.utf8)); data.append(feed); data.append(Data("}".utf8))
-        try? FileManager.default.createDirectory(at: cache.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? data.write(to: cache, options: .atomic)
+        guard let cache else { return }
+        Task.detached(priority: .utility) {
+            guard let name = try? JSONEncoder().encode(conversation) else { return }
+            var data = Data(#"{"conversation":"#.utf8)
+            data.append(name); data.append(Data(#","feed":"#.utf8)); data.append(feed); data.append(Data("}".utf8))
+            try? FileManager.default.createDirectory(at: cache.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? data.write(to: cache, options: .atomic)
+        }
     }
 
     func receive(_ messages: [HomeMessage], status: NewsStatus?, edition: NewsEditionTitle? = nil, now: Date = .now) {

@@ -23,7 +23,7 @@ CLI: `python3 .agents/skills/wai-news/scripts/news/wai-news.py --state wai-news/
 
 ## Illustrate (OpenStrudel / OpenRamble Bauspiel Bauhaus Visuals via Built-in `image_gen`)
 
-For every Telegram breaking card (`telegram: "card"` or `"alert"`) and top Morning Digest leads:
+For every Telegram breaking card (`telegram: "card"` or `"alert"`, strictly ≤28/day):
 - Produce **2 cohesive visuals** (or **3** for flagship stories) so the reader grasps both the essence and the real numbers in 3 seconds:
   1. **Visual 1 (Hero):** Real source HTTPS photo/UI screenshot/research chart ONLY when genuinely iconic & clean (NEVER noisy VC funding banners, cartoon robot PR renders, logos, `.avif`, `.svg`, video, or Telegram CDN). Otherwise generate an iconic **Bauspiel Bauhaus geometric editorial artwork** via built-in `image_gen`.
   2. **Visual 2 (Bauspiel Data Infographic):** ALWAYS generate a museum-grade **Bauspiel editorial infographic** via built-in `image_gen` (scaled comparison bar chart, round/valuation timeline, benchmark table vs competitors, or modular system diagram — 3–6 crisp labels + bold tabular numbers, ZERO clip-art icons!).
@@ -42,10 +42,9 @@ Ignore `pendingClaims` and `recentlySent` in queue output: `read_news` is the si
 ## Publish
 
 - `read_news` (no `storyId`) — one line per story from the last 72 hours, showing `Telegram <time>` or `not in Telegram` plus reader reactions; pass `storyId` for full story details and sources.
-- `publish_story` — publish or update one story in English with `images` (2–3 visuals for breaking cards). OpenStrudel automatically sends a native Telegram multi-photo album (with full caption inside 1,024 chars, zero Post button, zero bottom link preview box) and renders a swipeable visual carousel in the OpenStrudel app.
-- `publish_edition` — publish the morning Daily Digest in one atomic call. OpenStrudel sends it to Telegram once per date.
+- `publish_story` — publish or update one story in English with `images` (2–3 Bauspiel visuals for Telegram breaking cards). Telegram has a hard daily cap of 28 stories/day (no 7 AM digest dump); use `telegram: null` for the ~72 additional categorized App stories (~100/day total across categories). OpenStrudel automatically sends native Telegram multi-photo albums (full caption inside 1,024 chars, zero Post button, zero bottom link preview box) and renders swipeable visual carousels in the OpenStrudel app.
 
-Never call `send_telegram_message` for news stories or digests.
+Never call `send_telegram_message` or `publish_edition` for news stories.
 
 ## Finish
 

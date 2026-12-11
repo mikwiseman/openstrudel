@@ -12,6 +12,8 @@ import { requestPost, type NewsPost, type Submit } from "./news-posts.js";
  * whichever model wrote the story, and a run that stops after publishing has still delivered. */
 
 const ALERTS_A_DAY = 2;
+export const TELEGRAM_DAILY_CAP_DEFAULT = 28;
+export const APP_DAILY_TARGET_DEFAULT = 100;
 const SAME_SOURCE_DAYS = 7;
 const LEAD_STORIES = 5;
 const LINKS = 3;
@@ -210,6 +212,43 @@ const outcome = (receipt: Receipt, kind: "alert" | "card" | "update" | "edition"
   : { sent: false, reason: receipt.status === "not_sent" ? `Telegram refused the post: ${receipt.error ?? "no reason given"}. It was not sent.`
     : "Telegram did not confirm the post. Do not publish it again; the owner is told to check the chat." };
 
+/** Hard daily ceiling on stories delivered to the desk's Telegram chat (configurable via news.telegramDailyCap, default 28). */
+export function dailyTelegramCap(store: Store): number {
+  const raw = store.getSetting("news.telegramDailyCap");
+  if (raw == null || raw === "") return TELEGRAM_DAILY_CAP_DEFAULT;
+  const parsed = Number(raw);
+  return Number.isInteger(parsed) && parsed >= 0 ? parsed : TELEGRAM_DAILY_CAP_DEFAULT;
+}
+
+/** Distinct stories delivered to Telegram and published to the App on the owner's current local date. */
+export function newsBudgetToday(store: Store, conversationId: string, chatId: string | null, now = new Date()) {
+  const zone = ownerTimezone(store);
+  const today = localDate(now, zone);
+  const cap = dailyTelegramCap(store);
+  const sent = telegramTimes(store, conversationId, chatId);
+  let telegramSent = 0;
+  for (const at of sent.values()) {
+    if (localDate(new Date(at), zone) === today) telegramSent++;
+  }
+  const since = new Date(now.getTime() - 48 * 3_600_000).toISOString();
+  const rows = store.db.prepare(
+    "SELECT story_id AS id, created_at AS at FROM messages WHERE conversation_id=? AND story_json IS NOT NULL AND hidden=0 AND created_at>=?",
+  ).all(conversationId, since) as Array<{ id: string; at: string }>;
+  const appStories = new Set<string>();
+  for (const row of rows) {
+    if (localDate(new Date(row.at), zone) === today) appStories.add(row.id);
+  }
+  return {
+    date: today,
+    zone: zone ?? "UTC",
+    telegramSent,
+    telegramCap: cap,
+    telegramRemaining: Math.max(0, cap - telegramSent),
+    appPublished: appStories.size,
+    appTarget: APP_DAILY_TARGET_DEFAULT,
+  };
+}
+
 /** Sound is for the day's first must-know stories, in the owner's daytime. */
 function loud(desk: NewsDesk, chatId: string, zone: string | null, now: Date): boolean {
   const hour = Number(new Intl.DateTimeFormat("en-GB", { timeZone: zone ?? "UTC", hour: "2-digit", hourCycle: "h23" }).format(now));
@@ -247,6 +286,14 @@ export async function deliverStory(desk: NewsDesk, messageId: string, now = new 
     if (!first) {
       const same = sameSource(desk, chatId, story, now);
       if (same) return { sent: false, sameSourceAs: same, reason: `Story ${same} with the same first source went out this week. Publish a development under that storyId, with change, instead.` };
+      const cap = dailyTelegramCap(desk.store);
+      const sentToday = [...telegramTimes(desk.store, desk.conversationId, chatId).values()].filter(at => localDate(new Date(at), zone) === localDate(now, zone)).length;
+      if (sentToday >= cap) {
+        // Demote stored telegram flag so the app's Top filter reflects only stories that actually went to Telegram.
+        const appOnly: NewsStory = { ...story, telegram: null };
+        desk.store.db.prepare("UPDATE messages SET story_json=? WHERE id=? AND conversation_id=?").run(JSON.stringify(appOnly), messageId, desk.conversationId);
+        return { sent: false, reason: `Daily Telegram cap (${sentToday}/${cap}) reached for today. Story saved to the OpenStrudel App only; publish remaining stories with telegram: null.` };
+      }
       const alert = story.telegram === "alert" && loud(desk, chatId, zone, now);
       const visuals = storyVisuals(story), externalId = storyPost(chatId, desk.conversationId, story.id);
       const needsUpload = visuals.length >= 2 || visuals.some(u => u.startsWith(HOME_FILE_PREFIX));
@@ -282,6 +329,9 @@ export async function deliverEdition(desk: NewsDesk, name: string, now = new Dat
   if (!selection) return null;
   if (desk.store.getSetting("news.telegramMode") === "app_only") {
     return { sent: false, reason: "Morning Newspaper lives in OpenStrudel App; Telegram gets only 1 quiet Morning Brief link." };
+  }
+  if (desk.store.getSetting("news.telegramEdition") === "off") {
+    return { sent: false, reason: "Daily Telegram digest is disabled; top breaking stories deliver directly to Telegram up to the daily cap." };
   }
   const target = destination(desk);
   if ("reason" in target) return { sent: false, reason: target.reason };

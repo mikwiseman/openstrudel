@@ -1176,10 +1176,10 @@
     $('statistics-door').onclick = () => { state.view = 'statistics'; syncView(); void loadStatistics(false); };
     function newsCategoryOf(story) {
       const sec = (story.section || '').toLowerCase(), st = (story.status || '').toLowerCase();
-      if (st === 'разбор' || st === 'analysis' || st === 'deep dive' || /интервью|разбор|политик|правил|безопасн|interview|policy|safety|trend|analysis/.test(sec)) return 'analysis';
+      if (st === 'разбор' || st === 'analysis' || st === 'deep dive' || /интервью|разбор|политик|правил|безопасн|тренд|interview|policy|safety|trend|analysis/.test(sec)) return 'analysis';
       if (/робот|медиа|видео|голос|музык|аудио|robot|media|voice|video|audio|music|image|hardware/.test(sec)) return 'robotics';
       if (/стартап|запуск|радар|startup|launch/.test(sec) || ['запуск','launch','demo day','находка','demo'].includes(st)) return 'startups';
-      if (/деньги|рынк|финанс|чип|вычисл|люди|компан|funding|money|market|deal|chip|compute|people|compan/.test(sec) || ['раунд','funding','round'].includes(st)) return 'funding';
+      if (/деньги|рынк|финанс|раунд|инвест|капитал|сделк|чип|вычисл|люди|компан|funding|money|market|deal|round|capital|ipo|chip|compute|people|compan/.test(sec) || ['раунд','funding','round'].includes(st)) return 'funding';
       if (/инструмент|агент|код|разраб|tool|agent|dev|code/.test(sec)) return 'tools';
       return 'models';
     }
@@ -1202,7 +1202,7 @@
             const conv = await api('/v1/agents/' + encodeURIComponent(p.id) + '/conversation');
             const convId = conv?.conversation?.id;
             if (!convId) return null;
-            const feed = await api('/v1/conversations/' + encodeURIComponent(convId) + '/stories');
+            const feed = await api('/v1/conversations/' + encodeURIComponent(convId) + '/stories?compact=1');
             return { profile: p, feed };
           } catch { return null; }
         }));

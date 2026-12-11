@@ -8,7 +8,7 @@ struct UnifiedNewsView: View {
         case all, top, models, tools, startups, funding, robotics, analysis
         var id: String { rawValue }
         var title: String {
-            let ru = Locale.preferredLanguages.first?.hasPrefix("ru") == true
+            let ru = L10n.shared.language == .russian
             switch self {
             case .all: return L("Все")
             case .top: return ru ? "Топ" : "Top"
@@ -28,10 +28,10 @@ struct UnifiedNewsView: View {
             case .all:
                 return true
             case .top:
-                return item.story.rank != nil || item.story.telegram != nil
+                return item.weight > 0 || item.story.rank != nil
             case .analysis:
                 return item.isAnalysis
-                    || sec.contains("интервью") || sec.contains("разбор") || sec.contains("политик") || sec.contains("правил") || sec.contains("безопасн")
+                    || sec.contains("интервью") || sec.contains("разбор") || sec.contains("политик") || sec.contains("правил") || sec.contains("безопасн") || sec.contains("тренд")
                     || sec.contains("interview") || sec.contains("policy") || sec.contains("safety") || sec.contains("trend") || sec.contains("analysis")
             case .robotics:
                 return sec.contains("робот") || sec.contains("медиа") || sec.contains("видео") || sec.contains("голос") || sec.contains("музык") || sec.contains("аудио")
@@ -41,8 +41,10 @@ struct UnifiedNewsView: View {
                     || sec.contains("startup") || sec.contains("launch")
                     || ["запуск", "launch", "demo day", "находка", "demo"].contains(st)
             case .funding:
-                return sec.contains("деньги") || sec.contains("рынк") || sec.contains("финанс") || sec.contains("чип") || sec.contains("вычисл") || sec.contains("люди") || sec.contains("компан")
-                    || sec.contains("funding") || sec.contains("money") || sec.contains("market") || sec.contains("deal") || sec.contains("chip") || sec.contains("compute") || sec.contains("people") || sec.contains("compan")
+                return sec.contains("деньги") || sec.contains("рынк") || sec.contains("финанс") || sec.contains("раунд") || sec.contains("инвест") || sec.contains("капитал") || sec.contains("сделк")
+                    || sec.contains("чип") || sec.contains("вычисл") || sec.contains("люди") || sec.contains("компан")
+                    || sec.contains("funding") || sec.contains("money") || sec.contains("market") || sec.contains("deal") || sec.contains("round") || sec.contains("capital") || sec.contains("ipo")
+                    || sec.contains("chip") || sec.contains("compute") || sec.contains("people") || sec.contains("compan")
                     || ["раунд", "funding", "round"].contains(st)
             case .tools:
                 return sec.contains("инструмент") || sec.contains("агент") || sec.contains("код") || sec.contains("разраб")
@@ -136,44 +138,45 @@ struct UnifiedNewsView: View {
         }
     }
 
-    private var searched: [Entry] {
+    private struct FeedSnapshot {
+        let totalCount: Int
+        let unseenCount: Int
+        let availableCategories: [Category]
+        let counts: [Category: Int]
+        let filtered: [Entry]
+    }
+
+    private func makeSnapshot() -> FeedSnapshot {
+        let all = entries
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !q.isEmpty else { return entries }
-        return entries.filter { e in
+        let searched: [Entry] = q.isEmpty ? all : all.filter { e in
             let s = e.item.story
             let hay = ([s.title, s.summary, s.view ?? "", s.section, s.status] + (s.topics ?? []) + s.sources.map(\.title)).joined(separator: " ").lowercased()
             return hay.contains(q)
         }
-    }
-
-    private var availableCategories: [Category] {
-        let pool = searched
-        return Category.allCases.filter { cat in
-            cat == .all || pool.contains { cat.matches($0.item) }
+        var counts: [Category: Int] = [.all: searched.count]
+        for cat in Category.allCases where cat != .all {
+            var n = 0
+            for e in searched where cat.matches(e.item) { n += 1 }
+            counts[cat] = n
         }
-    }
-
-    private var filtered: [Entry] {
-        searched.filter { category.matches($0.item) }
-    }
-
-    private func categoryCount(_ cat: Category) -> Int {
-        cat == .all ? searched.count : searched.filter { cat.matches($0.item) }.count
-    }
-
-    private var unseenCount: Int {
-        entries.filter { $0.item.isUnseen($0.feed.read) }.count
+        let available = Category.allCases.filter { $0 == .all || (counts[$0] ?? 0) > 0 }
+        let activeCategory = available.contains(category) ? category : .all
+        let filtered = activeCategory == .all ? searched : searched.filter { activeCategory.matches($0.item) }
+        let unseen = all.reduce(0) { $0 + ($1.item.isUnseen($1.feed.read) ? 1 : 0) }
+        return FeedSnapshot(totalCount: all.count, unseenCount: unseen, availableCategories: available, counts: counts, filtered: filtered)
     }
 
     var body: some View {
+        let snap = makeSnapshot()
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                headerBar
+                headerBar(unseenCount: snap.unseenCount, totalCount: snap.totalCount)
                 searchBar
-                if availableCategories.count > 1 {
-                    categoryStrip
+                if snap.availableCategories.count > 1 {
+                    categoryStrip(available: snap.availableCategories, counts: snap.counts)
                 }
-                if let lead = filtered.first {
+                if let lead = snap.filtered.first {
                     UnifiedLeadCard(
                         entry: lead,
                         open: { openStory(lead.route, lead.feed, lead.item.id) },
@@ -181,7 +184,7 @@ struct UnifiedNewsView: View {
                     )
                     .accessibilityIdentifier("newsLeadCard")
 
-                    let rest = Array(filtered.dropFirst())
+                    let rest = Array(snap.filtered.dropFirst())
                     if !rest.isEmpty {
                         LazyVStack(alignment: .leading, spacing: 12) {
                             ForEach(rest) { entry in
@@ -210,12 +213,12 @@ struct UnifiedNewsView: View {
         .refreshable { await refreshAll() }
         #endif
         .accessibilityIdentifier("homeNews")
-        .onChange(of: availableCategories) { _, cats in
+        .onChange(of: snap.availableCategories) { _, cats in
             if !cats.contains(category) { category = .all }
         }
     }
 
-    private var headerBar: some View {
+    private func headerBar(unseenCount: Int, totalCount: Int) -> some View {
         HStack(alignment: .center, spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
                 if !embedded {
@@ -235,6 +238,10 @@ struct UnifiedNewsView: View {
                         Text(L("Новых: \(unseenCount)"))
                             .bauspiel(Bauspiel.Typography.smallLabel)
                             .foregroundStyle(Bauspiel.Palette.blue)
+                    } else if totalCount > 0 {
+                        Text("\(totalCount) " + (L10n.shared.language == .russian ? "историй" : "stories"))
+                            .bauspiel(Bauspiel.Typography.meta)
+                            .foregroundStyle(Bauspiel.Palette.grey)
                     }
                 }
             }
@@ -265,7 +272,7 @@ struct UnifiedNewsView: View {
     }
 
     private var searchBar: some View {
-        let ru = Locale.preferredLanguages.first?.hasPrefix("ru") == true
+        let ru = L10n.shared.language == .russian
         return HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 13, weight: .semibold))
@@ -291,12 +298,12 @@ struct UnifiedNewsView: View {
         .accessibilityIdentifier("newsSearchField")
     }
 
-    private var categoryStrip: some View {
+    private func categoryStrip(available: [Category], counts: [Category: Int]) -> some View {
         ScrollView(.horizontal) {
             HStack(spacing: 8) {
-                ForEach(availableCategories) { cat in
+                ForEach(available) { cat in
                     let selected = category == cat
-                    let count = categoryCount(cat)
+                    let count = counts[cat] ?? 0
                     Button {
                         withAnimation(Bauspiel.Motion.slide) { category = cat }
                     } label: {

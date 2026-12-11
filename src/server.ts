@@ -4,6 +4,7 @@ import { connectProvider, disconnectProvider, providerInfo, providerSummaries } 
 import { deleteEmployee } from "./employee-delete.js";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { readFile } from "node:fs/promises";
+import { gzipSync } from "node:zlib";
 import { isIP, type AddressInfo } from "node:net";
 import { MessageService } from "./messages.js";
 import { Store } from "./store.js";
@@ -1054,7 +1055,17 @@ export class HttpApi {
       const stories = path.match(/^\/v1\/conversations\/([^/]+)\/stories$/);
       if (request.method === "GET" && stories) {
         if (!this.store.getConversation(stories[1]!)) throw new HomeError("Чат не найден", 404);
-        this.send(response, 200, newsFeed(this.store, stories[1]!)); return;
+        const rawDays = Number(url.searchParams.get("days"));
+        const days = Number.isInteger(rawDays) && rawDays >= 1 && rawDays <= 14 ? rawDays : 14;
+        const compact = url.searchParams.get("compact") === "1" || url.searchParams.get("compact") === "true";
+        const payload = Buffer.from(JSON.stringify(newsFeed(this.store, stories[1]!, days, { compact })));
+        if (payload.length >= 4096 && String(request.headers["accept-encoding"] ?? "").toLowerCase().includes("gzip")) {
+          const gz = gzipSync(payload, { level: 6 });
+          response.writeHead(200, { "content-type": "application/json; charset=utf-8", "content-encoding": "gzip", vary: "Accept-Encoding", "content-length": gz.length }).end(gz);
+        } else {
+          response.writeHead(200, { "content-type": "application/json; charset=utf-8", "content-length": payload.length }).end(payload);
+        }
+        return;
       }
       const posts = path.match(/^\/v1\/conversations\/([^/]+)\/posts(?:\/([^/]+))?$/);
       if (posts) {

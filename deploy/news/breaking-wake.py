@@ -32,9 +32,11 @@ SCHEDULE_ID = os.environ.get("WAI_NEWS_BREAKING_SCHEDULE_ID", "c73cef53-dc76-4d5
 WAKE_STATE_PATH = STATE_DIR / "breaking-wake-state.json"
 
 POOL_GUARD_PERCENT = float(os.environ.get("WAI_NEWS_POOL_GUARD", "70"))
-COOLDOWN_MINUTES = int(os.environ.get("WAI_NEWS_COOLDOWN_MINUTES", "10"))
-DAILY_MAX_WAKES = int(os.environ.get("WAI_NEWS_DAILY_MAX_WAKES", "24"))
+COOLDOWN_MINUTES = int(os.environ.get("WAI_NEWS_COOLDOWN_MINUTES", "20"))
+DAILY_MAX_WAKES = int(os.environ.get("WAI_NEWS_DAILY_MAX_WAKES", "14"))
 LOOKBACK_MINUTES = int(os.environ.get("WAI_NEWS_LOOKBACK_MINUTES", "60"))
+TELEGRAM_CHAT_ID = os.environ.get("WAI_NEWS_TELEGRAM_CHAT_ID", "-5461206247")
+DEFAULT_TELEGRAM_DAILY_CAP = int(os.environ.get("WAI_NEWS_TELEGRAM_DAILY_CAP", "28"))
 BULK_EMISSION_CAP = 6
 
 # High-value Tier-0 first-party labs, research blogs, startup launchpads, and top AI Telegram channels.
@@ -170,6 +172,31 @@ def read_home_guards(now: datetime) -> tuple[str | None, set[str]]:
             if pct >= POOL_GUARD_PERCENT:
                 return f"grok_pool_{pct:.1f}pct", set()
             break
+
+        # 3b. Hard daily Telegram cap check: once today's <=28 Telegram stories are sent, let hourly sweeps handle App-only stories.
+        cap_row = db.execute("SELECT value FROM settings WHERE key='news.telegramDailyCap'").fetchone()
+        daily_cap = DEFAULT_TELEGRAM_DAILY_CAP
+        if cap_row and str(cap_row["value"]).isdigit():
+            daily_cap = int(cap_row["value"])
+        today_msk = now.astimezone(MOSCOW).strftime("%Y-%m-%d")
+        prefix = f"{TELEGRAM_CHAT_ID}:news:{CONVERSATION_ID}:"
+        since_48h = (now - timedelta(hours=48)).isoformat().replace("+00:00", "Z")
+        sent_today_ids: set[str] = set()
+        for row in db.execute(
+            "SELECT external_id, created_at FROM messages WHERE channel='telegram' AND direction='outbound' AND status='completed' AND external_id>=? AND external_id<? AND created_at>=?",
+            (prefix, prefix + "\uffff", since_48h),
+        ):
+            story_part = str(row["external_id"])[len(prefix):]
+            if ":" in story_part:
+                continue
+            try:
+                dt = datetime.fromisoformat(str(row["created_at"]).replace("Z", "+00:00")).astimezone(MOSCOW)
+                if dt.strftime("%Y-%m-%d") == today_msk:
+                    sent_today_ids.add(story_part)
+            except Exception:
+                continue
+        if len(sent_today_ids) >= daily_cap:
+            return f"telegram_daily_cap_{len(sent_today_ids)}of{daily_cap}", set()
 
         # 4. Already-delivered Telegram story URLs in the last 72h (do NOT treat app-only telegram:null stories as already sent!)
         since_72h = (now - timedelta(hours=72)).isoformat().replace("+00:00", "Z")
@@ -316,8 +343,8 @@ console.log(JSON.stringify(body));
 def main() -> int:
     now = datetime.now(timezone.utc)
     msk = now.astimezone(MOSCOW)
-    # Quiet overnight (02:00–08:00 MSK): Morning Daily Digest at 07:00 covers overnight news.
-    if 2 <= msk.hour < 8 and "--force" not in sys.argv:
+    # Quiet overnight (01:00–07:00 MSK): breaking news resumes cleanly at 07:00 MSK (no 7 AM digest wall).
+    if 1 <= msk.hour < 7 and "--force" not in sys.argv:
         log("skip", reason="quiet_hours_msk", hour=msk.hour)
         return 0
 

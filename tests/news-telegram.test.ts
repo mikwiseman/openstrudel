@@ -8,7 +8,7 @@ import { Scheduler } from "../src/scheduler.js";
 import { employeeTools } from "../src/personality.js";
 import { TelegramAdapter } from "../src/telegram.js";
 import { newsFeed, newsStamp } from "../src/news.js";
-import { buttonStory, draftReply, editionPost, fitAlbumCaption, postButton, storyCard } from "../src/news-telegram.js";
+import { buttonStory, dailyTelegramCap, draftReply, editionPost, fitAlbumCaption, newsBudgetToday, postButton, storyCard, TELEGRAM_DAILY_CAP_DEFAULT } from "../src/news-telegram.js";
 import { saveOwnerTimezone } from "../src/timezone.js";
 import { telegramText } from "../src/telegram-format.js";
 import type { CodexEngine, NewsStory } from "../src/types.js";
@@ -467,5 +467,64 @@ describe("multi-image visual stories via Codex image_gen", () => {
     expect(chunk!.text.length).toBeLessThanOrEqual(1024);
     expect(chunk!.text).toContain("DeepSeek targets $250B Shanghai IPO");
     expect(chunk!.text).toContain("анонс");
+  });
+});
+
+describe("daily Telegram cap, digest disable, and compact app feed", () => {
+  it("enforces the hard daily Telegram cap (default 28), demotes overflow stories to App-only, and resets the next day", async () => {
+    const d = desk("2026-11-10T09:00:00Z");
+    try {
+      expect(TELEGRAM_DAILY_CAP_DEFAULT).toBe(28);
+      expect(dailyTelegramCap(d.store)).toBe(28);
+      d.store.setSetting("news.telegramDailyCap", "2");
+      expect(dailyTelegramCap(d.store)).toBe(2);
+
+      const post = (n: number, telegram: "card" | null = "card") => d.publish({
+        storyId: `cap-story-${n}`,
+        title: `Headline ${n}`,
+        telegram,
+        sources: [{ title: "Source", url: `https://example.com/cap-${n}`, role: "Primary", publishedAt: null }],
+      });
+
+      expect((await post(1)).telegram).toMatchObject({ sent: true, kind: "card" });
+      expect((await post(2)).telegram).toMatchObject({ sent: true, kind: "card" });
+      // 3rd story exceeds cap 2/2: never hits Telegram, demoted to telegram: null in store, still visible in App feed.
+      const overflow = await post(3);
+      expect(overflow.telegram).toMatchObject({ sent: false, reason: expect.stringMatching(/Daily Telegram cap \(2\/2\) reached/) });
+      expect(d.calls).toHaveLength(2);
+      const savedOverflow = d.store.getMessage(d.conversation.id, overflow.messageId)!;
+      expect(savedOverflow.story?.telegram).toBeNull();
+      expect(newsFeed(d.store, d.conversation.id).messages.map(m => m.story?.id)).toContain("cap-story-3");
+
+      // App-only story also counts toward today's App total.
+      expect((await post(4, null)).telegram).toBeNull();
+      expect(newsBudgetToday(d.store, d.conversation.id, "-100")).toEqual({
+        date: "2026-11-10", zone: "Europe/Moscow", telegramSent: 2, telegramCap: 2, telegramRemaining: 0, appPublished: 4, appTarget: 100,
+      });
+
+      // Compact feed strips duplicate markdown text on story rows while keeping Q&A replies intact.
+      d.store.addMessage({ conversationId: d.conversation.id, channel: "api", direction: "inbound", text: "Follow-up question", storyId: "cap-story-1", replyToId: overflow.messageId });
+      const compact = newsFeed(d.store, d.conversation.id, 14, { compact: true });
+      expect(compact.messages.find(m => m.story?.id === "cap-story-1")?.text).toBe("");
+      expect(compact.messages.find(m => !m.story)?.text).toBe("Follow-up question");
+
+      // Next local day resets the Telegram cap.
+      vi.setSystemTime(new Date("2026-11-11T09:00:00Z"));
+      expect((await post(5)).telegram).toMatchObject({ sent: true, kind: "card" });
+      expect(d.calls).toHaveLength(3);
+    } finally { await d.close(); }
+  });
+
+  it("blocks Daily Digest delivery to Telegram when news.telegramEdition is off", async () => {
+    const d = desk("2026-11-10T04:00:00Z");
+    try {
+      d.store.setSetting("news.telegramEdition", "off");
+      await d.publish({ storyId: "digest-item", telegram: null });
+      const res = await d.tools().call("publish_edition", {
+        edition: "2026-11-10", storyIds: ["digest-item"], title: "Daily Digest", intro: null, top: 1,
+      }) as { telegram: Record<string, unknown> };
+      expect(res.telegram).toMatchObject({ sent: false, reason: expect.stringMatching(/Daily Telegram digest is disabled/) });
+      expect(d.calls).toHaveLength(0);
+    } finally { await d.close(); }
   });
 });
