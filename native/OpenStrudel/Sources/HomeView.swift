@@ -1,5 +1,35 @@
 import SwiftUI
 
+/// Keep every connected Home reachable, including from account setup and read-only access.
+struct HomeSwitcher: View {
+    @EnvironmentObject private var library: DeviceLibrary
+    var title = false
+
+    var body: some View {
+        if library.hasOtherDevices {
+            Menu {
+                ForEach(library.teamHomes, id: \.id) { home in
+                    Button {
+                        if !library.changePrimary(to: home) { library.primary.errorMessage = library.primaryChangeBlocker }
+                    } label: {
+                        if home === library.primary { Label(library.homeTitle(for: home), systemImage: "checkmark") }
+                        else { Text(library.homeTitle(for: home)) }
+                    }.disabled(!home.isConfigured || home.connectionNeedsPairing)
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    if title {
+                        Text(library.homeTitle(for: library.primary)).wai(WAI.Typography.display).accessibilityAddTraits(.isHeader)
+                    } else {
+                        Label(library.homeTitle(for: library.primary), systemImage: "house").wai(WAI.Typography.chip)
+                    }
+                    Image(systemName: "chevron.up.chevron.down").font(.caption)
+                }.frame(minHeight: 44)
+            }.accessibilityIdentifier("chooseChatHome")
+        }
+    }
+}
+
 /// Home: the Team (with integrated Projects and actionable waiting cards), unified News (AI + Startups),
 /// and Statistics. On a Mac or iPad it is one clean WAI sidebar beside the open place. On a phone it
 /// has three pages under three words: «Команда», «Новости», «Статистика» — opening straight onto Team.
@@ -102,9 +132,7 @@ struct HomeView: View {
                 if !unreachableHomes.isEmpty {
                     connectionBanner.padding(.horizontal, margin).padding(.bottom, 10)
                 }
-                if !cards.isEmpty {
-                    waiting(cards)
-                }
+                waiting(cards)
                 projectsDoor
                 newsDoor
                 statisticsDoor
@@ -227,12 +255,13 @@ struct HomeView: View {
         return L("Обновить любой проект")
     }
 
-    /// What waits comes first. Shown only when cards exist so there is zero empty chrome.
+    /// Keep a way back to a decision after the last open card is answered.
     @ViewBuilder private func waiting(_ cards: [NeedCard]) -> some View {
-        if !cards.isEmpty {
-            let decided = needs.recent(library)
+        let decided = needs.recent(library)
+        let readable = !decided.isEmpty || !(known?.results ?? []).isEmpty
+        if !cards.isEmpty || readable || (activity.scope == scope && activity.failure == .ownerOnly) {
             HomeNeeds(cards: cards, split: split, margin: margin, last: decided.first, done: doneToday,
-                      readable: !decided.isEmpty || !(known?.results ?? []).isEmpty, zoom: zoom,
+                      readable: readable, zoom: zoom,
                       open: { card in needs.focus = card?.id; open(.insights, AnyHashable("needs")) }, act: act)
         }
     }
@@ -345,44 +374,59 @@ struct HomeView: View {
         }
     }
 
-    /// «Команда», «Новости», «Статистика»: WAI Onest navigation with soft pill active state.
+    /// Keep the page names whole. If large type no longer fits, use symbols
+    /// with the same VoiceOver labels and the system large content viewer.
     private var words: some View {
         HStack(spacing: 8) {
-            HStack(alignment: .center, spacing: 4) {
-                ForEach(HomePage.allCases) { item in
-                    let shown = (page ?? .team) == item
-                    Button { withAnimation(WAI.Motion.dur1) { page = item } } label: {
-                        HStack(alignment: .center, spacing: 5) {
-                            Text(item.title)
-                                .font(WAI.Typography.font(word * 0.78, weight: shown ? .medium : .regular))
-                                .tracking(-word * 0.015)
-                                .lineLimit(1)
-                                .foregroundStyle(shown ? WAI.Palette.ink : WAI.Palette.ink2)
-                            if item == .team && projects.attentionCount > 0 {
-                                Circle().fill(WAI.Palette.school).frame(width: 7, height: 7)
-                            } else if item == .news && unseenNewsCount > 0 {
-                                Circle().fill(WAI.Palette.adult).frame(width: 7, height: 7)
-                            }
-                        }
-                        .padding(.horizontal, 12)
-                        .frame(minHeight: 36)
-                        .background(shown ? WAI.Palette.paper : .clear, in: Capsule())
-                        .frame(minHeight: controlTarget).contentShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(shown ? [.isHeader, .isSelected] : [])
-                    .accessibilityIdentifier("homePage-" + item.rawValue)
-                }
+            ViewThatFits(in: .horizontal) {
+                pageButtons(padding: 12)
+                pageButtons(padding: 6)
+                pageButtons(padding: 12, symbols: true)
             }
-            .minimumScaleFactor(0.75)
-            Spacer(minLength: 8)
+            Spacer(minLength: 0)
             account
         }
         .padding(.horizontal, margin)
         .padding(.top, 6).padding(.bottom, 6)
-        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .sensoryFeedback(.selection, trigger: page)
         .topFade()
+    }
+
+    private func pageButtons(padding: CGFloat, symbols: Bool = false) -> some View {
+        HStack(spacing: 4) {
+            ForEach(HomePage.allCases) { item in
+                let shown = (page ?? .team) == item
+                Button { withAnimation(WAI.Motion.dur1) { page = item } } label: {
+                    HStack(spacing: 5) {
+                        if symbols {
+                            Image(systemName: item.symbol)
+                                .font(.system(size: min(word, 24), weight: shown ? .semibold : .regular))
+                        } else {
+                            Text(item.title)
+                                .font(WAI.Typography.font(word * 0.78, weight: shown ? .medium : .regular))
+                                .tracking(-word * 0.015)
+                                .lineLimit(1)
+                        }
+                        if item == .team && projects.attentionCount > 0 {
+                            Circle().fill(WAI.Palette.school).frame(width: 7, height: 7)
+                        } else if item == .news && unseenNewsCount > 0 {
+                            Circle().fill(WAI.Palette.adult).frame(width: 7, height: 7)
+                        }
+                    }
+                    .foregroundStyle(shown ? WAI.Palette.ink : WAI.Palette.ink2)
+                    .padding(.horizontal, padding)
+                    .frame(minWidth: controlTarget, minHeight: symbols ? controlTarget : 36)
+                    .background(shown ? WAI.Palette.paper : .clear, in: Capsule())
+                    .frame(minHeight: controlTarget).contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(item.title)
+                .accessibilityShowsLargeContentViewer { Label(item.title, systemImage: item.symbol) }
+                .accessibilityAddTraits(shown ? [.isHeader, .isSelected] : [])
+                .accessibilityIdentifier("homePage-" + item.rawValue)
+            }
+        }
+        .fixedSize(horizontal: true, vertical: false)
     }
 
     /// Team home on phone: connection recovery, OpenAI recovery, waiting cards, integrated Projects strip, and Team.
@@ -395,9 +439,7 @@ struct HomeView: View {
                 if client.openAIAccount?.connected == false, !client.homeUnreachable, client.health != nil {
                     OpenAIRecoveryNotice().padding(.horizontal, margin).padding(.bottom, 12)
                 }
-                if !cards.isEmpty {
-                    waiting(cards)
-                }
+                waiting(cards)
                 if !projects.items.isEmpty {
                     projectsStrip.padding(.bottom, 12)
                 }
@@ -492,7 +534,7 @@ struct HomeView: View {
             guard item.homeID != client.id,
                   let source = library.teamHomes.first(where: { $0.id == item.homeID }),
                   let homeId = source.health?.homeId else { return nil }
-            return ChatContext.Home(id: source.id, homeId: homeId, nodeId: source.health?.nodeId, name: source.displayName)
+            return ChatContext.Home(id: source.id, homeId: homeId, nodeId: source.health?.nodeId, name: library.homeTitle(for: source))
         }()
         discuss(.project(item, home: remote))
     }
@@ -548,23 +590,7 @@ struct HomeView: View {
             #if os(iOS)
             if !split, homes.count > 1 || homes.contains(where: { $0.canShareByEmail }) {
                 HStack {
-                    if homes.count > 1 {
-                        Menu {
-                            ForEach(homes, id: \.id) { home in
-                                Button {
-                                    if !library.changePrimary(to: home) { library.primary.errorMessage = library.primaryChangeBlocker }
-                                } label: {
-                                    if home === library.primary { Label(home.displayName, systemImage: "checkmark") }
-                                    else { Text(home.displayName) }
-                                }.disabled(!home.isConfigured || home.connectionNeedsPairing)
-                            }
-                        } label: {
-                            HStack(spacing: 6) {
-                                Label(library.primary.displayName, systemImage: "bubble.left").wai(WAI.Typography.chip)
-                                Image(systemName: "chevron.up.chevron.down").font(.caption)
-                            }.frame(minHeight: 44)
-                        }.accessibilityIdentifier("chooseChatHome")
-                    }
+                    HomeSwitcher()
                     Spacer()
                     if let share = homes.first(where: { $0 === library.primary && $0.canShareByEmail && !$0.connectionNeedsPairing })
                         ?? homes.first(where: { $0.canShareByEmail && !$0.connectionNeedsPairing }) {
@@ -765,15 +791,22 @@ struct HomeView: View {
                         .accessibilityLabel(L("Выбрать проект"))
                         .accessibilityIdentifier("homeProjectQuickPick")
                     }
+                    let name = library.homeTitle(for: library.primary)
+                    let prompt = library.teamHomes.count > 1 ? L("Message \(name)") : L("Сообщение")
                     Button { open(.chat, AnyHashable("composer")) } label: {
-                        Text(library.teamHomes.count > 1 ? L("Message \(library.primary.displayName)") : L("Сообщение"))
-                            .wai(WAI.Typography.body).foregroundStyle(WAI.Palette.ink2).lineLimit(1)
-                            .padding(.leading, projects.items.isEmpty ? 18 : 4)
-                            .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
-                            .contentShape(Rectangle())
+                        ViewThatFits(in: .horizontal) {
+                            Text(prompt).fixedSize(horizontal: true, vertical: false)
+                            Text(name).fixedSize(horizontal: true, vertical: false)
+                            Image(systemName: "bubble.left")
+                        }
+                        .wai(WAI.Typography.body).foregroundStyle(WAI.Palette.ink2).lineLimit(1)
+                        .padding(.leading, projects.items.isEmpty ? 18 : 4)
+                        .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(TilePressStyle())
                     .zoomSource(AnyHashable("composer"), in: zoom)
+                    .accessibilityLabel(prompt)
                     .accessibilityIdentifier("homeComposer")
                     Button { open(.chat, AnyHashable("dictate")) } label: {
                         Image(systemName: "mic.fill")
@@ -811,6 +844,14 @@ struct HomeView: View {
 enum HomePage: String, CaseIterable, Identifiable {
     case team, news, statistics
     var id: String { rawValue }
+    var symbol: String {
+        switch self {
+        case .team: return "person.2"
+        case .news: return "newspaper"
+        case .statistics: return "chart.bar"
+        }
+    }
+
     var title: String {
         switch self {
         case .team: return L("Команда")

@@ -181,6 +181,16 @@ export function createAppUpdaterRunner(
     const worker = projectWorker(root);
     const signal = AbortSignal.timeout(45 * 60_000);
     const jobUuid = job.branch?.replace(/^wolf\/(?:project|aigid)-/, "") ?? randomUUID();
+    const mergeCandidate = async () => {
+      if (job.mergedSha) return job.mergedSha;
+      if (!job.commitSha) throw new Error("Missing candidate revision for release.");
+      if (worker?.portfolio[spec.repo]) {
+        await publishPortfolio(worker, spec.repo, jobUuid, job.commitSha, signal, true);
+        return job.commitSha;
+      }
+      if (!job.pullNumber) throw new Error("A reviewed pull request is required before publishing.");
+      return mergeWorkerCandidate(root, spec.repo, {id:jobUuid, commit:job.commitSha, pull:job.pullNumber}, () => {});
+    };
 
     if (target.kind === "pr_only") {
       return { status: "completed", detail: job.pullUrl ? `Pull request ready: ${job.pullUrl}` : "Candidate prepared." };
@@ -209,34 +219,38 @@ export function createAppUpdaterRunner(
     }
 
     if (target.kind === "xcode_cloud") {
-      if (!job.commitSha) throw new Error("Missing candidate commit for Xcode Cloud dispatch.");
-      await dispatchAiGidCloud(
+      // The project worker creates wolf/project-* branches. Merge them through
+      // the worker's own checks, then let Xcode Cloud verify main's ancestry.
+      const mergedSha = await mergeCandidate();
+      const release = await dispatchAiGidCloud(
         root,
         spec.repo,
-        { id: jobUuid, pull: job.pullNumber ?? null, commit: job.commitSha },
+        { id: jobUuid, pull: null, commit: mergedSha },
         () => {},
       );
       return {
         status: "dispatched",
-        detail: `Xcode Cloud build dispatched for ${spec.repo} (${job.commitSha.slice(0, 7)})`,
-        ...(target.testflightUrl ? { prodUrl: target.testflightUrl } : {}),
+        mergedSha, deliverySha:release.releaseCommit,
+        detail: `Xcode Cloud build dispatched for ${spec.repo} (${release.releaseCommit.slice(0, 7)})`,
+        ...(target.testflightUrl ? { artifacts: [{ name:"TestFlight", url:target.testflightUrl }] } : {}),
       };
     }
 
     if (target.kind === "gh_actions") {
-      if (job.pullNumber && job.commitSha) {
-        await mergeWorkerCandidate(root, spec.repo, { id: jobUuid, commit: job.commitSha, pull: job.pullNumber }, () => {});
-      }
+      const mergedSha = await mergeCandidate();
       const dispatched = await dispatchGitHubWorkflow(root, spec.repo, {
         workflow: target.workflow,
         eventType: target.eventType,
         ref: spec.defaultBranch,
-        clientPayload: { jobId: job.id, sha: commitSha ?? job.commitSha },
+        clientPayload: { jobId: job.id, sha: mergedSha },
+        ...(target.workflow === "release-macos.yml" && spec.repo === "mikwiseman/openstrudel" ? { inputs:{sha:mergedSha} } : {}),
       });
       return {
         status: "dispatched",
+        mergedSha,
+        runId: dispatched.runId,
         detail: dispatched.detail,
-        prodUrl: target.sparkleFeed ?? dispatched.url,
+        artifacts: [{ name:"GitHub Actions", url:dispatched.url }],
       };
     }
 
@@ -256,7 +270,6 @@ export function createAppUpdaterRunner(
           status: "completed",
           detail: `Built ${items.map((i) => i.name).join(", ")}`,
           artifacts: items.map((i) => ({ name: i.name, url: i.url, sha256: i.sha256, size: i.size })),
-          prodUrl: items[0]?.url,
         };
       }
       if (!worker) throw new Error("Project worker is required for Android/Web package builds.");
@@ -265,7 +278,6 @@ export function createAppUpdaterRunner(
         status: "completed",
         detail: `Built ${pkg.name} (${Math.round(pkg.size / 1024)} KB)`,
         artifacts: [{ name: pkg.name, url: pkg.url, sha256: pkg.sha256, size: pkg.size }],
-        prodUrl: pkg.url,
       };
     }
 
@@ -275,28 +287,21 @@ export function createAppUpdaterRunner(
       return {
         status: "dispatched",
         detail: `Published branch for ${spec.repo}`,
-        ...(target.previewUrl ? { previewUrl: target.previewUrl, prodUrl: target.previewUrl } : {}),
+        ...(target.previewUrl ? { previewUrl: target.previewUrl } : {}),
       };
     }
 
     if (target.kind === "push" || target.kind === "vercel" || target.kind === "pages") {
-      if (worker?.portfolio[spec.repo] && job.commitSha) {
-        await publishPortfolio(worker, spec.repo, jobUuid, job.commitSha, signal, true);
-      } else if (job.pullNumber && job.commitSha) {
-        await mergeWorkerCandidate(root, spec.repo, { id: jobUuid, commit: job.commitSha, pull: job.pullNumber }, () => {});
-      }
+      const mergedSha = await mergeCandidate();
       return {
-        status: "dispatched",
-        detail: `Merged to ${spec.defaultBranch}; ${target.kind} deployment triggered (${targetName}).`,
+        status: "dispatched", mergedSha,
+        detail: `Merged ${mergedSha.slice(0, 7)} to ${spec.defaultBranch}. Waiting for ${targetName} deployment.`,
       };
     }
 
     if (target.kind === "openstrudel_update") {
       if (!options.shell) throw new Error("ServerShell is unavailable for openstrudel-update.");
-      if (job.pullNumber && job.commitSha) {
-        await mergeWorkerCandidate(root, spec.repo, { id: jobUuid, commit: job.commitSha, pull: job.pullNumber }, () => {});
-      }
-      return { status: "completed", detail: "Candidate ready for openstrudel-update." };
+      return { status: "completed", mergedSha:await mergeCandidate(), detail: "Candidate ready for openstrudel-update." };
     }
 
     return { status: "dispatched", detail: `Queued ${targetName}` };
@@ -317,17 +322,18 @@ export function createAppUpdaterRunner(
       return { detail: stdout.trim().slice(-300) || `Rolled back ${containerTarget.slug} to previous verified image.`, prodUrl: url };
     }
 
-    if (!job.commitSha) {
+    const shipped = job.mergedSha ?? job.commitSha;
+    if (!shipped) {
       throw new Error("No shipped commit SHA recorded for rollback.");
     }
     const reverted = await revertGitHubCommit(root, spec.repo, {
-      commitSha: job.commitSha,
+      commitSha: shipped,
       jobId: job.id,
       reason,
       authorize: () => {},
     });
     return {
-      detail: `Reverted ${job.commitSha.slice(0, 7)} via ${reverted.revertSha.slice(0, 7)}`,
+      detail: `Reverted ${shipped.slice(0, 7)} via ${reverted.revertSha.slice(0, 7)}`,
       revertSha: reverted.revertSha,
       pullUrl: reverted.pullUrl,
     };

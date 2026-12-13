@@ -320,7 +320,7 @@ private enum EmailSignIn {
         request.httpBody = try JSONEncoder().encode(body)
         let session = URLSession(configuration: .ephemeral, delegate: NoRedirect(), delegateQueue: nil)
         defer { session.finishTasksAndInvalidate() }
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await PendingEmailSignIn.send(request, using: session)
         guard let http = response as? HTTPURLResponse else { throw HomeClientError.invalidResponse }
         if http.statusCode == 401 { throw HomeClientError.authenticationExpired }
         guard (200...299).contains(http.statusCode) else { throw HomeClientError.invalidResponse }
@@ -331,13 +331,12 @@ private enum EmailSignIn {
 /// One email proves ownership. Each Home still issues and revokes its own device credential.
 struct EmailSignInView: View {
     @EnvironmentObject private var library: DeviceLibrary
-    @EnvironmentObject private var client: HomeClient
+    @Environment(\.scenePhase) private var phase
     @State private var email = ""
     @State private var code = ""
     @State private var challenge: String?
     @State private var lastRequest: PendingEmailSignIn?
     @State private var resumed = false
-    @State private var connectingHomes: [String: HomeClient] = [:]
     @State private var busy = false
     @State private var problem: String?
     @State private var enteringLink = false
@@ -350,7 +349,7 @@ struct EmailSignInView: View {
         library.visibleClients.first { $0.connectionNeedsPairing && $0.hasToken && !$0.connectionNeedsUnlock }?.displayName
     }
     private var canSubmit: Bool {
-        !busy && (challenge == nil ? address.split(separator: "@").count == 2 && address.contains(".") && !address.contains(" ") && address.count <= 254 : code.count == 6)
+        !busy && (challenge == nil ? PendingEmailSignIn.validAddress(address) : code.count == 6)
     }
     private var title: String {
         if !remaining.isEmpty { return busy ? L("Connecting…") : L("Connection interrupted") }
@@ -390,6 +389,11 @@ struct EmailSignInView: View {
                                 .textContentType(.oneTimeCode).keyboardType(.numberPad)
                                 .multilineTextAlignment(.center).monospacedDigit()
                                 .accessibilityIdentifier("signInCode")
+                                .task(id: phase == .active && !busy) {
+                                    guard phase == .active, !busy, code.isEmpty else { return }
+                                    await Task.yield()
+                                    if !Task.isCancelled { focused = true }
+                                }
                         }
                     }
                     .focused($focused)
@@ -409,15 +413,17 @@ struct EmailSignInView: View {
                 if busy {
                     ProgressView().frame(minHeight: 52)
                 } else {
-                    Button(challenge == nil ? L("Send code") : remaining.isEmpty ? L("Sign in") : L("Повторить")) { submit() }
-                        .primaryAction().disabled(!canSubmit && remaining.isEmpty)
-                        .accessibilityIdentifier("signInContinue")
+                    if challenge == nil || !remaining.isEmpty || code.count == 6 {
+                        Button(challenge == nil ? L("Send code") : L("Повторить")) { submit() }
+                            .primaryAction().disabled(!canSubmit && remaining.isEmpty)
+                            .accessibilityIdentifier("signInContinue")
+                    }
                     if challenge != nil {
                         Button(L("Change email")) { reset() }.secondaryAction()
                         TimelineView(.periodic(from: .now, by: 1)) { tick in
                             if lastRequest?.canResend(at: tick.date) != false {
                                 Button(L("Send another code")) { reset(); lastRequest = nil; submit() }.secondaryAction()
-                            } else if remaining.isEmpty {
+                            } else {
                                 let seconds = Int(ceil((lastRequest?.retryAt ?? tick.date).timeIntervalSince(tick.date)))
                                 Text(L("Resend in \(seconds)s"))
                                     .wai(WAI.Typography.caption).foregroundStyle(WAI.Palette.ink2).monospacedDigit()
@@ -441,7 +447,7 @@ struct EmailSignInView: View {
             lastRequest = request
             email = request.address
             challenge = request.challenge
-            focused = true
+            if challenge == nil { focused = true }
         }
         .onChange(of: library.visibleClients.map(\.isConfigured)) { _, configured in
             if !busy && configured.contains(true) { PendingEmailSignIn.clear(); library.showingEmailSignIn = false }
@@ -456,7 +462,7 @@ struct EmailSignInView: View {
 
     private func reset() {
         PendingEmailSignIn.clear()
-        challenge = nil; code = ""; remaining = []; connectingHomes = [:]; problem = nil
+        challenge = nil; code = ""; remaining = []; problem = nil
     }
 
     private func submit(enteredCode: String? = nil) {
@@ -467,11 +473,14 @@ struct EmailSignInView: View {
             defer { busy = false }
             do {
                 if !remaining.isEmpty { await connect(); return }
-                if let challenge {
-                    let access: EmailSignIn.Access = try await EmailSignIn.post("verify", ["challenge": challenge, "code": submitted])
+                if let challenge, var request = lastRequest {
+                    let access: EmailSignIn.Access = try await EmailSignIn.post("verify", [
+                        "challenge": challenge, "code": submitted, "attempt": request.attempt.uuidString
+                    ])
                     guard !access.homes.isEmpty else { throw HomeClientError.invalidResponse }
-                    PendingEmailSignIn.clear()
-                    lastRequest = nil
+                    if request.verifiedAt == nil { request.verifiedAt = .now }
+                    request.save()
+                    lastRequest = request
                     remaining = access.homes
                     code = ""
                     await connect()
@@ -491,12 +500,9 @@ struct EmailSignInView: View {
                         lastRequest = request
                     }
                     challenge = request.challenge
-                    busy = false
-                    await Task.yield()
-                    focused = true
                 }
             } catch HomeClientError.authenticationExpired {
-                code = ""; focused = true
+                code = ""
                 problem = L("That code didn’t work. Check it or request a new one.")
             } catch {
                 problem = L("Couldn’t connect. Check your internet connection and try again.")
@@ -505,23 +511,21 @@ struct EmailSignInView: View {
     }
 
     private func connect() async {
+        guard let request = lastRequest else { return }
         var failed: [EmailSignIn.Ticket] = []
         for (index, ticket) in remaining.enumerated() {
             guard let pairing = try? MacPairing(url: ticket.url) else { failed.append(ticket); continue }
-            // Retry with the same connection ID. Its saved pair-attempt ID recovers a lost reply.
-            let target = connectingHomes[pairing.baseURL] ?? (index == 0 && library.clients.count == 1 && library.active.savedBaseURL.isEmpty
-                ? library.active : library.connection(for: pairing))
+            let target = index == 0 && library.clients.count == 1 && library.active.savedBaseURL.isEmpty
+                ? library.active : library.connection(for: pairing)
             if target.isConfigured && target.hasToken && !target.connectionNeedsPairing { continue }
-            connectingHomes[pairing.baseURL] = target
-            guard await target.connectToMac(pairing, emailProof: ticket.proof) else {
+            guard await target.connectToMac(pairing, email: (ticket.proof, request)) else {
                 failed.append(ticket); continue
             }
-            connectingHomes[pairing.baseURL] = nil
             let needsPrimary = !library.active.isConfigured || library.active.connectionNeedsPairing
             library.add(target, select: needsPrimary)
         }
         remaining = failed
-        if failed.isEmpty { library.showingEmailSignIn = false }
+        if failed.isEmpty { PendingEmailSignIn.clear(); library.showingEmailSignIn = false }
         else { problem = L("Try again or request a new code. Connected devices stay signed in.") }
     }
 }

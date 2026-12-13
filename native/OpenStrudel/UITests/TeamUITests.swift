@@ -8,15 +8,24 @@ final class TeamUITests: XCTestCase {
     private var control = ""
     private let environment = ProcessInfo.processInfo.environment
 
-    /// A new install: the bun, one sentence, one button.
+    /// Begin with email. A link or QR code is still available for self-hosted Homes.
     @MainActor
     func testANewInstallOpensOnTheWelcome() throws {
         guard environment["OPENSTRUDEL_TEAM_FIXTURE"] != nil else { throw XCTSkip("Start tests/fixtures/team.ts and pass its control URL.") }
         let app = launch()
-        XCTAssertTrue(app.buttons["scanInvitation"].waitForExistence(timeout: 20), app.debugDescription)
-        XCTAssertTrue(app.buttons["pasteInvitation"].exists)
+        let email = app.textFields["signInEmail"]
+        let next = app.buttons["signInContinue"]
+        XCTAssertTrue(email.waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(next.exists)
+        XCTAssertFalse(next.isEnabled)
+        XCTAssertTrue(app.buttons["pasteInvitation"].isHittable)
         XCTAssertEqual(app.tabBars.count, 0)
         capture("welcome", app)
+        email.tap()
+        email.typeText("alex.work@example")
+        XCTAssertFalse(next.isEnabled)
+        email.typeText(".com")
+        XCTAssertTrue(next.isEnabled)
     }
 
     @MainActor

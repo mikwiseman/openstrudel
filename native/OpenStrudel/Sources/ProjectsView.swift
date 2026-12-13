@@ -299,26 +299,19 @@ private struct ProjectCardRow: View {
                 }
 
                 if let run = project.activeRun {
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack(spacing: 8) {
-                            if run.isWaitingForShip {
-                                WAIStatusSign(kind: .needsYou, size: 13)
-                            } else {
-                                WAIWritingDots(dot: 5)
-                            }
-                            Text(run.localizedState)
-                                .wai(WAI.Typography.chip)
-                                .foregroundStyle(run.isWaitingForShip ? WAI.Palette.schoolInk : WAI.Palette.blue)
-                            Spacer(minLength: 4)
-                            Text(run.provider.uppercased())
-                                .wai(WAI.Typography.caption)
-                                .foregroundStyle(WAI.Palette.ink3)
+                    HStack(spacing: 8) {
+                        if run.isWaitingForShip {
+                            WAIStatusSign(kind: .needsYou, size: 13)
+                        } else {
+                            WAIWritingDots(dot: 5)
                         }
-                        WAIProgressBar(
-                            fraction: run.progressFraction,
-                            tone: run.isWaitingForShip ? .waiting : .working,
-                            label: run.localizedState
-                        )
+                        Text(run.localizedState)
+                            .wai(WAI.Typography.chip)
+                            .foregroundStyle(run.isWaitingForShip ? WAI.Palette.schoolInk : WAI.Palette.blue)
+                        Spacer(minLength: 4)
+                        Text(run.provider.uppercased())
+                            .wai(WAI.Typography.caption)
+                            .foregroundStyle(WAI.Palette.ink3)
                     }
                     .padding(.top, 2)
                 } else if let latest = project.recentRuns.first {
@@ -345,10 +338,10 @@ private struct ProjectCardRow: View {
             WAIStatusSign(kind: .needsYou, size: 16)
         } else if project.isRunning {
             WAIStatusSign(kind: .working, size: 12)
-        } else if project.recentRuns.first?.state == "completed" || project.environments.prodUrl != nil {
-            WAIStatusSign(kind: .done, size: 16)
         } else if project.recentRuns.first?.state == "failed" {
             WAIStatusSign(kind: .failed, size: 16)
+        } else if project.recentRuns.first?.state == "completed" {
+            WAIStatusSign(kind: .done, size: 16)
         } else {
             Circle()
                 .fill(WAI.Palette.ink)
@@ -431,14 +424,13 @@ private struct ProjectShipButton: View {
             .buttonStyle(.waiPrimaryCompact)
             .disabled(projects.busyIDs.contains(run.id))
             .accessibilityIdentifier("shipRun-" + run.id)
-            .confirmationDialog(L("Deploy \(run.repo) to production?"), isPresented: $confirming, titleVisibility: .visible) {
+            .confirmationDialog(L("Publish this version?"), isPresented: $confirming, titleVisibility: .visible) {
                 Button(L("Выкатить в прод")) {
                     Task { await projects.ship(on: home, run: run, allHomes: library.teamHomes) }
                 }
                 Button(L("Отмена"), role: .cancel) {}
             } message: {
-                Text([home.displayName, run.targets.joined(separator: ", "), run.commitSha.map { String($0.prefix(7)) }]
-                    .compactMap { $0 }.joined(separator: " · "))
+                Text(run.releaseSummary(home: library.homeTitle(for: home)))
             }
     }
 }
@@ -472,7 +464,6 @@ private struct ShipActionBlock: View {
                         .foregroundStyle(WAI.Palette.ink2)
                         .lineLimit(3)
                 }
-                WAIProgressBar(fraction: run.progressFraction, tone: .waiting, label: run.localizedState)
                 HStack(spacing: WAI.Control.buttonGap) {
                     ProjectShipButton(home: home, run: run)
 
@@ -544,7 +535,7 @@ struct ProjectDetailView: View {
                                     .wai(WAI.Typography.rowTitle)
                                     .foregroundStyle(WAI.Palette.ink)
                                 ForEach(project.recentRuns) { run in
-                                    ProjectRunCard(home: home, run: run) { rollbackTarget = run }
+                                    ProjectRunCard(home: home, run: run, environments: project.environments) { rollbackTarget = run }
                                 }
                             }
                         }
@@ -579,7 +570,12 @@ struct ProjectDetailView: View {
                     Task { await projects.rollback(on: home, run: run, reason: "Owner requested rollback from OpenStrudel", allHomes: library.teamHomes) }
                 }
             } message: {
-                Text(L("Предыдущая версия будет восстановлена в продакшене или откроется revert PR."))
+                if let run = rollbackTarget {
+                    let container = project?.targets.contains { run.targets.contains($0.name) && $0.kind == "container_host" } == true
+                    let consequence = container ? L("This restores the previous server image.")
+                        : L("This merges a revert into the default branch. The deployment workflow may run again.")
+                    Text(run.releaseSummary(home: library.homeTitle(for: home), rollback: true) + "\n\n" + consequence)
+                }
             }
             .onAppear {
                 if !restoredDraft {
@@ -636,7 +632,7 @@ struct ProjectDetailView: View {
                         Button { openURL(url) } label: {
                             HStack(spacing: 6) {
                                 WAIStatusSign(kind: .working, size: 9)
-                                Text("Dev Preview")
+                                Text(L("Preview"))
                             }
                         }
                         .buttonStyle(.waiSecondaryCompact)
@@ -645,7 +641,7 @@ struct ProjectDetailView: View {
                         Button { openURL(url) } label: {
                             HStack(spacing: 6) {
                                 WAIStatusSign(kind: .done, size: 12)
-                                Text("Production")
+                                Text(L("Production"))
                             }
                         }
                         .buttonStyle(.waiSecondaryCompact)
@@ -838,18 +834,9 @@ private struct ProjectRunCard: View {
     @Environment(\.openURL) private var openURL
     let home: HomeClient
     let run: ProjectRun
+    let environments: ProjectEnvironments
     let onRollback: () -> Void
     @State private var expanded = false
-
-    private var tone: WAIProgressBar.Tone {
-        switch run.state {
-        case "awaiting_ship": return .waiting
-        case "completed": return .done
-        case "failed": return .failed
-        case "rolled_back": return .idle
-        default: return .working
-        }
-    }
 
     var body: some View {
         WAICard {
@@ -875,9 +862,6 @@ private struct ProjectRunCard: View {
                     Text(updated.formatted(date: .abbreviated, time: .shortened))
                         .wai(WAI.Typography.caption).foregroundStyle(WAI.Palette.ink2)
                 }
-                if run.isActive {
-                    WAIProgressBar(fraction: run.progressFraction, tone: tone, label: run.localizedState)
-                }
 
                 if !run.summary.isEmpty {
                     Text(run.summary)
@@ -897,11 +881,11 @@ private struct ProjectRunCard: View {
                     if run.isWaitingForShip {
                         ProjectShipButton(home: home, run: run)
                     }
-                    if let raw = run.previewUrl, let url = URL(string: raw) {
-                        Button("Preview") { openURL(url) }.buttonStyle(.waiSecondaryCompact)
+                    if let raw = run.previewUrl, raw != environments.devUrl, let url = URL(string: raw) {
+                        Button(L("Preview")) { openURL(url) }.buttonStyle(.waiSecondaryCompact)
                     }
-                    if let raw = run.prodUrl, let url = URL(string: raw) {
-                        Button("Prod") { openURL(url) }.buttonStyle(.waiSecondaryCompact)
+                    if run.state == "completed", let raw = run.prodUrl, raw != environments.prodUrl, let url = URL(string: raw) {
+                        Button(L("Production")) { openURL(url) }.buttonStyle(.waiSecondaryCompact)
                     }
                     if let raw = run.pullUrl, let url = URL(string: raw) {
                         Button("PR #\(run.pullNumber ?? 0)") { openURL(url) }.buttonStyle(.waiQuietCompact)

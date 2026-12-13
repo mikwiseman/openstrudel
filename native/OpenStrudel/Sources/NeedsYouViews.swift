@@ -30,6 +30,7 @@ struct NeedCardView: View {
     @State private var words = ""
     /// The words that will leave, once the person began changing them.
     @State private var edited: String?
+    @State private var confirmingRelease = false
     @FocusState private var typing: Bool
 
     private var busy: Bool { needs.busy.contains(card.id) }
@@ -57,7 +58,13 @@ struct NeedCardView: View {
                 }
                 .buttonStyle(.plain).font(AppTypography.interface.weight(.medium))
                 .accessibilityIdentifier("needRead")
-            } else if !card.actions.isEmpty {
+            } else if !card.choiceButtons.isEmpty {
+                if !card.reviewLinks.isEmpty {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 18) { reviewLinks }
+                        VStack(alignment: .leading, spacing: 4) { reviewLinks }
+                    }
+                }
                 HStack(spacing: 12) {
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: 8) { buttons }
@@ -66,6 +73,16 @@ struct NeedCardView: View {
                     if busy { ProgressView().controlSize(.small) }
                 }
                 if let writing { answer(writing) }
+                else if let other = card.freeformAnswer {
+                    Button {
+                        if lead, let read { read() } else { writing = other; typing = true }
+                    } label: {
+                        Label(other.label, systemImage: "pencil").font(AppTypography.interface)
+                            .frame(minHeight: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).disabled(busy)
+                    .accessibilityIdentifier("needAction-" + other.id)
+                }
             }
             if let error = needs.errors[card.id] {
                 Text(UserFacingError.text(error)).font(AppTypography.meta).foregroundStyle(AppTheme.warning)
@@ -76,6 +93,14 @@ struct NeedCardView: View {
         .cardTile()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("need-" + card.id)
+        .confirmationDialog(L("Publish this version?"), isPresented: $confirmingRelease, titleVisibility: .visible) {
+            if let action = card.choiceButtons.first(where: { $0.id == NeedCard.ship }) {
+                Button(action.label) { act(card, action, nil) }.disabled(busy)
+            }
+            Button(L("Отмена"), role: .cancel) {}
+        } message: {
+            Text(([homeWord].compactMap { $0 } + card.details.prefix(3).map(\.value)).joined(separator: " · "))
+        }
     }
 
     /// Who and when, what is true, why now.
@@ -98,10 +123,10 @@ struct NeedCardView: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// The Home's name, said only when there are several and the card is not from the chat's own.
+    /// With more than one Home, every decision needs an unambiguous source.
     private var homeWord: String? {
-        guard library.teamHomes.count > 1, let source = library.home(of: card), source !== library.primary else { return nil }
-        return source.displayName
+        guard library.teamHomes.count > 1, let source = library.home(of: card) else { return nil }
+        return library.homeTitle(for: source)
     }
 
     /// The words that will leave, whole: who receives them and through what, then the text as it will arrive. The
@@ -145,22 +170,25 @@ struct NeedCardView: View {
     /// The other facts a card carries, each in full.
     private var facts: some View { grid(card.details) }
 
-    private func grid(_ rows: [NeedCard.Detail], lines: Int? = nil) -> some View {
-        Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 14, verticalSpacing: 4) {
-            ForEach(rows) { row in
-                GridRow {
-                    Text(row.label).foregroundStyle(AppTheme.secondaryText).gridColumnAlignment(.leading)
-                    Text(NeedsYou.linked(row.value)).textSelection(.enabled).lineLimit(lines).gridColumnAlignment(.leading)
+    private var reviewLinks: some View {
+        ForEach(card.reviewLinks) { item in
+            if let url = item.url {
+                Link(destination: url) {
+                    HStack(spacing: 5) {
+                        Text(item.label)
+                        Image(systemName: "arrow.up.forward").font(.caption.weight(.medium))
+                    }
+                    .font(AppTypography.interface.weight(.medium)).frame(minHeight: 44)
                 }
+                .accessibilityIdentifier("needLink-" + item.id)
             }
         }
-        .font(.subheadline)
     }
 
     @ViewBuilder private var buttons: some View {
         // The first choice is the step the card proposes; for an access that is missing it is the link.
         let main = card.actions.first
-        ForEach(card.actions) { action in
+        ForEach(card.choiceButtons) { action in
             let prominent = action.id == main?.id
             if action.role == .link, let url = action.url {
                 Button(action.label, systemImage: "arrow.up.forward") { openURL(url) }.buttonStyle(CardButtonStyle(prominent: prominent))
@@ -172,7 +200,10 @@ struct NeedCardView: View {
                 .buttonStyle(CardButtonStyle(prominent: prominent)).disabled(busy)
                 .accessibilityIdentifier("needAction-" + action.id)
             } else {
-                Button(action.label) { act(card, action, card.editable && action.id == NeedCard.send ? edited : nil) }
+                Button(action.label) {
+                    if action.id == NeedCard.ship { confirmingRelease = true }
+                    else { act(card, action, card.editable && action.id == NeedCard.send ? edited : nil) }
+                }
                     .buttonStyle(CardButtonStyle(prominent: prominent)).disabled(busy)
                     .accessibilityIdentifier("needAction-" + action.id)
             }
@@ -229,13 +260,26 @@ private struct NeedByline: View {
             ToneAvatar(appearance: appearance, size: 28)
             TimelineView(.everyMinute) { timeline in
                 let when = card.due.map { NeedsYou.until($0, now: timeline.date) } ?? card.at.map { TeamWords().ago($0, now: timeline.date) }
-                (Text(card.employee).fontWeight(.semibold).foregroundStyle(.primary)
-                 + Text(verbatim: home.map { " · " + $0 } ?? "").foregroundStyle(AppTheme.faint)
-                 + Text(verbatim: when.map { " · " + $0 } ?? "").foregroundStyle(card.due != nil || card.kind == .failed ? AppTheme.warning : AppTheme.faint))
+                let employee = Text(card.employee).fontWeight(.semibold).foregroundStyle(.primary)
+                let source = Text(verbatim: home.map { " · " + $0 } ?? "").foregroundStyle(AppTheme.faint)
+                let age = Text(verbatim: when.map { " · " + $0 } ?? "").foregroundStyle(card.due != nil || card.kind == .failed ? AppTheme.warning : AppTheme.faint)
+                Text("\(employee)\(source)\(age)")
                     .font(.subheadline).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
             }
         }
     }
+}
+
+private func grid(_ rows: [NeedCard.Detail], lines: Int? = nil) -> some View {
+    Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 14, verticalSpacing: 6) {
+        ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+            GridRow {
+                Text(row.label).foregroundStyle(AppTheme.secondaryText).gridColumnAlignment(.leading)
+                Text(NeedsYou.linked(row.value)).textSelection(.enabled).lineLimit(lines).gridColumnAlignment(.leading)
+            }
+        }
+    }
+    .font(.subheadline)
 }
 
 /// A card as one row: what is true, then who and when. Beside an open page it stands for a card that waits; on the
@@ -245,6 +289,14 @@ struct NeedRow: View {
     let card: NeedCard
 
     var body: some View {
+        if card.decision != nil && !card.details.isEmpty {
+            DisclosureGroup {
+                grid(card.details).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 12)
+            } label: { row }
+        } else { row }
+    }
+
+    private var row: some View {
         HStack(spacing: RowMetrics.gap) {
             ToneAvatar(appearance: library.appearance(of: card), size: AvatarSize.team)
             VStack(alignment: .leading, spacing: 2) {
@@ -262,7 +314,8 @@ struct NeedRow: View {
 
     private func second(now: Date) -> String {
         if let decision = card.decision {
-            return ([decision.by, decision.words] + [decision.at.map { TeamWords().ago($0, now: now) }]).compactMap { $0 }.joined(separator: " · ")
+            let home = library.hasOtherDevices ? library.home(of: card).map { library.homeTitle(for: $0) } : nil
+            return [decision.words, decision.by, home, decision.at.map { TeamWords().ago($0, now: now) }].compactMap { $0 }.joined(separator: " · ")
         }
         let when = card.due.map { NeedsYou.until($0, now: now) } ?? card.at.map { TeamWords().ago($0, now: now) }
         return ([card.employee] + (when.map { [$0] } ?? [])).joined(separator: " · ")

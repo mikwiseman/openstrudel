@@ -325,6 +325,7 @@ struct HomeUnavailableView: View {
 
 struct OpenAIWelcomeView: View {
     @EnvironmentObject private var client: HomeClient
+    @EnvironmentObject private var library: DeviceLibrary
     @Environment(\.openURL) private var openURL
     @State private var keyProviders: [ProviderSummary] = []
     @State private var keyProvider: ProviderSummary?
@@ -339,8 +340,9 @@ struct OpenAIWelcomeView: View {
                         : !client.canManageOpenAI ? client.openAIRecoveryMessage
                         : client.openAIAccount?.needsSignInAgain == true
                         ? L("Сохранённый вход больше не действует. Войдите снова для сотрудников этого устройства.")
-                        : L("Войдите на сайте OpenAI. Этот аккаунт будут использовать сотрудники на «\(client.displayName)»."))
+                        : L("Войдите на сайте OpenAI. Этот аккаунт будут использовать сотрудники на «\(library.homeTitle(for: client))»."))
                 .padding(.top, 12)
+            HomeSwitcher().padding(.top, 8)
             if client.openAILogin != nil || client.openAILoginPending {
                 // The code, the browser link and cancelling live in the shared account card, with the words.
                 OpenAISettingsCard(showIdentity: false).padding(.top, 32)
@@ -381,7 +383,7 @@ struct OpenAIWelcomeView: View {
         }
         // The key powers the device, so the account check goes straight to the chat.
         .sheet(item: $keyProvider) { provider in
-            ProviderKeySheet(provider: provider, deviceName: client.displayName) { key in
+            ProviderKeySheet(provider: provider, deviceName: library.homeTitle(for: client)) { key in
                 try await client.connectFirstProvider(provider.id, key: key)
             }
         }

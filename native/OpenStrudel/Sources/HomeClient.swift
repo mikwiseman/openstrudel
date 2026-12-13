@@ -106,6 +106,31 @@ struct PendingEmailSignIn: Codable {
     let requestedAt: Date
     var attempt = UUID()
     var challenge: String?
+    var verifiedAt: Date?
+
+    // A Home that already saved its credential returns that same credential
+    // after a lost reply, even if a fresh client was created on relaunch.
+    func pairAttempt(for grant: String) -> String {
+        let bytes = HMAC<SHA256>.authenticationCode(for: Data(grant.utf8), using: SymmetricKey(data: Data(attempt.uuidString.utf8)))
+        return bytes.map { String(format: "%02x", $0) }.joined()
+    }
+
+    // Only for the attempt-bound start, verify and pair requests. Reuse the
+    // entire request once on transport loss. Never retry a rejected code.
+    static func send(_ request: URLRequest, using session: URLSession) async throws -> (Data, URLResponse) {
+        do {
+            return try await session.data(for: request)
+        } catch let error as URLError where [.networkConnectionLost, .timedOut].contains(error.code) {
+            try Task.checkCancellation()
+            return try await session.data(for: request)
+        }
+    }
+
+    /// Check the domain separately so a period in the name cannot enable Send code.
+    static func validAddress(_ address: String) -> Bool {
+        address.count <= 254 &&
+        address.range(of: #"^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$"#, options: .regularExpression) != nil
+    }
 
     static func digits(_ value: String) -> String {
         let digits = value.unicodeScalars.compactMap { scalar -> String? in
@@ -121,6 +146,7 @@ struct PendingEmailSignIn: Codable {
     static func restore(_ value: String, now: Date) -> Self? {
         guard let request = try? JSONDecoder().decode(Self.self, from: Data(value.utf8)),
               (0..<600).contains(now.timeIntervalSince(request.requestedAt)) else { return nil }
+        if let verified = request.verifiedAt, !(0..<180).contains(now.timeIntervalSince(verified)) { return nil }
         return request
     }
 
@@ -546,32 +572,40 @@ final class HomeClient: ObservableObject, Identifiable {
         catch { errorMessage = error.localizedDescription }
     }
 
-    func connectToMac(_ pairing: MacPairing, emailProof: String? = nil) async -> Bool {
+    func connectToMac(_ pairing: MacPairing, email: (proof: String, request: PendingEmailSignIn)? = nil) async -> Bool {
         guard !isPairing, acceptsOperations else { return false }
         isPairing = true
         pairingError = nil
         defer { isPairing = false }
         let pairedSession = PinnedHomeSession(host: pairing.host, port: pairing.port, pin: pairing.pin).session()
         do {
-            // Persist the attempt before redeeming the one-use invitation.
-            let attemptKey = "pair-attempt-" + SHA256.hash(data: Data(pairing.key.utf8)).map { String(format: "%02x", $0) }.joined()
-            let attempt = try KeychainInteraction.run { try credentialReader(credentialPrefix + attemptKey, false) } ?? UUID().uuidString
-            try saveCredential(attempt, account: attemptKey)
+            let attempt: String
+            var invitationAccount: String?
+            if let email {
+                attempt = email.request.pairAttempt(for: pairing.key)
+            } else {
+                // Persist the attempt before redeeming a one-use QR or link.
+                let key = "pair-attempt-" + SHA256.hash(data: Data(pairing.key.utf8)).map { String(format: "%02x", $0) }.joined()
+                attempt = try KeychainInteraction.run { try credentialReader(credentialPrefix + key, false) } ?? UUID().uuidString
+                try saveCredential(attempt, account: key)
+                invitationAccount = key
+            }
             var request = URLRequest(url: URL(string: pairing.baseURL + "/pair")!)
             request.httpMethod = "POST"
             request.setValue("Bearer " + pairing.key, forHTTPHeaderField: "Authorization")
             request.setValue(attempt, forHTTPHeaderField: "X-OpenStrudel-Pair-Id")
-            if let emailProof { request.setValue(emailProof, forHTTPHeaderField: "X-OpenStrudel-Email-Proof") }
+            if let email { request.setValue(email.proof, forHTTPHeaderField: "X-OpenStrudel-Email-Proof") }
             // The owner sees this name in the list of connected devices.
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             #if targetEnvironment(simulator)
-            let label = emailProof == nil ? Self.deviceName : "OpenStrudel iOS Simulator"
+            let label = email == nil ? Self.deviceName : "OpenStrudel iOS Simulator"
             #else
             let label = Self.deviceName
             #endif
             request.httpBody = try JSONEncoder().encode(["name": label])
-            request.timeoutInterval = 20
-            let (data, response) = try await pairedSession.data(for: request)
+            request.timeoutInterval = email == nil ? 20 : 10
+            let (data, response) = try await email == nil ? pairedSession.data(for: request)
+                : PendingEmailSignIn.send(request, using: pairedSession)
             guard let response = response as? HTTPURLResponse else { throw HomeClientError.invalidResponse }
             if response.statusCode == 401 {
                 throw HomeClientError.server(L("Приглашение истекло или уже использовано. Создайте новое в настройках OpenStrudel на компьютере."))
@@ -581,9 +615,9 @@ final class HomeClient: ObservableObject, Identifiable {
             guard let token = credential["token"], !token.isEmpty else { throw HomeClientError.invalidResponse }
             let connection = HomeConnection(url: pairing.baseURL, token: token, pin: pairing.pin, name: pairing.name)
             try installConnection(connection, using: pairedSession)
-            removeCredential(account: attemptKey)
+            if let invitationAccount { removeCredential(account: invitationAccount) }
             pendingPairing = nil
-            if emailProof != nil {
+            if email != nil {
                 // Both credentials are saved before account limits or history can slow the next Home.
                 connectionState = .connecting
                 Task { await load(quiet: true) }

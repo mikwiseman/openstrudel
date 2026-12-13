@@ -1,4 +1,4 @@
-import { AiGidBuilds } from "./aigid-testflight.js";
+import { AiGidBuilds, buildsFor } from "./aigid-testflight.js";
 import { resolve } from "node:path";
 import { CodexAccountService } from "./account.js";
 import { createEngine } from "./codex.js";
@@ -65,6 +65,7 @@ export class OpenStrudelRuntime {
       : {};
     this.appUpdater = new AppUpdater(this.store, this.accounts.root, {
       ...projectRunner,
+      branchReceipt: (repo, pull, since) => buildsFor(this.store)?.branchReceipt(repo, pull, since),
       shell: this.messages.serverShell,
       cards: this.messages.cards,
       asyncQueue: !options.engine,

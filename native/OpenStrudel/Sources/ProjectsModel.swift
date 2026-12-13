@@ -82,6 +82,7 @@ struct ProjectRun: Codable, Hashable, Identifiable {
     let detail: String
     var baseSha: String? = nil
     var commitSha: String? = nil
+    var mergedSha: String? = nil
     var branch: String? = nil
     var pullNumber: Int? = nil
     var pullUrl: String? = nil
@@ -103,6 +104,12 @@ struct ProjectRun: Codable, Hashable, Identifiable {
 
     var isWaitingForShip: Bool { state == "awaiting_ship" }
 
+    func releaseSummary(home: String, rollback: Bool = false) -> String {
+        let revision = rollback ? mergedSha ?? commitSha : commitSha
+        return [home, repo, targets.joined(separator: ", "), revision.map { String($0.prefix(7)) }]
+            .compactMap { $0 }.joined(separator: " · ")
+    }
+
     var canRollback: Bool {
         previousRevision?.isEmpty == false && ["completed", "dispatched", "failed"].contains(state)
     }
@@ -122,24 +129,6 @@ struct ProjectRun: Codable, Hashable, Identifiable {
         return detail
     }
 
-    var progressFraction: Double {
-        switch state {
-        case "queued": return 0.10
-        case "cloning": return 0.22
-        case "coding": return 0.45
-        case "verifying": return 0.65
-        case "pr_opened": return 0.72
-        case "preview_deploying": return 0.80
-        case "awaiting_ship": return 0.88
-        case "shipping": return 0.94
-        case "dispatched": return 0.96
-        case "completed": return 1.0
-        case "rolled_back": return 1.0
-        case "failed": return 1.0
-        default: return 0.15
-        }
-    }
-
     var localizedState: String { Self.label(for: state) }
 
     static func label(for state: String) -> String {
@@ -153,7 +142,7 @@ struct ProjectRun: Codable, Hashable, Identifiable {
         case "awaiting_ship": return L("Ready to ship")
         case "shipping": return L("Deploying")
         case "dispatched": return L("Build started")
-        case "completed": return L("Выкачено")
+        case "completed": return L("Выполнено")
         case "failed": return L("Build failed")
         case "rolled_back": return L("Rolled back")
         default: return state
