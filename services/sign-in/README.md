@@ -53,6 +53,12 @@ recipient. The next issued code replaces the previous one. An issuer restart
 discards in-flight codes. After verification the phone has three minutes to
 exchange each signed grant. Request a fresh code if a Home was offline.
 
+The iPhone saves the pending request in its device-only Keychain while
+you check your inbox. It never saves the six digits. Retrying an interrupted
+request with the same address and attempt ID returns the same challenge,
+without extending its lifetime or resetting its attempt limit. Asking for
+another code starts a new request.
+
 ## Rollback
 
 Remove the issuer route and stop the issuer. Remove the signer and sharing

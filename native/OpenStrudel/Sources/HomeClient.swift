@@ -99,6 +99,35 @@ private enum KeychainStore {
     }
 }
 
+/// A pending email challenge can survive switching to Mail and an app relaunch.
+/// The code and the grants returned by verification never belong to this record.
+struct PendingEmailSignIn: Codable {
+    let address: String
+    let requestedAt: Date
+    var attempt = UUID()
+    var challenge: String?
+
+    var encoded: String { (try? JSONEncoder().encode(self)).map { String(decoding: $0, as: UTF8.self) } ?? "" }
+    var retryAt: Date { requestedAt.addingTimeInterval(61) }
+    func canResend(at date: Date) -> Bool { date >= retryAt }
+    static func restore(_ value: String, now: Date) -> Self? {
+        guard let request = try? JSONDecoder().decode(Self.self, from: Data(value.utf8)),
+              (0..<600).contains(now.timeIntervalSince(request.requestedAt)) else { return nil }
+        return request
+    }
+
+    #if os(iOS)
+    private static let account = "pending-email-sign-in"
+    static func resume() -> Self? {
+        guard let saved = try? KeychainInteraction.run({ try KeychainStore.read(account: account) }) else { return nil }
+        guard let request = restore(saved, now: .now) else { clear(); return nil }
+        return request
+    }
+    func save() { try? KeychainInteraction.run { try KeychainStore.save(encoded, account: Self.account) } }
+    static func clear() { try? KeychainInteraction.run { KeychainStore.remove(account: account) } }
+    #endif
+}
+
 @MainActor
 final class HomeClient: ObservableObject, Identifiable {
     private static var eraseGeneration = 0
