@@ -12964,7 +12964,7 @@
     "ru": "Ждёт вас"
   },
   "Ничего не ждёт вас": {
-    "en": "Nothing needs you",
+    "en": "All caught up",
     "fr": "Rien ne vous attend",
     "es": "Nada le espera",
     "he": "שום דבר לא מחכה לך",
@@ -13461,11 +13461,25 @@
     "ru": "Выберите проект, опишите задачу, проверьте план и выкатите обновление."
   },
   "Выкатить в прод": {
-    "en": "Ship to production",
-    "fr": "Déployer en production",
-    "es": "Publicar en producción",
-    "he": "פרוס לייצור",
-    "ru": "Выкатить в прод"
+    "en": "Publish",
+    "fr": "Publier",
+    "es": "Publicar",
+    "he": "פרסום",
+    "ru": "Выпустить"
+  },
+  "Publish this version?": {
+    "en": "Publish this version?",
+    "fr": "Publier cette version ?",
+    "es": "¿Publicar esta versión?",
+    "he": "לפרסם את הגרסה הזו?",
+    "ru": "Выпустить эту версию?"
+  },
+  "Production": {
+    "en": "Production",
+    "fr": "Production",
+    "es": "Producción",
+    "he": "סביבת הייצור",
+    "ru": "Рабочая версия"
   },
   "Готовим план…": {
     "en": "Preparing plan…",
@@ -13607,12 +13621,19 @@
     "he": "הצע תוכנית",
     "ru": "Предложить план"
   },
-  "Предыдущая версия будет восстановлена в продакшене или откроется revert PR.": {
-    "en": "The previous version will be restored in production, or a revert pull request will be opened.",
-    "fr": "La version précédente sera restaurée en production ou une pull request d’annulation sera ouverte.",
-    "es": "Se restaurará la versión anterior en producción o se abrirá un PR de reversión.",
-    "he": "הגרסה הקודמת תשוחזר בייצור או שתיפתח בקשת משיכה לשחזור.",
-    "ru": "Предыдущая версия будет восстановлена в продакшене или откроется revert PR."
+  "This restores the previous server image.": {
+    "en": "This restores the previous server image.",
+    "fr": "L’image précédente du serveur sera restaurée.",
+    "es": "Se restaurará la imagen anterior del servidor.",
+    "he": "תמונת השרת הקודמת תשוחזר.",
+    "ru": "На сервере восстановится предыдущий образ."
+  },
+  "This merges a revert into the default branch. The deployment workflow may run again.": {
+    "en": "This merges a revert into the default branch. The deployment workflow may run again.",
+    "fr": "L’annulation sera intégrée à la branche par défaut. Le déploiement pourra redémarrer.",
+    "es": "El cambio se revertirá en la rama predeterminada. El despliegue podría volver a ejecutarse.",
+    "he": "השינוי יבוטל בענף ברירת המחדל. תהליך הפריסה עשוי לפעול שוב.",
+    "ru": "Изменения отменятся в основной ветке. Публикация может запуститься снова."
   },
   "Продиктуйте голосом или напишите задачу": {
     "en": "Dictate or type a task",
@@ -14110,13 +14131,6 @@
     "fr": "Vérifier avant l’envoi",
     "es": "Revisar antes de enviar",
     "he": "בדיקה לפני שליחה"
-  },
-  "Deploy {0} to production?": {
-    "en": "Deploy {0} to production?",
-    "ru": "Выпустить {0} в продакшен?",
-    "fr": "Déployer {0} en production ?",
-    "es": "¿Desplegar {0} en producción?",
-    "he": "לפרוס את {0} בסביבת הייצור?"
   },
   "Search news": {
     "en": "Search news",

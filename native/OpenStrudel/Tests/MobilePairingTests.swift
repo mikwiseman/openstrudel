@@ -2,11 +2,35 @@ import Foundation
 import Testing
 
 struct MobilePairingTests {
+    @Test func signInAndSharingRequireAnAddressWithACompleteDomain() {
+        #expect(PendingEmailSignIn.validAddress("alex.work+team@example.co.uk"))
+        for invalid in ["alex.work@example", "alex@@example.com", "@example.com", "alex@.com", "alex@work.", "alex@work..test", "alex @work.example"] {
+            #expect(!PendingEmailSignIn.validAddress(invalid))
+        }
+    }
+
     @Test func emailDigitsWorkWhenTypedOrPastedFromMail() {
         #expect(PendingEmailSignIn.digits("012345") == "012345")
         #expect(PendingEmailSignIn.digits(" 01 23-45\n") == "012345")
         #expect(PendingEmailSignIn.digits("٠١٢٣٤٥") == "012345")
         #expect(PendingEmailSignIn.digits("Code 2 of 5") == "25")
+    }
+
+    @Test func aLostVerificationReplyKeepsEachHomesPairAttemptStableAcrossRelaunch() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        var request = PendingEmailSignIn(address: "owner@example.com", requestedAt: now)
+        request.challenge = String(repeating: "a", count: 64)
+        request.verifiedAt = now.addingTimeInterval(30)
+        let resumed = try #require(PendingEmailSignIn.restore(request.encoded, now: now.addingTimeInterval(90)))
+        #expect(resumed.attempt == request.attempt)
+        #expect(resumed.verifiedAt == request.verifiedAt)
+        let one = String(repeating: "b", count: 64)
+        let other = String(repeating: "c", count: 64)
+        #expect(resumed.pairAttempt(for: one) == request.pairAttempt(for: one))
+        #expect(resumed.pairAttempt(for: one).count == 64)
+        #expect(resumed.pairAttempt(for: one) != request.pairAttempt(for: other))
+        #expect(resumed.pairAttempt(for: one) != PendingEmailSignIn(address: request.address, requestedAt: now).pairAttempt(for: one))
+        #expect(PendingEmailSignIn.restore(request.encoded, now: now.addingTimeInterval(210)) == nil)
     }
 
     @Test func emailSignInResumesOnlyTheUnexpiredRequestAndNeverSavesTheDigits() throws {

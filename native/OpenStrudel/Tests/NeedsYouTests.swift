@@ -27,6 +27,12 @@ import Testing
         var connector = card("review", .send)
         connector.actions = [.init(id: "decline", label: "Cancel"), .init(id: "send", label: "Send")]
         #expect(connector.readsFirst)
+        var release = card("project", .answer)
+        release.actions = [.init(id: "ship", label: "Publish"), .init(id: "discard", label: "Discard")]
+        #expect(release.readsFirst)
+        release.actions.insert(.init(id: "changes", label: "PR #7", role: .link, url: URL(string: "https://example.com/pull/7")), at: 1)
+        #expect(release.choiceButtons.map(\.id) == ["ship", "discard"])
+        #expect(release.reviewLinks.map(\.id) == ["changes"])
         var expense = card("expense", .answer)
         expense.details = [.init(label: "Receipt", value: "Sample hosting charge")]
         expense.actions = [.init(id: "personal", label: "Personal"), .init(id: "company", label: "Company")]
@@ -38,6 +44,21 @@ import Testing
         var due = card("reminder", .due)
         due.actions = [.init(id: "done", label: "Done"), .init(id: "later", label: "Later")]
         #expect(!due.readsFirst)
+    }
+
+    @Test func theFreeformExpenseAnswerIsSeparateAndTheReceiptCannotBeAnsweredTwice() {
+        var expense = card("expense", .answer)
+        expense.details = [.init(label: "Amount", value: "€48.90")]
+        expense.actions = [.init(id: "c0", label: "Business"), .init(id: "c1", label: "Personal"),
+                           .init(id: "c2", label: "Split"), .init(id: "other", label: "Something else", needsText: true)]
+        #expect(expense.choiceButtons.map(\.id) == ["c0", "c1", "c2"])
+        #expect(expense.freeformAnswer?.id == "other")
+        expense.decision = .init(words: "Business")
+        #expect(expense.choiceButtons.isEmpty && expense.freeformAnswer == nil)
+        #expect(expense.details.first?.value == "€48.90")
+        var due = card("due", .due)
+        due.actions = [.init(id: "date", label: "New date", needsText: true)]
+        #expect(due.choiceButtons == due.actions && due.freeformAnswer == nil)
     }
 
     @Test func aFailingEmployeeIsACardThatSaysWhyAndSinceWhen() throws {

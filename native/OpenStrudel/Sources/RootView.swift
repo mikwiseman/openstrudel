@@ -274,7 +274,7 @@ struct OpenStrudelRootView: View {
         } else if !aiConsent {
             AIDataConsentView { aiConsent = true }
         } else if client.openAIAccount?.connected == false && !client.hasOpenedConversation && client.profiles.isEmpty && client.devices.count < 2 {
-            OpenAIWelcomeView()
+            OpenAIWelcomeView().id(client.id)
         } else {
             places
         }
@@ -395,7 +395,7 @@ struct OpenStrudelRootView: View {
                 guard item.homeID != client.id,
                       let source = library.teamHomes.first(where: { $0.id == item.homeID }),
                       let homeId = source.health?.homeId else { return nil }
-                return ChatContext.Home(id: source.id, homeId: homeId, nodeId: source.health?.nodeId, name: source.displayName)
+                return ChatContext.Home(id: source.id, homeId: homeId, nodeId: source.health?.nodeId, name: library.homeTitle(for: source))
             }()
             discuss(.project(item, home: remote))
         })

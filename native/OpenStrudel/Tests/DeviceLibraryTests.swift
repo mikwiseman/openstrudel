@@ -4,6 +4,24 @@ import Testing
 
 @Suite(.serialized)
 @MainActor struct DeviceLibraryTests {
+    @Test func switchingHomesDistinguishesServersReportingTheSameDeviceName() throws {
+        let suite = "OpenStrudel.home-selector." + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { for suffix in ["", ".work", ".personal"] { defaults.removePersistentDomain(forName: suite + suffix) } }
+        let clients = try ["work", "personal"].map { id in
+            let saved = try #require(UserDefaults(suiteName: suite + "." + id))
+            saved.set("Server", forKey: "openstrudel.deviceName")
+            let connection = HomeConnection(url: "https://\(id).example:7789", token: "fixture", pin: String(repeating: "a", count: 64), name: id.capitalized)
+            let data = String(decoding: try JSONEncoder().encode(connection), as: UTF8.self)
+            return HomeClient(defaults: saved, connectionID: id, credentialReader: { key, _ in key == id + ".home-connection" ? data : nil })
+        }
+        let library = DeviceLibrary(defaults: defaults, clients: clients)
+        #expect(clients[0].displayName == clients[1].displayName)
+        #expect(library.teamHomes.map { library.homeTitle(for: $0) } == ["Work", "Personal"])
+        #expect(library.changePrimary(to: clients[1]))
+        #expect(library.teamHomes.map { library.homeTitle(for: $0) } == ["Personal", "Work"])
+    }
+
     @Test func addingTwoAndRemovingTwoKeepsTheNewListAfterReopening() async throws {
         let suite = "OpenStrudel.device-persistence." + UUID().uuidString
         let defaults = try #require(UserDefaults(suiteName: suite))

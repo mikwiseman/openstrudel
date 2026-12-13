@@ -97,7 +97,7 @@ private struct ShareSelection: View {
     }
     private var address: String { email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
     private var valid: Bool {
-        !busy && address.contains("@") && !address.contains(" ") && (!news.isEmpty || !projects.isEmpty)
+        !busy && PendingEmailSignIn.validAddress(address) && (!news.isEmpty || !projects.isEmpty)
     }
 
     var body: some View {
@@ -210,7 +210,8 @@ struct SharedHomeView: View {
                     VStack(alignment: .leading, spacing: 6) {
                         Label(L("Read only"), systemImage: "eye")
                             .wai(WAI.Typography.chip).foregroundStyle(WAI.Palette.ink2)
-                        Text(client.displayName).wai(WAI.Typography.display).accessibilityAddTraits(.isHeader)
+                        if library.hasOtherDevices { HomeSwitcher(title: true) }
+                        else { Text(client.displayName).wai(WAI.Typography.display).accessibilityAddTraits(.isHeader) }
                     }
                     if let feed {
                         if feed.projects.isEmpty && feed.stories.isEmpty {

@@ -367,12 +367,6 @@
     .chip.selected { background: var(--ink); color: var(--on-dark); }
     .chip.dev { background: var(--blue-tint); color: var(--blue); }
     .chip.prod { background: var(--green-tint); color: var(--green); }
-    .progress-blocks { display: flex; gap: 4px; }
-    .progress-blocks span { flex: 1; max-width: 24px; height: 6px; border-radius: var(--r-pill); background: var(--paper); overflow: hidden; display: block; position: relative; }
-    .progress-blocks span > i { position: absolute; inset-block: 0; inset-inline-start: 0; display: block; border-radius: var(--r-pill); background: var(--blue); }
-    .progress-blocks.waiting span > i { background: var(--school); }
-    .progress-blocks.done span > i { background: var(--green); }
-    .progress-blocks.failed span > i { background: var(--red); }
     .project-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
     .project-actions .secondary, .project-actions .quiet-btn, .project-actions .primary { height: 34px; padding: 0 15px; font-size: 13px; }
     .project-log { margin: 0; padding: 12px 14px; border-radius: var(--r-m); background: var(--card); box-shadow: var(--ring-soft); font: 400 12px/18px var(--font-mono); white-space: pre-wrap; overflow-x: auto; max-height: 220px; }
@@ -1009,21 +1003,8 @@
       else { $('active-avatar').hidden = false; paintHeader(); }
       renderAgents();
     }
-    const PROJ_PROGRESS = { queued:.1, cloning:.22, coding:.45, verifying:.65, pr_opened:.72, preview_deploying:.8, awaiting_ship:.88, shipping:.94, dispatched:.96, completed:1, failed:1, rolled_back:1 };
     const TARGET_LABEL = { xcode_cloud:'TestFlight', openstrudel_update:'Home', container_host:'Dev+Prod', gh_actions:'Actions', package:'Package', vercel:'Vercel', pages:'Pages', pr_only:'PR' };
     const targetBadge = tgt => tgt.name + ' · ' + (TARGET_LABEL[tgt.kind] || tgt.kind);
-    function progressBar(stateName) {
-      const frac = PROJ_PROGRESS[stateName] ?? .15;
-      const tone = stateName==='awaiting_ship'?'waiting':stateName==='completed'?'done':stateName==='failed'?'failed':'working';
-      const wrap = element('div', '', 'progress-blocks ' + tone);
-      for (let i = 0; i < 10; i++) {
-        const part = Math.max(0, Math.min(1, frac * 10 - i));
-        const cell = document.createElement('span');
-        if (part > 0) { const fill = document.createElement('i'); fill.style.width = (part * 100) + '%'; cell.append(fill); }
-        wrap.append(cell);
-      }
-      return wrap;
-    }
     let projectsRequest = 0;
     // Keep unsent changes in this tab, scoped to the signed-in Home and repository.
     const projectDrafts = new Map(), pendingProjects = new Set();
@@ -1143,6 +1124,16 @@
         notify(error.message);
       }
     }
+    function appendProjectLink(row, label, address) {
+      if (!address) return;
+      let url;
+      try { url = new URL(address); } catch { return; }
+      if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) return;
+      if ([...row.querySelectorAll('a')].some(a => a.href === url.href)) return;
+      const link = element('a', label + ' ↗', 'secondary');
+      link.href = url.href; link.target = '_blank'; link.rel = 'noreferrer';
+      row.append(link);
+    }
     function renderProjectDetail(root, app) {
       const backBtn = element('button', '← ' + t("Все проекты"), 'secondary'); backBtn.onclick = () => { state.activeProjectId = null; renderProjects(); root.scrollTop = state.projectListScroll || 0; };
       const head = element('div', '', 'projects-head');
@@ -1151,9 +1142,9 @@
 
       if (app.environments?.devUrl || app.environments?.prodUrl) {
         const envs = element('div', '', 'project-actions');
-        if (app.environments.devUrl) { const a = element('a', 'Dev Preview ↗', 'secondary'); a.href = app.environments.devUrl; a.target = '_blank'; a.rel = 'noreferrer'; envs.append(a); }
-        if (app.environments.prodUrl) { const a = element('a', 'Production ↗', 'secondary'); a.href = app.environments.prodUrl; a.target = '_blank'; a.rel = 'noreferrer'; envs.append(a); }
-        root.append(envs);
+        appendProjectLink(envs, t("Preview"), app.environments.devUrl);
+        appendProjectLink(envs, t("Production"), app.environments.prodUrl);
+        if (envs.children.length) root.append(envs);
       }
 
       const composer = element('div', '', 'project-card');
@@ -1176,6 +1167,10 @@
       updateDraft();
       const targetRow = element('div', '', 'project-chips');
       for (const tgt of app.targets || []) {
+        if (app.targets.length === 1) {
+          targetRow.append(element('span', targetBadge(tgt), 'project-card-repo'));
+          break;
+        }
         const b = element('button', targetBadge(tgt), 'chip' + (chosenTargets.has(tgt.name) ? ' selected' : ''));
         b.type = 'button'; b.setAttribute('aria-pressed', String(chosenTargets.has(tgt.name)));
         b.onclick = () => { if (chosenTargets.has(tgt.name) && chosenTargets.size > 1) chosenTargets.delete(tgt.name); else chosenTargets.add(tgt.name); b.classList.toggle('selected', chosenTargets.has(tgt.name)); b.setAttribute('aria-pressed', String(chosenTargets.has(tgt.name))); updateDraft(); };
@@ -1229,7 +1224,7 @@
         const card = element('div', '', 'project-card');
         const top = element('div', '', 'project-card-top');
         top.append(element('h3', projectStateName(run.state) + ' · ' + run.provider.toUpperCase(), 'project-card-title'), element('span', run.targets.join(', '), 'project-card-repo'));
-        card.append(top, progressBar(run.state));
+        card.append(top);
         let detail = run.detail || '';
         if (run.state === 'failed') {
           if (/The worker subscription has changed|The release subscription changed/.test(detail)) {
@@ -1248,19 +1243,25 @@
         if (run.state === 'awaiting_ship') {
           const ship = element('button', t("Выкатить в прод"), 'primary');
           ship.onclick = () => {
-            if (confirm(t("Deploy {0} to production?", app.name + ' · ' + run.targets.join(', ')))) {
+            const release = [app.repo, run.targets.join(', '), run.commitSha?.slice(0,7)].filter(Boolean).join(' · ');
+            if (confirm(t("Publish this version?") + '\n' + release)) {
               return projectAction(actions, 'runs/' + encodeURIComponent(run.id) + '/ship', {});
             }
           };
           actions.append(ship);
         }
-        if (run.previewUrl) { const a = element('a', 'Preview ↗', 'secondary'); a.href = run.previewUrl; a.target = '_blank'; a.rel = 'noreferrer'; actions.append(a); }
-        if (run.prodUrl) { const a = element('a', 'Prod ↗', 'secondary'); a.href = run.prodUrl; a.target = '_blank'; a.rel = 'noreferrer'; actions.append(a); }
-        if (run.pullUrl) { const a = element('a', 'PR #' + (run.pullNumber || ''), 'secondary'); a.href = run.pullUrl; a.target = '_blank'; a.rel = 'noreferrer'; actions.append(a); }
+        if (run.previewUrl !== app.environments?.devUrl) appendProjectLink(actions, t("Preview"), run.previewUrl);
+        if (run.state === 'completed' && run.prodUrl !== app.environments?.prodUrl) appendProjectLink(actions, t("Production"), run.prodUrl);
+        appendProjectLink(actions, run.pullNumber ? 'PR #' + run.pullNumber : 'PR', run.pullUrl);
+        for (const artifact of run.artifacts || []) appendProjectLink(actions, artifact.name, artifact.url);
         if (run.previousRevision && ['completed','dispatched','failed'].includes(run.state)) {
           const rb = element('button', t("Откатить"), 'quiet-btn');
           rb.onclick = () => {
-            if (confirm(t("Откатить эту выкатку?"))) return projectAction(actions, 'runs/' + encodeURIComponent(run.id) + '/rollback', {reason:'Owner rollback from Web UI'});
+            const release = [app.repo, run.targets.join(', '), (run.mergedSha || run.commitSha)?.slice(0,7)].filter(Boolean).join(' · ');
+            const container = app.targets.some(target => target.kind === 'container_host' && run.targets.includes(target.name));
+            const effect = container ? t("This restores the previous server image.")
+              : t("This merges a revert into the default branch. The deployment workflow may run again.");
+            if (confirm([t("Откатить эту выкатку?"), release, effect].join('\n'))) return projectAction(actions, 'runs/' + encodeURIComponent(run.id) + '/rollback', {reason:'Owner rollback from Web UI'});
           };
           actions.append(rb);
         }

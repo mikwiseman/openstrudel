@@ -125,6 +125,15 @@ extension ProjectSettingsTests {
                              provider: "codex", targets: ["home"], state: "completed", detail: "No changes",
                              createdAt: "2026-12-09", updatedAt: "2026-12-09")
         #expect(!run.canRollback)
+        #expect(run.localizedState == L("Выполнено"))
+    }
+
+    @Test func aReleaseShowsTheReviewedCommitAndRollbackShowsTheMergeOnTheRightHome() {
+        let run = ProjectRun(id: "run", proposalId: "plan", proposalVersion: 1, appId: "studio", repo: "org/studio",
+                             provider: "codex", targets: ["website"], state: "completed", detail: "Published",
+                             commitSha: "0123456789", mergedSha: "abcdef0123", createdAt: "2026-12-09", updatedAt: "2026-12-09")
+        #expect(run.releaseSummary(home: "Work") == "Work · org/studio · website · 0123456")
+        #expect(run.releaseSummary(home: "Work", rollback: true) == "Work · org/studio · website · abcdef0")
     }
 
     @Test func aChangedWorkerAccountExplainsTheNextStep() {

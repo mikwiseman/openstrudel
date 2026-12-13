@@ -155,7 +155,7 @@ final class OneChatUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["progressRoot"].waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertFalse(app.buttons["openClients"].exists, "Clients left the app")
         XCTAssertFalse(app.textFields["Сообщение"].exists)
-        back(app); back(app)
+        back(app); app.buttons["homePage-team"].tap()
         XCTAssertTrue(homeComposer.waitForExistence(timeout: 10), app.debugDescription)
         // The way back settles before the capsule is pressed.
         _ = await XCTWaiter().fulfillment(of: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: homeComposer)], timeout: 10)
@@ -184,8 +184,9 @@ final class OneChatUITests: XCTestCase {
         XCTAssertTrue(addProject.waitForExistence(timeout: 10), app.debugDescription); addProject.tap()
         let projectName = app.textFields["projectName"], projectPath = app.textFields["projectPath"]
         XCTAssertTrue(projectName.waitForExistence(timeout: 10), app.debugDescription)
-        projectName.tap(); projectName.typeText("UI Source")
-        projectPath.tap(); projectPath.typeText(try XCTUnwrap(state["projectPath"] as? String))
+        // The small iPhone's keyboard covers the path until Next scrolls it into view.
+        projectName.tap(); projectName.typeText("UI Source\n")
+        projectPath.typeText(try XCTUnwrap(state["projectPath"] as? String))
         app.buttons["hideProjectKeyboard"].tap()
         let register = app.buttons["registerEmployeeProject"]
         XCTAssertTrue(register.isEnabled, app.debugDescription); register.tap()
@@ -213,7 +214,7 @@ final class OneChatUITests: XCTestCase {
         openProgress(app)
         XCTAssertTrue(app.descendants(matching: .any)["progressCharacter"].waitForExistence(timeout: 15), app.debugDescription)
         capture("large-text-progress", app)
-        back(app); back(app)
+        back(app); app.buttons["homePage-team"].tap()
         XCTAssertTrue(app.buttons["openChats"].waitForExistence(timeout: 10), app.debugDescription)
         app.buttons["openChats"].tap()
         // At this size the desk's row with its latest headline fills the first screen of the list.
@@ -292,13 +293,10 @@ final class OneChatUITests: XCTestCase {
         button.tap()
     }
 
-    /// Progress is a step from Statistics, which opens from the foot of the team, the phone's second page.
+    /// Statistics is a page on Home. Progress opens from there.
     @MainActor private func openProgress(_ app: XCUIApplication) {
-        let statistics = app.buttons["homeStatistics"], progress = app.buttons["openProgress"], home = app.descendants(matching: .any)["homeRoot"]
-        let team = app.buttons["homePage-team"]
-        if team.waitForExistence(timeout: 5), !team.isSelected { team.tap() }
+        let statistics = app.buttons["homePage-statistics"], progress = app.buttons["openProgress"]
         XCTAssertTrue(statistics.waitForExistence(timeout: 20), app.debugDescription)
-        for _ in 0..<8 where !statistics.isHittable { home.swipeUp() }
         statistics.tap()
         XCTAssertTrue(app.descendants(matching: .any)["statisticsRoot"].waitForExistence(timeout: 10), app.debugDescription)
         for _ in 0..<8 where !progress.exists || !progress.isHittable { app.swipeUp() }

@@ -81,12 +81,32 @@ struct NeedCard: Identifiable, Equatable {
 
     /// Keep outgoing actions and decisions that need context on the full page, regardless of button order.
     var readsFirst: Bool {
-        kind == .send || draft != nil || actions.contains { $0.id == Self.send }
+        kind == .send || draft != nil || actions.contains { $0.id == Self.send || $0.id == Self.ship }
             || (kind == .answer && (actions.count > 2 || !details.isEmpty))
     }
 
+    /// Keep a typed alternative below the short choices so they can fit on one line.
+    var freeformAnswer: Action? {
+        guard decision == nil, kind == .answer, actions.count > 1, let last = actions.last,
+              last.needsText, !actions.dropLast().contains(where: \.needsText) else { return nil }
+        return last
+    }
+
+    var choiceButtons: [Action] {
+        guard decision == nil else { return [] }
+        if actions.contains(where: { $0.id == Self.ship }) {
+            return actions.filter { $0.role != .link }
+        }
+        return freeformAnswer == nil ? actions : Array(actions.dropLast())
+    }
+
+    var reviewLinks: [Action] {
+        guard decision == nil, actions.contains(where: { $0.id == Self.ship }) else { return [] }
+        return actions.filter { $0.role == .link && $0.url?.scheme?.lowercased() == "https" }
+    }
+
     /// The Home's own choices for words that leave: send them, or keep them as a draft.
-    static let send = "send", keep = "draft"
+    static let send = "send", keep = "draft", ship = "ship"
     /// The person may change the words before they go. A connector's own request to send is allowed or refused as
     /// it stands; it offers no draft to keep.
     var editable: Bool { kind == .send && draft != nil && actions.contains { $0.id == Self.send } && actions.contains { $0.id == Self.keep } }

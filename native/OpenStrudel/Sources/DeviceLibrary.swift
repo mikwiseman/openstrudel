@@ -72,6 +72,7 @@ final class DeviceLibrary: ObservableObject {
         active.pinToMain()
         #if os(iOS)
         showingEmailSignIn = needsEmailSignIn || (!hasOtherDevices && !active.isConfigured && !active.connectionNeedsUnlock)
+            || PendingEmailSignIn.resume()?.verifiedAt != nil
         #endif
         #if os(macOS)
         if LocalDataReset.current.pending { isErasing = true }

@@ -215,6 +215,18 @@ enum Shelf {
 extension DeviceLibrary {
     /// The Homes of the team list: the chat's first, then the others in the order they were connected.
     var teamHomes: [HomeClient] { [primary] + visibleClients.filter { $0 !== primary } }
+    /// Two Homes can report the same machine name. Prefer their distinct
+    /// invitation names and keep any fallback numbering stable when switching.
+    func homeTitle(for home: HomeClient) -> String {
+        let matches = visibleClients.filter { $0.displayName == home.displayName }
+        guard matches.count > 1, let index = matches.firstIndex(where: { $0 === home }) else { return home.displayName }
+        let name = deviceTitle(home.connectionName)
+        if !name.isEmpty, name != "OpenStrudel",
+           !visibleClients.contains(where: { $0 !== home && ($0.displayName == name || deviceTitle($0.connectionName) == name) }) {
+            return name
+        }
+        return home.displayName + " " + String(index + 1)
+    }
     /// A Home's employees as the team list shows them, without the ones hidden on this device.
     func team(on client: HomeClient) -> [TeamMember] { Team.members(visibleProfiles(on: client), on: client.id) }
     /// Every row of the team list, in its order.
