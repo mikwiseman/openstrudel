@@ -95,7 +95,7 @@ export const buildsFor=(store:Store)=>services.get(store);
 export async function receiveCloudStatus(store:Store,event:string|undefined,body:Buffer,signature:string|undefined) {
   const service=services.get(store);
   if(!service) throw new HomeError("Release service unavailable.",503);
-  await service.cloudUpdate(event,body,signature);
+  return service.cloudUpdate(event,body,signature);
 }
 export async function receiveAppleBuild(store:Store,token:string,body:Buffer) {
   const service=services.get(store);
@@ -105,7 +105,7 @@ export async function receiveAppleBuild(store:Store,token:string,body:Buffer) {
 export async function receiveProjectDelivery(store:Store,repository:string,event:string|undefined,body:Buffer,signature:string|undefined) {
   const service=services.get(store);
   if(!service) throw new HomeError("Release service unavailable.",503);
-  await service.projectDelivery(repository,event,body,signature);
+  return service.projectDelivery(repository,event,body,signature);
 }
 export function aigidTools(store:Store,turn:TelegramToolContext) {
   const service=services.get(store);
@@ -305,6 +305,16 @@ export class AiGidBuilds {
     const worker=projectWorker(this.files.root);
     return worker?.releases[repository]??worker?.portfolio[repository]?.delivery;
   }
+  /** Delivery comments and pull request events travel independently. Only
+   * recover a result that already passed the configured webhook verifier. */
+  branchReceipt(repository:string,pull:number,since:string) {
+    if (this.releaseRoute(repository)!=="branch") return;
+    const row=this.queue.db.prepare(`SELECT state,detail FROM project_deliveries
+      WHERE repository=? AND source='pull' AND identity=? AND at>=unixepoch(?)`).get(repository,String(pull),since);
+    if (row && (row.state==="completed" || row.state==="failed")) {
+      return {state:row.state,detail:String(row.detail)} as const;
+    }
+  }
   canPublishSource(repository:string) {
     const worker=projectWorker(this.files.root);
     const route=this.releaseRoute(repository);
@@ -365,6 +375,7 @@ export class AiGidBuilds {
     if(!result) return;
     const job=this.queue.recordDelivery(repository,result);
     if(job) await this.report(job);
+    return {...result,targetKind:route} as const;
   }
   async cloudUpdate(event:string|undefined,body:Buffer,signature:string|undefined) {
     const config=configuration(this.files.root),key=join(this.files.root,".data/aigid-testflight/github-webhook-secret");
@@ -376,6 +387,7 @@ export class AiGidBuilds {
     const detail=(status.success?"Apple completed the AiGid TestFlight workflow."+install:"Apple reported a TestFlight workflow failure.")+"\n"+status.url;
     this.queue.recordCloudReceipt({sha:status.sha,run:status.run,state,detail});
     await this.reportCloudResults();
+    return {repo:config.repository,commitSha:status.sha,state,detail,url:status.url,targetKind:"xcode_cloud"} as const;
   }
   async appleUpdate(token:string,body:Buffer) {
     const config=configuration(this.files.root),key=join(this.files.root,".data/aigid-testflight/apple-webhook-token");

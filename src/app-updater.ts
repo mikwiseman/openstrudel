@@ -8,7 +8,7 @@ import type { ServerShell } from "./server-shell.js";
 import type { TelegramToolContext } from "./telegram-tools.js";
 import type { Cards, ProjectCardAction } from "./cards.js";
 import { projectWorker } from "./project-worker.js";
-import { listInstalledRepositories } from "./github.js";
+import { listInstalledRepositories, readWorkflowResult } from "./github.js";
 
 /**
  * Universal Prompt-to-Ship Project Engine (OpenStrudel Projects + Personal BBF Platform).
@@ -147,6 +147,7 @@ export interface AppJob {
   detail: string;
   baseSha?: string | null;
   commitSha?: string | null;
+  mergedSha?: string | null;
   branch?: string | null;
   pullNumber?: number | null;
   pullUrl?: string | null;
@@ -197,6 +198,10 @@ export type AppTargetDispatcher = (input: {
 }) => Promise<{
   status: "dispatched" | "completed";
   detail: string;
+  /** The reviewed commit, merge on main and provider build may all differ. */
+  mergedSha?: string;
+  deliverySha?: string;
+  runId?: string;
   previewUrl?: string;
   prodUrl?: string;
   artifacts?: AppArtifact[];
@@ -260,6 +265,7 @@ export class AppUpdater {
       rollback?: AppRollbackRunner;
       shell?: ServerShell;
       cards?: Cards;
+      branchReceipt?: (repo: string, pull: number, since: string) => {state: "completed" | "failed"; detail: string} | undefined;
       /** In live Home runtime, execute approved jobs in the background so HTTP/tool calls return at once. */
       asyncQueue?: boolean;
       notify?: (conversationId: string, text: string) => Promise<void>;
@@ -293,6 +299,7 @@ export class AppUpdater {
         detail TEXT NOT NULL DEFAULT '',
         base_sha TEXT,
         commit_sha TEXT,
+        merged_sha TEXT,
         branch TEXT,
         pull_number INTEGER,
         pull_url TEXT,
@@ -315,8 +322,21 @@ export class AppUpdater {
         created_at TEXT NOT NULL
       );
       CREATE INDEX IF NOT EXISTS app_job_events_job_idx ON app_job_events(job_id, id);
+      CREATE TABLE IF NOT EXISTS app_deliveries (
+        job_id TEXT NOT NULL REFERENCES app_jobs(id) ON DELETE CASCADE,
+        target TEXT NOT NULL, kind TEXT NOT NULL, revision TEXT, run_id TEXT,
+        state TEXT NOT NULL, PRIMARY KEY(job_id,target)
+      );
     `);
     this.ensureColumns();
+    if (this.options.shell) this.options.shell.onHomeUpdate = (runId, success) => {
+      const job = this.store.db.prepare(`SELECT j.repo FROM app_deliveries d JOIN app_jobs j ON j.id=d.job_id
+        WHERE d.kind='openstrudel_update' AND d.run_id=?`).get(runId);
+      if (job) this.ingestDeliveryEvent({
+        repo:String(job.repo), targetKind:"openstrudel_update", runId,
+        state:success ? "completed" : "failed", detail:success ? "Home updated." : "Home update failed. Check the server report.",
+      });
+    };
     this.options.cards?.setProjectDecisionHandler(
       (action, decision, turn) => this.handleCardDecision(action, decision, turn),
       (appId, turn) => this.canTrigger(appId, turn),
@@ -340,6 +360,7 @@ export class AppUpdater {
     const additions: Array<[string, string]> = [
       ["base_sha", "TEXT"],
       ["commit_sha", "TEXT"],
+      ["merged_sha", "TEXT"],
       ["branch", "TEXT"],
       ["pull_number", "INTEGER"],
       ["pull_url", "TEXT"],
@@ -620,20 +641,21 @@ export class AppUpdater {
     const appName = spec.name ?? displayNameFromSlug(job.appId);
     const details: Array<{ label: string; value: string }> = [
       { label: ru ? "Репозиторий" : "Repository", value: job.repo },
-      ...(job.diffSummary ? [{ label: ru ? "Изменения" : "Diff", value: job.diffSummary }] : []),
+      { label: ru ? "Куда" : "Targets", value: job.targets.join(", ") },
+      ...(job.commitSha ? [{ label: ru ? "Версия" : "Revision", value: job.commitSha.slice(0,7) }] : []),
+      ...(job.diffSummary ? [{ label: ru ? "Изменения" : "Changes", value: job.diffSummary }] : []),
       ...(job.checksOutput ? [{ label: ru ? "Проверки" : "Checks", value: job.checksOutput.slice(0, 280) }] : []),
-      ...(job.previewUrl ? [{ label: "Preview", value: job.previewUrl }] : []),
-      ...(job.pullUrl ? [{ label: "PR", value: job.pullUrl }] : []),
     ];
     const choices: Array<{ id: string; label: string; role: "primary" | "plain" | "link"; url?: string }> = [
-      { id: "ship", label: ru ? "Выкатить в прод" : "Ship to prod", role: "primary" },
-      ...(job.previewUrl ? [{ id: "preview", label: ru ? "Открыть preview" : "Open preview", role: "link" as const, url: job.previewUrl }] : []),
+      { id: "ship", label: ru ? "Выпустить" : "Publish", role: "primary" },
+      ...(job.previewUrl ? [{ id: "preview", label: ru ? "Предпросмотр" : "Preview", role: "link" as const, url: job.previewUrl }] : []),
+      ...(job.pullUrl ? [{ id: "changes", label: job.pullNumber ? `PR #${job.pullNumber}` : "PR", role: "link" as const, url: job.pullUrl }] : []),
       { id: "discard", label: ru ? "Отменить" : "Discard", role: "plain" },
     ];
     void this.options.cards
       .raiseProjectCard({
         conversationId,
-        title: ru ? `${appName} готов к выкатке` : `${appName} ready to ship`,
+        title: ru ? `${appName} готов к выпуску` : `${appName} ready to publish`,
         reason: (job.detail || proposal?.goal || "").slice(0, 200),
         url: job.previewUrl ?? job.pullUrl ?? undefined,
         details,
@@ -787,7 +809,7 @@ export class AppUpdater {
     return proposal.targets.some((t) => {
       const target = spec.targets[t];
       return target?.kind === "container_host" ? target.env === "prod"
-        : target && ["openstrudel_update", "push", "pages", "vercel", "gh_actions"].includes(target.kind);
+        : target && ["openstrudel_update", "push", "pages", "vercel", "gh_actions", "xcode_cloud"].includes(target.kind);
     });
   }
 
@@ -910,42 +932,47 @@ export class AppUpdater {
     let previewUrl: string | undefined;
     let previousRevision: string | undefined;
 
-    for (const targetName of proposal.targets) {
+    // Installing the Home can restart this very process. Submit other targets
+    // first so their provider receipts survive the restart.
+    const updatesHome = (name:string) => spec.targets[name]!.kind === "openstrudel_update";
+    const ordered = proposal.targets.slice().sort((a,b) => Number(updatesHome(a))-Number(updatesHome(b)));
+    const publishingBranch = ordered.some(name => spec.targets[name]!.kind === "branch");
+    if (publishingBranch) this.updateJob(jobId,"shipping","Publishing the preview branch.");
+    const shellTools = ordered.some(updatesHome) ? this.options.shell?.tools(turn) : undefined;
+    if (ordered.some(updatesHome)) {
+      if (!shellTools?.definitions.length) throw new Error("openstrudel-update is unavailable in this chat.");
+      this.options.shell?.assertReady?.();
+    }
+    for (const targetName of ordered) {
       const target = spec.targets[targetName]!;
       this.addEvent(jobId, "shipping", `Dispatching ${targetName} (${target.kind}).`);
-      if (target.kind === "openstrudel_update" && this.options.shell) {
-        const shellTools = this.options.shell.tools(turn);
-        if (!shellTools.definitions.length) throw new Error("openstrudel-update is unavailable in this chat.");
-        // Merge the reviewed candidate before asking the Home to install the new default branch.
-        if (this.options.dispatcher) await this.options.dispatcher({
-          job: this.getJob(jobId)!, spec, targetName, target, phase: "prod", commitSha,
-        });
-        await shellTools.call({ command: "openstrudel-update", background: true, timeoutSeconds: 3600 });
+      if (!this.options.dispatcher) throw new Error("No delivery runner is configured on this Home.");
+      const job = this.getJob(jobId)!;
+      const d = await this.options.dispatcher({job, spec, targetName, target, phase:"prod", commitSha});
+      let runId = d.runId;
+      if (d.mergedSha) {
+        this.store.db.prepare("UPDATE app_jobs SET merged_sha=? WHERE id=?").run(d.mergedSha, jobId);
+      }
+      if (target.kind === "openstrudel_update" && shellTools) {
+        const command = await shellTools.call({ command: "openstrudel-update", background: true, timeoutSeconds: 3600 });
+        if ("id" in command) runId = command.id;
         receipts.push(`home: openstrudel-update dispatched (preserving ${target.preserveContainers.join(", ")})`);
-        finalState = "dispatched";
-      } else if (this.options.dispatcher) {
-        const d = await this.options.dispatcher({
-          job: this.getJob(jobId)!,
-          spec,
-          targetName,
-          target,
-          phase: "prod",
-          commitSha,
-        });
+      } else {
         receipts.push(`${targetName}: ${d.detail}`);
         if (d.previewUrl) previewUrl = d.previewUrl;
-        if (d.prodUrl) prodUrl = d.prodUrl;
+        if (d.prodUrl && d.status === "completed") prodUrl = d.prodUrl;
         if (d.previousRevision) previousRevision = d.previousRevision;
         if (d.artifacts?.length) artifacts.push(...d.artifacts);
-        if (d.status === "dispatched") finalState = "dispatched";
-      } else {
-        receipts.push(`${targetName}: queued via ${target.kind}`);
+      }
+      if (d.status === "dispatched" || target.kind === "openstrudel_update") {
+        this.store.db.prepare("INSERT INTO app_deliveries(job_id,target,kind,revision,run_id,state) VALUES(?,?,?,?,?,'dispatched')")
+          .run(jobId, targetName, target.kind, d.deliverySha ?? d.mergedSha ?? job.commitSha ?? null, runId ?? null);
         finalState = "dispatched";
       }
     }
     // A checkout base is not a rollback receipt. Only a completed dispatch to
     // a source branch can use it. A container must supply its previous image.
-    if (!previousRevision && proposal.targets.some(name =>
+    if (!previousRevision && !proposal.targets.some(name => spec.targets[name]!.kind === "container_host") && proposal.targets.some(name =>
       ["pages", "vercel", "push", "gh_actions", "openstrudel_update"].includes(spec.targets[name]!.kind))) {
       previousRevision = this.getJob(jobId)?.baseSha ?? undefined;
     }
@@ -970,11 +997,13 @@ export class AppUpdater {
       );
     this.updateJob(jobId, finalState, receipts.join("\n"));
     this.addEvent(jobId, finalState, prodUrl ?? receipts.at(-1) ?? finalState);
+    if (publishingBranch) this.recoverBranchReceipt(jobId);
     if (this.options.notify) {
       const title = spec.name ?? displayNameFromSlug(proposal.appId);
-      const urlLine = prodUrl || previewUrl || this.getJob(jobId)?.pullUrl;
+      const current = this.getJob(jobId)!;
+      const urlLine = current.prodUrl || current.previewUrl || current.pullUrl;
       await this.options
-        .notify(proposal.conversationId, `${title}: ${finalState}${urlLine ? `\n${urlLine}` : ""}\n${receipts[0] ?? ""}`.trim())
+        .notify(proposal.conversationId, `${title}: ${current.state}${urlLine ? `\n${urlLine}` : ""}\n${receipts[0] ?? ""}`.trim())
         .catch(() => undefined);
     }
   }
@@ -1042,28 +1071,79 @@ export class AppUpdater {
     return this.getJob(jobId)!;
   }
 
+  /** Portfolio publishing creates its pull request after the review in the app. */
+  linkDeliveryPull(repo: string, pull: {job:string; sha:string; pull:number}) {
+    const linked = this.store.db.prepare(`UPDATE app_jobs SET pull_number=?,pull_url=? WHERE repo=? AND branch=? AND commit_sha=?
+      AND state IN ('dispatched','shipping') AND pull_number IS NULL RETURNING id`)
+      .get(pull.pull, `https://github.com/${repo}/pull/${pull.pull}`, repo, "wolf/project-"+pull.job, pull.sha);
+    if (linked) this.recoverBranchReceipt(String(linked.id));
+  }
+
+  private recoverBranchReceipt(id:string) {
+    const job = this.getJob(id);
+    if (job?.state !== "dispatched" || !job.pullNumber) return;
+    const result = this.options.branchReceipt?.(job.repo,job.pullNumber,job.createdAt);
+    if (result) this.ingestDeliveryEvent({...result,repo:job.repo,pullNumber:job.pullNumber,targetKind:"branch"});
+  }
+
+  private lastDeliveryCheck = 0;
+
+  /** A Projects refresh checks pending Actions runs without starting any new work. */
+  async refreshDeliveries() {
+    const pending = this.store.db.prepare(`SELECT j.repo,d.run_id,d.revision FROM app_deliveries d JOIN app_jobs j ON j.id=d.job_id
+      WHERE j.state='dispatched' AND d.state='dispatched' AND d.kind='gh_actions'
+      AND d.run_id IS NOT NULL AND d.revision IS NOT NULL`).all();
+    for (const row of pending) {
+      const repo = String(row.repo), runId = String(row.run_id), commitSha = String(row.revision);
+      const result = await readWorkflowResult(this.root,repo,runId,commitSha).catch(() => null);
+      if (result) this.ingestDeliveryEvent({...result, repo, commitSha, runId, targetKind:"gh_actions"});
+    }
+  }
+
   /** Correlates incoming GitHub/Xcode Cloud/Vercel/Pages/container delivery webhooks onto active app_jobs. */
   ingestDeliveryEvent(event: {
     repo: string;
     commitSha?: string;
     pullNumber?: number;
+    targetKind?: AppTarget["kind"];
+    runId?: string;
     state: "completed" | "failed" | "dispatched";
     detail: string;
     url?: string;
   }): AppJob | null {
     // A CI check for a preview is not a deployment. Delayed callbacks also must not
     // overwrite a failure, a completed promotion or a rollback.
+    if (!event.commitSha && !event.pullNumber && !(event.targetKind === "openstrudel_update" && event.runId)) return null;
     const candidates = this.store.db.prepare(
-      `SELECT id FROM app_jobs WHERE state = 'dispatched' AND repo = ?
-       AND (? IS NULL OR commit_sha = ?) AND (? IS NULL OR pull_number = ?) LIMIT 2`,
-    ).all(event.repo, event.commitSha ?? null, event.commitSha ?? null, event.pullNumber ?? null, event.pullNumber ?? null);
+      `SELECT j.id, d.target, d.kind FROM app_jobs j LEFT JOIN app_deliveries d ON d.job_id=j.id
+       WHERE j.state='dispatched' AND j.repo=? AND (d.state='dispatched' OR d.target IS NULL)
+       AND (? IS NULL OR COALESCE(d.revision,j.commit_sha)=?) AND (? IS NULL OR j.pull_number=?)
+       AND (? IS NULL OR d.target IS NULL OR d.kind=?) AND d.run_id IS ? LIMIT 2`,
+    ).all(event.repo, event.commitSha ?? null, event.commitSha ?? null, event.pullNumber ?? null, event.pullNumber ?? null,
+      event.targetKind ?? null,event.targetKind ?? null,event.runId ?? null);
     if (candidates.length !== 1) return null;
-    const row = candidates[0] as { id: string };
-    if (event.url) {
-      this.store.db.prepare(`UPDATE app_jobs SET prod_url = ? WHERE id = ?`).run(event.url, row.id);
+    const row = candidates[0] as { id: string; target: string | null; kind: string | null };
+    let state: AppJobState = event.state;
+    if (row.target) {
+      this.store.db.prepare("UPDATE app_deliveries SET state=? WHERE job_id=? AND target=?").run(event.state,row.id,row.target);
+      if (state === "completed" && this.store.db.prepare("SELECT 1 FROM app_deliveries WHERE job_id=? AND state='dispatched'").get(row.id)) {
+        state = "dispatched";
+      }
     }
-    this.updateJob(row.id, event.state, event.detail);
-    this.addEvent(row.id, event.state, event.url ? `${event.detail} (${event.url})` : event.detail);
+    const kind = row.kind ?? event.targetKind;
+    if (event.url && (kind === "gh_actions" || kind === "xcode_cloud")) {
+      const links = this.getJob(row.id)!.artifacts;
+      if (!links.some(link => link.url === event.url)) {
+        links.push({name:kind === "gh_actions" ? "GitHub Actions" : "Xcode Cloud",url:event.url});
+        this.store.db.prepare("UPDATE app_jobs SET artifacts_json=? WHERE id=?").run(JSON.stringify(links),row.id);
+      }
+    } else if (event.url && event.state === "completed") {
+      const column = kind === "branch" ? "preview_url" : "prod_url";
+      this.store.db.prepare(`UPDATE app_jobs SET ${column} = ? WHERE id = ?`).run(event.url, row.id);
+    }
+    const detail = row.target ? `${row.target}: ${event.detail}` : event.detail;
+    this.updateJob(row.id, state, detail);
+    this.addEvent(row.id, event.state, event.url ? `${detail} (${event.url})` : detail);
     return this.getJob(row.id);
   }
 
@@ -1099,6 +1179,7 @@ export class AppUpdater {
       detail: String(row.detail),
       baseSha: row.base_sha == null ? null : String(row.base_sha),
       commitSha: row.commit_sha == null ? null : String(row.commit_sha),
+      mergedSha: row.merged_sha == null ? null : String(row.merged_sha),
       branch: row.branch == null ? null : String(row.branch),
       pullNumber: row.pull_number == null ? null : Number(row.pull_number),
       pullUrl: row.pull_url == null ? null : String(row.pull_url),
@@ -1135,6 +1216,10 @@ export class AppUpdater {
 
   /** Rich catalog view for native/web Projects screen (`GET /v1/projects`). */
   async overview() {
+    if (Date.now() - this.lastDeliveryCheck > 20_000) {
+      this.lastDeliveryCheck = Date.now();
+      void this.refreshDeliveries().catch(() => undefined);
+    }
     await this.refreshCatalog(false);
     const reg = this.registry();
     const allProposals = (
@@ -1149,7 +1234,7 @@ export class AppUpdater {
         const pendingProposals = allProposals.filter((p) => p.appId === id);
         const recentRuns = allJobs.filter((j) => j.appId === id).slice(0, 5);
         const activeRun = recentRuns.find((j) => !["completed", "failed", "rolled_back"].includes(j.state)) ?? null;
-        const lastCompleted = recentRuns.find((j) => j.state === "completed" || j.state === "dispatched") ?? null;
+        const lastCompleted = recentRuns.find((j) => j.state === "completed") ?? null;
         return {
           id,
           name: spec.name ?? displayNameFromSlug(id),

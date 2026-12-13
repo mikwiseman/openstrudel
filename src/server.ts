@@ -347,27 +347,23 @@ export class HttpApi {
           this.send(response,200,{accepted:true});return;
         }
         if(!sourceHook){
-          const event=request.headers["x-github-event"],signature=request.headers["x-hub-signature-256"];
-          if(project) await receiveProjectDelivery(this.store,project[1]!,typeof event==="string"?event:undefined,body,typeof signature==="string"?signature:undefined);
-          else await receiveCloudStatus(this.store,typeof event==="string"?event:undefined,body,typeof signature==="string"?signature:undefined);
-          // Correlate verified GitHub delivery status onto AppUpdater runs as well.
-          try {
-            const payload = JSON.parse(body.toString("utf8")) as any;
-            const repoName = project?.[1] ?? payload?.repository?.full_name;
-            const sha = payload?.sha ?? payload?.deployment?.sha ?? payload?.workflow_run?.head_sha;
-            const rawState = payload?.state ?? payload?.deployment_status?.state ?? payload?.workflow_run?.conclusion;
-            const liveUrl = payload?.target_url ?? payload?.deployment_status?.environment_url ?? payload?.deployment_status?.target_url ?? payload?.workflow_run?.html_url;
-            if (repoName && rawState && this.messages.appUpdater) {
-              const state = ["success"].includes(rawState) ? "completed" : ["failure", "error", "cancelled", "timed_out"].includes(rawState) ? "failed" : "dispatched";
-              this.messages.appUpdater.ingestDeliveryEvent({
-                repo: String(repoName),
-                ...(typeof sha === "string" ? { commitSha: sha } : {}),
-                state,
-                detail: String(payload?.description ?? payload?.deployment_status?.description ?? `${String(event ?? "webhook")}: ${rawState}`),
-                ...(typeof liveUrl === "string" && /^https:\/\//.test(liveUrl) ? { url: liveUrl } : {}),
-              });
-            }
-          } catch { /* best-effort correlation after verified webhook */ }
+          const event = request.headers["x-github-event"], signature = request.headers["x-hub-signature-256"];
+          const kind = typeof event === "string" ? event : undefined;
+          const proof = typeof signature === "string" ? signature : undefined;
+          // A valid GitHub signature also covers previews and unrelated checks.
+          // Only the configured provider's verified release receipt can finish a job.
+          if (project) {
+            const repo = project[1]!;
+            const receipt = await receiveProjectDelivery(this.store, repo, kind, body, proof);
+            if (receipt?.kind === "pull") this.messages.appUpdater?.linkDeliveryPull(repo,receipt);
+            else if (receipt?.kind === "result") this.messages.appUpdater?.ingestDeliveryEvent({
+              repo, targetKind:receipt.targetKind, state:receipt.state, detail:receipt.detail, url:receipt.url,
+              ...(receipt.source === "commit" ? {commitSha:receipt.key} : {pullNumber:Number(receipt.key)}),
+            });
+          } else {
+            const receipt = await receiveCloudStatus(this.store, kind, body, proof);
+            if (receipt) this.messages.appUpdater?.ingestDeliveryEvent(receipt);
+          }
           this.send(response,200,{accepted:true});return;
         }
         if (this.gmailPush && this.gmailPush.config.sourceId === sourceHook[1]) {

@@ -311,3 +311,86 @@ describe("cloud QA packages", () => {
     await expect(resume()).rejects.toThrow(/linux/i);
   });
 });
+
+it("requests the exact Actions run and confirms its repository, revision and result", async () => {
+  const { root, cloud, tokens } = fixture();
+  const api = globalThis.fetch;
+  let request: Record<string, unknown> = {};
+  const run = {id:123, repository:{full_name:"o/r"}, head_sha:cloud.merge, status:"in_progress",conclusion:""};
+  vi.stubGlobal("fetch",async (input:string, init:RequestInit={})=>{
+    const url = new URL(input);
+    if(url.pathname==="/repos/o/r/actions/workflows/release.yml/dispatches"){
+      request=JSON.parse(String(init.body));
+      return Response.json({workflow_run_id:run.id});
+    }
+    if(url.pathname==="/repos/o/r/actions/runs/123") return Response.json(run);
+    return api(input,init);
+  });
+  const { dispatchGitHubWorkflow, readWorkflowResult } = await import("../src/github.js");
+  const released = await dispatchGitHubWorkflow(root,"o/r",{workflow:"release.yml",inputs:{sha:cloud.merge}});
+  expect(request).toEqual({ref:"main",inputs:{sha:cloud.merge},return_run_details:true});
+  expect(released).toMatchObject({runId:"123",url:"https://github.com/o/r/actions/runs/123"});
+  const check = () => readWorkflowResult(root,"o/r","123",cloud.merge);
+  expect(await check()).toBeNull();
+  run.status="completed";run.conclusion="success";
+  expect(await check()).toMatchObject({state:"completed",url:released.url});
+  expect(tokens.at(-1)?.permissions).toEqual({actions:"read"});
+  run.conclusion="failure";
+  expect(await check()).toMatchObject({state:"failed"});
+  run.conclusion="success";run.head_sha=cloud.head;
+  expect(await check()).toMatchObject({state:"failed",detail:expect.stringMatching(/revision/)});
+  run.repository.full_name="o/wrong";
+  expect(await check()).toBeNull();
+});
+
+const samplePatch = [
+  "diff --git a/README.md b/README.md",
+  "--- a/README.md", "+++ b/README.md",
+  "@@ -1 +1,2 @@", " # Fixture", "+Search projects on your phone.", "",
+].join("\n");
+
+it.each(["propose","rollback"])("keeps Git authentication out of a failed %s receipt", async action => {
+  const {root,dir,tokens,cloud} = fixture({project:true});
+  const {publishWorkerPatchPullRequest,revertGitHubCommit} = await import("../src/github.js");
+  const remote = () => join(dir,"missing-local-fixture");
+  const result = action === "propose"
+    ? publishWorkerPatchPullRequest(root,"o/r",{branch:"wolf/project-"+cloud.id,base:cloud.main,patch:samplePatch,
+      title:"Add project search",body:"Local fixture",authorize:()=>{},remote})
+    : revertGitHubCommit(root,"o/r",{commitSha:cloud.main,jobId:"project",reason:"Local fixture",authorize:()=>{},remote});
+  const detail = await result.then(()=>"",error=>String(error));
+  expect(detail.length).toBeGreaterThan(0);
+  expect(tokens.length).toBeGreaterThan(0);
+  const credentials = tokens.flatMap(({token})=>[token, Buffer.from("x-access-token:"+token).toString("base64")]);
+  expect(credentials.some(secret=>detail.includes(secret))).toBe(false);
+  expect(/authorization:|extraheader/i.test(detail)).toBe(false);
+});
+
+it("applies a phone change to a review branch, then reverts its Git merge while preserving later work", async () => {
+  const {root,cloud,upstream} = fixture({project:true});
+  const {publishWorkerPatchPullRequest,revertGitHubCommit} = await import("../src/github.js");
+  const origin=upstream("o/r");
+  const branch="wolf/project-"+cloud.id;
+  const pr=await publishWorkerPatchPullRequest(root,"o/r",{branch,base:cloud.main,patch:samplePatch,
+    title:"Project search",body:"Local fixture",authorize:()=>{},remote:upstream});
+  expect(git(origin,"rev-parse","main")).toBe(cloud.main);
+  expect(git(origin,"show",branch+":README.md")).toContain("Search projects");
+  expect(pr).toMatchObject({pullNumber:1,filesChanged:["README.md"]});
+  const shipped = git(origin,"commit-tree",pr.commit+"^{tree}","-p",cloud.main,"-p",pr.commit,"-m","Merge search");
+  const later = git(origin,"commit-tree",shipped+"^{tree}","-p",shipped,"-m","Independent follow-up");
+  git(origin,"update-ref","refs/heads/main",later,cloud.main);
+  const api=globalThis.fetch;
+  vi.stubGlobal("fetch",async (url:string,options:RequestInit={})=>{
+    if (options.method==="PUT" && new URL(url).pathname==="/repos/o/r/pulls/2/merge") {
+      const undo=JSON.parse(String(options.body)).sha;
+      expect(git(origin,"rev-parse","wolf/revert-phone")).toBe(undo);
+      expect(git(origin,"rev-parse",undo+"^")).toBe(later);
+      const merge=git(origin,"commit-tree",undo+"^{tree}","-p",later,"-p",undo,"-m","Merge rollback");
+      git(origin,"update-ref","refs/heads/main",merge,later);
+      return Response.json({merged:true,sha:merge});
+    }
+    return api(url,options);
+  });
+  const undone=await revertGitHubCommit(root,"o/r",{commitSha:shipped,jobId:"phone",reason:"Undo search",authorize:()=>{},remote:upstream});
+  expect(git(origin,"rev-parse","main")).toBe(undone.revertSha);
+  expect(git(origin,"show","main:README.md")).toBe("# Fixture");
+});

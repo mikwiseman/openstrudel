@@ -159,8 +159,8 @@ describe("Ship 4B: Universal 4-Tool Prompt-to-Ship Engine (Board G)", () => {
       expect(dispatched).toEqual([
         { appId: "aigid", target: "ios", kind: "xcode_cloud" },
         { appId: "aigid", target: "android", kind: "gh_actions" },
-        { appId: "openstrudel", target: "home", kind: "openstrudel_update" },
         { appId: "openstrudel", target: "macos", kind: "gh_actions" },
+        { appId: "openstrudel", target: "home", kind: "openstrudel_update" },
       ]);
     } finally {
       cleanup();
@@ -549,6 +549,13 @@ describe("Project decisions from a phone", () => {
       expect(calls).toEqual([]);
       expect(job?.state).toBe("awaiting_ship");
       const [review] = cards.list().open;
+      expect(review!.content.details).toEqual(expect.arrayContaining([
+        {label:"Targets",value:"web"}, {label:"Revision",value:"ddddddd"},
+      ]));
+      expect(review!.content.details?.some(f=>f.value.startsWith("https://"))).toBe(false);
+      expect(review!.choices).toContainEqual({id:"changes",role:"link",label:"PR #7",url:job!.pullUrl});
+      expect((await cards.answerFromApp(review!.id, {choice:"changes"}, "phone")).status).toBe(400);
+      expect(calls).toEqual([]);
       expect((await cards.answerFromApp(review!.id, {text:"show changes"}, "phone")).status).toBe(400);
       expect((await cards.answerFromApp(review!.id, {choice:"ship"}, "phone")).status).toBe(200);
       expect(calls).toEqual(["prod/web"]);

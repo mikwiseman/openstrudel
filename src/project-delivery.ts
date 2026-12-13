@@ -2,7 +2,7 @@ import { verifyGitHubSignature } from "./aigid-cloud-status.js";
 
 export type ProjectDelivery =
   | { kind:"pull"; pull:number; job:string; sha:string }
-  | { kind:"result"; source:"pull"|"commit"; key:string; state:"completed"|"failed"; detail:string };
+  | { kind:"result"; source:"pull"|"commit"; key:string; state:"completed"|"failed"; detail:string; url?:string };
 
 const sha=/^[a-f0-9]{40}$/;
 const request=/^wolf\/project-([a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})$/;
@@ -44,7 +44,8 @@ export function projectDeliveryEvent(repository:string,route:string,secret:strin
       if (!text.includes("The deploy failed. Read the last comment on the pull request and fix it.")) return null;
       state="failed";detail="The project’s deployment workflow reported a failure.";
     }
-    return {kind:"result",source:"pull",key:String(issue.number),state,detail:detail+"\nhttps://github.com/"+repository+"/pull/"+issue.number};
+    return {kind:"result",source:"pull",key:String(issue.number),state,detail:detail+"\nhttps://github.com/"+repository+"/pull/"+issue.number,
+      ...(match ? {url:match[1]!} : {})};
   }
   if (route==="vercel" && event==="deployment_status") {
     const d=value.deployment,s=value.deployment_status;
@@ -56,7 +57,8 @@ export function projectDeliveryEvent(repository:string,route:string,secret:strin
       if (url.protocol!=="https:" || !url.hostname.endsWith(".vercel.app") || url.username || url.password || url.port) return null;
       detail="Vercel deployed this revision to Production.\n"+url.href+"\nRevision "+d.sha;
     }
-    return {kind:"result",source:"commit",key:d.sha,state:s.state==="success"?"completed":"failed",detail};
+    return {kind:"result",source:"commit",key:d.sha,state:s.state==="success"?"completed":"failed",detail,
+      ...(s.state==="success" ? {url:s.environment_url} : {})};
   }
   return null;
 }
@@ -72,7 +74,7 @@ function pagesResult(repository: string, branch: string, deployment: any, status
   const site = "https://" + owner + ".github.io/" + (project === owner + ".github.io" ? "" : project + "/");
   const success = status.state === "success";
   if (success && status.environment_url?.toLowerCase() !== site) return null;
-  return {kind: "result", source: "commit", key: deployment.sha, state: success ? "completed" : "failed",
+  return {kind: "result", source: "commit", key: deployment.sha, state: success ? "completed" : "failed", ...(success ? {url:site} : {}),
     detail: (success ? "GitHub Pages published the website.\n" + site : "GitHub Pages reported a deployment failure.") + "\nRevision " + deployment.sha};
 }
 
