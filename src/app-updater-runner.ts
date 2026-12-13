@@ -292,11 +292,11 @@ export function createAppUpdaterRunner(
     }
 
     if (target.kind === "openstrudel_update") {
+      if (!options.shell) throw new Error("ServerShell is unavailable for openstrudel-update.");
       if (job.pullNumber && job.commitSha) {
         await mergeWorkerCandidate(root, spec.repo, { id: jobUuid, commit: job.commitSha, pull: job.pullNumber }, () => {});
       }
-      if (!options.shell) throw new Error("ServerShell is unavailable for openstrudel-update.");
-      return { status: "dispatched", detail: "Merged and queued openstrudel-update." };
+      return { status: "completed", detail: "Candidate ready for openstrudel-update." };
     }
 
     return { status: "dispatched", detail: `Queued ${targetName}` };

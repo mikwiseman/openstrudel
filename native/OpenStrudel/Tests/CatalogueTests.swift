@@ -347,6 +347,33 @@ import Testing
         #expect(library.visibleClients.isEmpty)
     }
 
+    @Test(arguments: [true, false]) func aHealthTimeoutCannotOverrideTheAuthenticatedCatalogue(healthFirst: Bool) async throws {
+        let fixture = CatalogueFixture()
+        let (client, session, defaults, suite) = makeClient(fixture)
+        defer { session.invalidateAndCancel(); defaults.removePersistentDomain(forName: suite) }
+        fixture.healthFailureDelay = .milliseconds(healthFirst ? 0 : 140)
+        fixture.catalogueDelay = .milliseconds(healthFirst ? 140 : 0)
+        await client.load()
+        #expect(client.profiles.count == 1)
+        #expect(client.hasLiveCatalogue)
+        #expect(!client.homeUnreachable)
+        #expect(client.connectionState == .connected)
+        #expect(!client.connectionNeedsPairing)
+
+        fixture.catalogueStatus = 503
+        await client.load(quiet: true)
+        #expect(client.homeUnreachable)
+        #expect(!client.hasLiveCatalogue)
+        #expect(!client.connectionNeedsPairing)
+        #expect(client.profiles.count == 1)
+
+        fixture.catalogueStatus = 401
+        await client.load(quiet: true)
+        #expect(client.connectionNeedsPairing)
+        #expect(!client.hasLiveCatalogue)
+        #expect(client.health == nil)
+    }
+
     @Test func anOlderHealthFailureCannotUndoARecoveredCatalogue() async throws {
         let fixture = CatalogueFixture()
         let (client, session, defaults, suite) = makeClient(fixture)

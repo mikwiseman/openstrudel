@@ -346,17 +346,22 @@ struct EmailSignInView: View {
     @FocusState private var focused: Bool
 
     private var address: String { email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+    private var disconnected: String? {
+        library.visibleClients.first { $0.connectionNeedsPairing && $0.hasToken && !$0.connectionNeedsUnlock }?.displayName
+    }
     private var canSubmit: Bool {
         !busy && (challenge == nil ? address.split(separator: "@").count == 2 && address.contains(".") && !address.contains(" ") && address.count <= 254 : code.count == 6)
     }
     private var title: String {
         if !remaining.isEmpty { return busy ? L("Connecting…") : L("Connection interrupted") }
         if challenge != nil { return L("Check your email") }
+        if disconnected != nil { return L("Access changed") }
         return library.visibleClients.contains(where: \.connectionNeedsPairing) ? L("Welcome back") : "OpenStrudel"
     }
     private var subtitle: String {
         if !remaining.isEmpty { return remaining.compactMap { try? MacPairing(url: $0.url).name }.joined(separator: " · ") }
         if challenge != nil { return L("Enter the six-digit code sent to \(address).") }
+        if let disconnected { return L("Sign in with an email that has access to \(disconnected), or ask the owner to share it again.") }
         if library.visibleClients.contains(where: \.connectionNeedsPairing) {
             return L("This iPhone needs a new sign-in. Your chats and projects are safe.")
         }
@@ -376,15 +381,15 @@ struct EmailSignInView: View {
                                 .textInputAutocapitalization(.never).autocorrectionDisabled()
                                 .accessibilityIdentifier("signInEmail")
                         } else {
-                            TextField(L("6-digit code"), text: $code)
+                            TextField(L("6-digit code"), text: Binding(get: { code }, set: { input in
+                                let digits = PendingEmailSignIn.digits(input)
+                                guard digits != code, !busy else { return }
+                                code = digits
+                                if digits.count == 6 { submit(enteredCode: digits) }
+                            }))
                                 .textContentType(.oneTimeCode).keyboardType(.numberPad)
                                 .multilineTextAlignment(.center).monospacedDigit()
                                 .accessibilityIdentifier("signInCode")
-                                .onChange(of: code) { _, value in
-                                    let digits = String(value.filter { $0.isASCII && $0.isNumber }.prefix(6))
-                                    if value != digits { code = digits; return }
-                                    if digits.count == 6 { submit() }
-                                }
                         }
                     }
                     .focused($focused)
@@ -454,15 +459,16 @@ struct EmailSignInView: View {
         challenge = nil; code = ""; remaining = []; connectingHomes = [:]; problem = nil
     }
 
-    private func submit() {
-        guard !busy, canSubmit || !remaining.isEmpty else { return }
+    private func submit(enteredCode: String? = nil) {
+        let submitted = enteredCode ?? code
+        guard !busy, !remaining.isEmpty || (challenge == nil ? canSubmit : submitted.count == 6) else { return }
         busy = true; problem = nil; focused = false
         Task {
             defer { busy = false }
             do {
                 if !remaining.isEmpty { await connect(); return }
                 if let challenge {
-                    let access: EmailSignIn.Access = try await EmailSignIn.post("verify", ["challenge": challenge, "code": code])
+                    let access: EmailSignIn.Access = try await EmailSignIn.post("verify", ["challenge": challenge, "code": submitted])
                     guard !access.homes.isEmpty else { throw HomeClientError.invalidResponse }
                     PendingEmailSignIn.clear()
                     lastRequest = nil

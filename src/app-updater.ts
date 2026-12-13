@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
@@ -6,7 +6,7 @@ import type { Store } from "./store.js";
 import type { DynamicTool } from "./types.js";
 import type { ServerShell } from "./server-shell.js";
 import type { TelegramToolContext } from "./telegram-tools.js";
-import type { Cards } from "./cards.js";
+import type { Cards, ProjectCardAction } from "./cards.js";
 import { projectWorker } from "./project-worker.js";
 import { listInstalledRepositories } from "./github.js";
 
@@ -211,6 +211,13 @@ export type AppRollbackRunner = (input: {
 
 const REGISTRY_SETTING = "apps.registry.v1";
 
+// Names may be reused across registrations. Bind an approval to its actual destination.
+function deliveryHash(spec: AppSpec, targets: string[]): string {
+  return createHash("sha256").update(JSON.stringify([
+    spec.repo, spec.defaultBranch, spec.twoStageShip === true, targets.map(name => [name, spec.targets[name]]),
+  ])).digest("hex");
+}
+
 export function validateSandboxBoundary(touchedPaths: string[], sandboxMounts: string[]): void {
   const workflowEdit = touchedPaths.find((p) => WORKFLOW_PATH_RE.test(p.replace(/^\/+/, "")));
   if (workflowEdit) {
@@ -269,6 +276,7 @@ export class AppUpdater {
         targets_json TEXT NOT NULL,
         provider TEXT NOT NULL DEFAULT 'codex',
         status TEXT NOT NULL DEFAULT 'pending_approval',
+        delivery_hash TEXT,
         card_id TEXT,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
@@ -309,8 +317,12 @@ export class AppUpdater {
       CREATE INDEX IF NOT EXISTS app_job_events_job_idx ON app_job_events(job_id, id);
     `);
     this.ensureColumns();
-    this.options.cards?.setProjectDecisionHandler?.((action, decision, by) =>
-      this.handleCardDecision(action, decision, by),
+    this.options.cards?.setProjectDecisionHandler(
+      (action, decision, turn) => this.handleCardDecision(action, decision, turn),
+      (appId, turn) => this.canTrigger(appId, turn),
+      action => action.kind === "proposal"
+        ? Boolean(this.store.db.prepare("SELECT 1 FROM app_proposals WHERE id=? AND app_id=? AND version=? AND status='pending_approval'").get(action.id, action.appId, action.version ?? -1))
+        : Boolean(this.store.db.prepare("SELECT 1 FROM app_jobs WHERE id=? AND app_id=? AND state='awaiting_ship'").get(action.id, action.appId)),
     );
   }
 
@@ -318,6 +330,7 @@ export class AppUpdater {
     const proposalCols = new Set(
       (this.store.db.prepare(`PRAGMA table_info(app_proposals)`).all() as Array<{ name: string }>).map((c) => c.name),
     );
+    if (!proposalCols.has("delivery_hash")) this.store.db.exec("ALTER TABLE app_proposals ADD COLUMN delivery_hash TEXT");
     if (!proposalCols.has("card_id")) {
       this.store.db.exec(`ALTER TABLE app_proposals ADD COLUMN card_id TEXT`);
     }
@@ -536,33 +549,37 @@ export class AppUpdater {
     if (!this.canTrigger(resolvedId, turn)) throw new Error("You are not authorized to propose updates for this app in this chat.");
     const goal = input.goal.trim();
     if (!goal || goal.length > 1500) throw new Error("Keep the update plan between 1 and 1500 characters.");
-    const targets = input.targets?.length ? input.targets : [Object.keys(spec.targets)[0]!];
+    const targets = input.targets?.length ? [...new Set(input.targets)] : Object.keys(spec.targets).slice(0, 1);
+    if (!targets.length) throw new Error("No delivery target is configured.");
     for (const t of targets) {
-      if (!spec.targets[t]) throw new Error(`Unknown delivery target "${t}" for ${resolvedId}.`);
+      if (!Object.hasOwn(spec.targets,t)) throw new Error(`Unknown delivery target "${t}" for ${resolvedId}.`);
     }
     const provider = input.provider ?? spec.allowedProviders[0] ?? "codex";
     if (!spec.allowedProviders.includes(provider)) throw new Error(`Provider "${provider}" is not enabled for ${resolvedId}.`);
 
     const now = new Date().toISOString();
     const existing = input.replaces ? this.getProposal(input.replaces) : null;
-    if (input.replaces && (!existing || existing.conversationId !== turn.conversationId || existing.appId !== resolvedId)) {
+    if (input.replaces && (!existing || existing.status !== "pending_approval" || existing.conversationId !== turn.conversationId || existing.appId !== resolvedId)) {
       throw new Error("Matching pending proposal not found in this chat.");
     }
     const id = existing ? existing.id : `prop_${randomUUID().slice(0, 8)}`;
     const version = existing ? existing.version + 1 : 1;
     this.store.db
       .prepare(
-        `INSERT INTO app_proposals (id, version, app_id, repo, conversation_id, goal, targets_json, provider, status, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending_approval', ?, ?)
+        `INSERT INTO app_proposals (id, version, app_id, repo, conversation_id, goal, targets_json, provider, delivery_hash, status, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending_approval', ?, ?)
          ON CONFLICT(id) DO UPDATE SET
            version = excluded.version,
+           repo = excluded.repo,
+           delivery_hash = excluded.delivery_hash,
+           card_id = NULL,
            goal = excluded.goal,
            targets_json = excluded.targets_json,
            provider = excluded.provider,
            status = 'pending_approval',
            updated_at = excluded.updated_at`,
       )
-      .run(id, version, resolvedId, spec.repo, turn.conversationId, goal, JSON.stringify(targets), provider, now, now);
+      .run(id, version, resolvedId, spec.repo, turn.conversationId, goal, JSON.stringify(targets), provider, deliveryHash(spec, targets), now, now);
 
     const saved = this.getProposal(id)!;
     this.raiseProposalCard(saved, spec);
@@ -590,7 +607,7 @@ export class AppUpdater {
         projectAction: { kind: "proposal", id: proposal.id, version: proposal.version, appId: proposal.appId },
       })
       .then((cardId) => {
-        if (cardId) this.store.db.prepare(`UPDATE app_proposals SET card_id = ? WHERE id = ?`).run(cardId, proposal.id);
+        if (cardId) this.store.db.prepare(`UPDATE app_proposals SET card_id = ? WHERE id = ? AND version = ?`).run(cardId, proposal.id, proposal.version);
       })
       .catch(() => undefined);
   }
@@ -629,46 +646,22 @@ export class AppUpdater {
       .catch(() => undefined);
   }
 
-  private async handleCardDecision(
-    action: { kind: "proposal" | "ship"; id: string; version?: number; appId: string },
-    decision: string,
-    by: { via: "telegram" | "app"; userId?: string },
-  ): Promise<string> {
-    const proposal = action.kind === "proposal" ? this.getProposal(action.id) : null;
-    const job = action.kind === "ship" ? this.getJob(action.id) : null;
-    const convId =
-      proposal?.conversationId ??
-      (job ? this.getProposal(job.proposalId)?.conversationId : undefined) ??
-      "main";
-    const turn: TelegramToolContext =
-      by.via === "app"
-        ? { conversationId: convId, messageId: `card_${randomUUID().slice(0, 8)}`, channel: "api", byOwner: true, access: true }
-        : {
-            conversationId: convId,
-            messageId: `card_${randomUUID().slice(0, 8)}`,
-            channel: "telegram",
-            telegramSenderId: by.userId,
-            access: true,
-          };
+  private async handleCardDecision(action: ProjectCardAction, decision: string, turn: TelegramToolContext): Promise<string> {
     if (action.kind === "proposal") {
-      if (!proposal) return "Proposal no longer exists.";
-      const res = await this.approveOrCancel(turn, {
-        proposalId: proposal.id,
-        version: action.version ?? proposal.version,
-        action: decision === "cancel" ? "cancel" : "approve",
-      });
-      return decision === "cancel"
-        ? "Cancelled"
-        : `Build started (${res.job?.id ?? "queued"})`;
+      if ((decision !== "approve" && decision !== "cancel") || !action.version) throw new Error("Choose Approve or Cancel.");
+      const res = await this.approveOrCancel(turn, { proposalId: action.id, version: action.version, action: decision });
+      return decision === "cancel" ? "Cancelled" : `Build started (${res.job?.id ?? "queued"})`;
     }
-    if (!job) return "Build run no longer exists.";
+    const job = this.getJob(action.id);
+    if (!job || job.appId !== action.appId || job.state !== "awaiting_ship") throw new Error("This build is no longer waiting for release.");
+    if (!this.canTrigger(job.appId, turn)) throw new Error("Project access required.");
     if (decision === "discard") {
-      this.updateJob(job.id, "failed", "Discarded at ship review.");
-      this.addEvent(job.id, "failed", "Discarded by owner before production ship.");
+      this.recordFailure(job.id, "Discarded at ship review.");
       return "Discarded";
     }
+    if (decision !== "ship") throw new Error("Choose Ship or Discard.");
     const shipped = await this.shipJob(turn, job.id);
-    return shipped.prodUrl ? `Shipped: ${shipped.prodUrl}` : `Shipped (${shipped.state})`;
+    return shipped.state === "dispatched" ? "Build started" : shipped.prodUrl ? `Shipped: ${shipped.prodUrl}` : "Shipped";
   }
 
   getProposal(id: string): AppProposal | null {
@@ -690,10 +683,20 @@ export class AppUpdater {
     };
   }
 
+  private checkDelivery(proposal: AppProposal, spec: AppSpec) {
+    const row = this.store.db.prepare("SELECT delivery_hash FROM app_proposals WHERE id=? AND version=?")
+      .get(proposal.id, proposal.version) as {delivery_hash: string | null} | undefined;
+    if (!row || proposal.repo !== spec.repo || !spec.allowedProviders.includes(proposal.provider)
+        || proposal.targets.some(name => !Object.hasOwn(spec.targets,name)) || row.delivery_hash !== deliveryHash(spec, proposal.targets)) {
+      throw new Error("The project or its delivery settings changed. Review a new plan before continuing.");
+    }
+  }
+
   async approveOrCancel(
     turn: TelegramToolContext & { forwarded?: boolean; fromAttachment?: boolean },
     input: { proposalId: string; version: number; action?: "approve" | "cancel" },
   ): Promise<{ proposal: AppProposal; job?: AppJob }> {
+    if (input.action !== undefined && input.action !== "approve" && input.action !== "cancel") throw new Error("Choose Approve or Cancel.");
     const proposal = this.getProposal(input.proposalId);
     if (!proposal || (turn.conversationId !== "*" && proposal.conversationId !== turn.conversationId)) {
       throw new Error("Proposal not found in this conversation.");
@@ -711,13 +714,16 @@ export class AppUpdater {
     }
 
     const now = new Date().toISOString();
+    const card = { kind:"proposal" as const, id:proposal.id, appId:proposal.appId, version:proposal.version };
     if (input.action === "cancel") {
       this.store.db.prepare(`UPDATE app_proposals SET status = 'cancelled', updated_at = ? WHERE id = ?`).run(now, proposal.id);
+      this.options.cards?.resolveProjectCard(card, "cancel", turn);
       return { proposal: this.getProposal(proposal.id)! };
     }
 
     const spec = this.registry()[proposal.appId];
     if (!spec) throw new Error(`App "${proposal.appId}" is no longer registered.`);
+    this.checkDelivery(proposal, spec);
     this.store.db.prepare(`UPDATE app_proposals SET status = 'approved', updated_at = ? WHERE id = ?`).run(now, proposal.id);
     const jobId = `job_${randomUUID().slice(0, 8)}`;
     this.store.db
@@ -738,6 +744,7 @@ export class AppUpdater {
       );
     this.addEvent(jobId, "queued", `Approved v${proposal.version} (${proposal.provider}) for ${proposal.targets.join(", ")}.`);
 
+    this.options.cards?.resolveProjectCard(card, "approve", turn);
     if (this.options.executor) {
       if (this.options.asyncQueue) {
         this.pendingQueue.push({ jobId, proposalId: proposal.id, turn });
@@ -758,13 +765,15 @@ export class AppUpdater {
         const next = this.pendingQueue.shift()!;
         const proposal = this.getProposal(next.proposalId);
         const spec = proposal ? this.registry()[proposal.appId] : undefined;
-        if (!proposal || !spec) continue;
+        if (!proposal || !spec || !this.canTrigger(proposal.appId, next.turn)) {
+          this.recordFailure(next.jobId, "Project or access changed while the build was queued.");
+          continue;
+        }
         try {
           await this.executeJob(next.jobId, proposal, spec, next.turn);
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);
-          this.updateJob(next.jobId, "failed", msg);
-          this.addEvent(next.jobId, "failed", msg);
+          // executeJob already recorded the failure before returning control to the queue.
           await this.options.notify?.(proposal.conversationId, `${spec.name ?? proposal.appId} build failed: ${msg}`).catch(() => undefined);
         }
       }
@@ -777,12 +786,14 @@ export class AppUpdater {
     if (spec.twoStageShip === true) return true;
     return proposal.targets.some((t) => {
       const target = spec.targets[t];
-      return target?.kind === "container_host" && target.env === "prod";
+      return target?.kind === "container_host" ? target.env === "prod"
+        : target && ["openstrudel_update", "push", "pages", "vercel", "gh_actions"].includes(target.kind);
     });
   }
 
   private async executeJob(jobId: string, proposal: AppProposal, spec: AppSpec, turn: TelegramToolContext) {
     try {
+      this.checkDelivery(proposal, spec);
       this.updateJob(jobId, "coding", `Running ${proposal.provider} in zero-secret ephemeral sandbox.`);
       this.addEvent(jobId, "coding", `Started ${proposal.provider} sandbox on ${proposal.repo}.`);
       const execResult = await this.options.executor!({
@@ -798,6 +809,9 @@ export class AppUpdater {
         },
       });
       validateSandboxBoundary(execResult.touchedPaths, execResult.sandboxMounts);
+      const current = this.registry()[proposal.appId];
+      if (!current || !this.canTrigger(proposal.appId, turn)) throw new Error("Project access changed while the build was running.");
+      this.checkDelivery(proposal, current);
 
       this.store.db
         .prepare(
@@ -810,12 +824,11 @@ export class AppUpdater {
                  diff_summary = COALESCE(?, diff_summary),
                  files_changed_json = ?,
                  checks_output = COALESCE(?, checks_output),
-                 previous_revision = COALESCE(?, previous_revision),
                  updated_at = ?
            WHERE id = ?`,
         )
         .run(
-          execResult.baseSha ?? null,
+          execResult.baseSha ?? execResult.previousRevision ?? null,
           execResult.commitSha ?? null,
           execResult.branch ?? null,
           execResult.pullNumber ?? null,
@@ -823,10 +836,15 @@ export class AppUpdater {
           execResult.diffSummary ?? null,
           JSON.stringify(execResult.touchedPaths),
           execResult.checks || null,
-          execResult.previousRevision ?? execResult.baseSha ?? null,
           new Date().toISOString(),
           jobId,
         );
+      if (execResult.baseSha && execResult.baseSha === execResult.commitSha && !execResult.touchedPaths.length) {
+        const detail = ["No changes to publish.", execResult.notes].filter(Boolean).join(" ");
+        this.updateJob(jobId, "completed", detail);
+        this.addEvent(jobId, "completed", detail);
+        return;
+      }
       if (execResult.pullUrl) {
         this.updateJob(jobId, "pr_opened", `PR ready: ${execResult.pullUrl}`);
         this.addEvent(jobId, "pr_opened", `${execResult.diffSummary ?? "Changes committed"} · ${execResult.pullUrl}`);
@@ -867,10 +885,14 @@ export class AppUpdater {
       await this.dispatchProdTargets(jobId, proposal, spec, turn, [execResult.notes, ...(execResult.pullUrl ? [`PR: ${execResult.pullUrl}`] : [])], execResult.commitSha);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      this.updateJob(jobId, "failed", msg);
-      this.addEvent(jobId, "failed", msg);
+      this.recordFailure(jobId, msg);
       throw err;
     }
+  }
+
+  private recordFailure(jobId: string, detail: string) {
+    this.updateJob(jobId, "failed", detail);
+    this.addEvent(jobId, "failed", detail);
   }
 
   private async dispatchProdTargets(
@@ -894,6 +916,10 @@ export class AppUpdater {
       if (target.kind === "openstrudel_update" && this.options.shell) {
         const shellTools = this.options.shell.tools(turn);
         if (!shellTools.definitions.length) throw new Error("openstrudel-update is unavailable in this chat.");
+        // Merge the reviewed candidate before asking the Home to install the new default branch.
+        if (this.options.dispatcher) await this.options.dispatcher({
+          job: this.getJob(jobId)!, spec, targetName, target, phase: "prod", commitSha,
+        });
         await shellTools.call({ command: "openstrudel-update", background: true, timeoutSeconds: 3600 });
         receipts.push(`home: openstrudel-update dispatched (preserving ${target.preserveContainers.join(", ")})`);
         finalState = "dispatched";
@@ -916,6 +942,12 @@ export class AppUpdater {
         receipts.push(`${targetName}: queued via ${target.kind}`);
         finalState = "dispatched";
       }
+    }
+    // A checkout base is not a rollback receipt. Only a completed dispatch to
+    // a source branch can use it. A container must supply its previous image.
+    if (!previousRevision && proposal.targets.some(name =>
+      ["pages", "vercel", "push", "gh_actions", "openstrudel_update"].includes(spec.targets[name]!.kind))) {
+      previousRevision = this.getJob(jobId)?.baseSha ?? undefined;
     }
     this.store.db
       .prepare(
@@ -956,8 +988,18 @@ export class AppUpdater {
     const proposal = this.getProposal(job.proposalId);
     const spec = this.registry()[job.appId];
     if (!proposal || !spec) throw new Error("Run metadata or app registration is missing.");
+    if (proposal.status !== "approved" || proposal.version !== job.proposalVersion || proposal.repo !== job.repo) {
+      throw new Error("The approved version no longer matches this preview.");
+    }
+    this.checkDelivery(proposal, spec);
     this.updateJob(jobId, "shipping", "Promoting verified candidate to production.");
-    await this.dispatchProdTargets(jobId, proposal, spec, turn, [job.detail], job.commitSha ?? undefined);
+    this.options.cards?.resolveProjectCard({kind:"ship", id:job.id, appId:job.appId}, "ship", turn);
+    try {
+      await this.dispatchProdTargets(jobId, proposal, spec, turn, [job.detail], job.commitSha ?? undefined);
+    } catch (error) {
+      this.recordFailure(jobId, error instanceof Error ? error.message : String(error));
+      throw error;
+    }
     return this.getJob(jobId)!;
   }
 
@@ -970,14 +1012,31 @@ export class AppUpdater {
     const job = this.getJob(jobId);
     if (!job) throw new Error(`Unknown build run "${jobId}".`);
     if (!this.canTrigger(job.appId, turn)) throw new Error("You are not authorized to roll back this app.");
+    if (!job.previousRevision) {
+      throw new Error("No previous release revision was recorded for rollback.");
+    }
     if (!["completed", "dispatched", "failed"].includes(job.state)) {
       throw new Error(`Run ${jobId} cannot be rolled back from state ${job.state}.`);
     }
     const spec = this.registry()[job.appId];
     if (!spec) throw new Error(`App "${job.appId}" is not registered.`);
+    const proposal = this.getProposal(job.proposalId);
+    if (!proposal || proposal.version !== job.proposalVersion || proposal.repo !== job.repo || proposal.status !== "approved") {
+      throw new Error("The approved version no longer matches this release.");
+    }
+    this.checkDelivery(proposal, spec);
     if (!this.options.rollback) throw new Error("Rollback runner is not configured on this Home.");
+    // Take the run out of the eligible states before yielding to the runner.
+    this.updateJob(jobId, "shipping", "Restoring the previous release.");
     this.addEvent(jobId, "shipping", `Starting rollback: ${reason}`);
-    const res = await this.options.rollback({ job, spec, reason });
+    let res;
+    try {
+      res = await this.options.rollback({ job, spec, reason });
+    } catch (error) {
+      this.updateJob(jobId, job.state, job.detail);
+      this.addEvent(jobId, "rollback_failed", error instanceof Error ? error.message : String(error));
+      throw error;
+    }
     this.updateJob(jobId, "rolled_back", `${res.detail}${res.pullUrl ? `\n${res.pullUrl}` : ""}`);
     this.addEvent(jobId, "rolled_back", res.detail);
     return this.getJob(jobId)!;
@@ -992,20 +1051,14 @@ export class AppUpdater {
     detail: string;
     url?: string;
   }): AppJob | null {
-    const row = (
-      event.commitSha
-        ? this.store.db
-            .prepare(`SELECT id FROM app_jobs WHERE repo = ? AND commit_sha = ? ORDER BY updated_at DESC LIMIT 1`)
-            .get(event.repo, event.commitSha)
-        : event.pullNumber
-          ? this.store.db
-              .prepare(`SELECT id FROM app_jobs WHERE repo = ? AND pull_number = ? ORDER BY updated_at DESC LIMIT 1`)
-              .get(event.repo, event.pullNumber)
-          : this.store.db
-              .prepare(`SELECT id FROM app_jobs WHERE repo = ? AND state IN ('dispatched','shipping','preview_deploying') ORDER BY updated_at DESC LIMIT 1`)
-              .get(event.repo)
-    ) as { id: string } | undefined;
-    if (!row) return null;
+    // A CI check for a preview is not a deployment. Delayed callbacks also must not
+    // overwrite a failure, a completed promotion or a rollback.
+    const candidates = this.store.db.prepare(
+      `SELECT id FROM app_jobs WHERE state = 'dispatched' AND repo = ?
+       AND (? IS NULL OR commit_sha = ?) AND (? IS NULL OR pull_number = ?) LIMIT 2`,
+    ).all(event.repo, event.commitSha ?? null, event.commitSha ?? null, event.pullNumber ?? null, event.pullNumber ?? null);
+    if (candidates.length !== 1) return null;
+    const row = candidates[0] as { id: string };
     if (event.url) {
       this.store.db.prepare(`UPDATE app_jobs SET prod_url = ? WHERE id = ?`).run(event.url, row.id);
     }
@@ -1230,6 +1283,7 @@ export class AppUpdater {
           if (args.action === "ship" && typeof args.jobId === "string") {
             return { job: await this.shipJob(turn, args.jobId) };
           }
+          if (args.action !== undefined && args.action !== "approve" && args.action !== "cancel") throw new Error("Invalid project decision.");
           return this.approveOrCancel(turn, {
             proposalId: String(args.proposalId ?? ""),
             version: Number(args.version),

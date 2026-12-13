@@ -31,6 +31,7 @@ struct OpenStrudelRootView: View {
     @State private var sources: [HomePlace: AnyHashable] = [:]
     /// Counts the times the chat was opened to write; its composer takes the keyboard on each.
     @State private var writes = 0
+    @State private var requestedVoiceHome: String?
     @Namespace private var zoom
     /// The News desks: what each has shown, what this device has read, and where its reader is.
     @StateObject private var newsroom = Newsroom()
@@ -110,6 +111,7 @@ struct OpenStrudelRootView: View {
                 do { try await Task.sleep(for: .seconds(client.health == nil ? 5 : 1)) } catch { break }
                 if client.health != nil { await client.refreshConversation() }
                 else if client.shouldRestoreConnection && !client.isPairing && !client.connectionNeedsPairing {
+                    if client.hasLiveCatalogue { await client.refreshConversation() }
                     await client.load(quiet: true)
                 }
             }
@@ -263,7 +265,7 @@ struct OpenStrudelRootView: View {
     @ViewBuilder private var state: some View {
         if client.isConnecting && !library.hasOtherDevices {
             HomeConnectingView()
-        } else if client.health == nil && !library.hasOtherDevices {
+        } else if client.health == nil && !client.hasLiveCatalogue && !library.hasOtherDevices {
             #if os(iOS)
             MobileWelcomeView()
             #else
@@ -334,7 +336,10 @@ struct OpenStrudelRootView: View {
 
     private func home(selection: HomePlace?) -> some View {
         HomeView(activity: activity, limits: limits, scope: activityScope, selection: selection, split: selection != nil, zoom: zoom,
-                 open: { place, source in open(place, from: source, writing: source == AnyHashable("composer")) },
+                 open: { place, source in
+                     requestedVoiceHome = source == AnyHashable("dictate") ? client.id : nil
+                     open(place, from: source, writing: source == AnyHashable("composer"))
+                 },
                  discuss: discuss,
                  openSearch: { showHistory = true },
                  openSettings: {
@@ -500,8 +505,9 @@ struct OpenStrudelRootView: View {
         #if os(macOS)
         ConversationView(writes: writes, covered: showHistory, openHistory: { showHistory = true })
         #else
-        ConversationView(showSettings: $showSettings, writes: writes, startsWriting: !isSplit && sources[.chat] != AnyHashable(HomePlace.chat),
-                         covered: showHistory || showSettings, openHistory: { showHistory = true })
+        ConversationView(showSettings: $showSettings, writes: writes,
+                         startsWriting: !isSplit && sources[.chat] != AnyHashable(HomePlace.chat) && sources[.chat] != AnyHashable("dictate"),
+                         requestedVoiceHome: $requestedVoiceHome, covered: showHistory || showSettings, openHistory: { showHistory = true })
         #endif
     }
 }

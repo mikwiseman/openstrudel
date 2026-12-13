@@ -23,6 +23,23 @@ import Testing
         NeedCard(id: id, home: "home", kind: kind, origin: .card(id), employee: "Scout", title: id, at: at)
     }
 
+    @Test func reviewBeforeSendingOrChoosingFromAnExpenseBreakdown() {
+        var connector = card("review", .send)
+        connector.actions = [.init(id: "decline", label: "Cancel"), .init(id: "send", label: "Send")]
+        #expect(connector.readsFirst)
+        var expense = card("expense", .answer)
+        expense.details = [.init(label: "Receipt", value: "Sample hosting charge")]
+        expense.actions = [.init(id: "personal", label: "Personal"), .init(id: "company", label: "Company")]
+        #expect(expense.readsFirst)
+        expense.details = []
+        #expect(!expense.readsFirst)
+        expense.actions.append(.init(id: "other", label: "Other", needsText: true))
+        #expect(expense.readsFirst)
+        var due = card("reminder", .due)
+        due.actions = [.init(id: "done", label: "Done"), .init(id: "later", label: "Later")]
+        #expect(!due.readsFirst)
+    }
+
     @Test func aFailingEmployeeIsACardThatSaysWhyAndSinceWhen() throws {
         let scout = try member("p1", "Scout")
         let words = TeamWords(language: .russian, calendar: Self.moscow)

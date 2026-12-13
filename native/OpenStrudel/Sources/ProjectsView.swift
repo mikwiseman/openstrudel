@@ -1,8 +1,45 @@
 import SwiftUI
 
-/// Projects: pick any connected app or repository (AiGid, OpenStrudel, Wai School, BBF apps, GitHub App repos),
-/// speak or type a change, review the Plan Card, watch live 10-block Bauhaus progress, verify preview/diff/checks,
-/// ship to production, or roll back in one tap.
+/// The Home and composer use the same choice of project, scoped to its source Home.
+struct ProjectPicker: View {
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var projects: ProjectsModel
+    let choose: (HomeProject) -> Void
+    @State private var query = ""
+
+    var body: some View {
+        NavigationStack {
+            let results = HomeProject.choices(projects.items, query: query)
+            List(results) { item in
+                Button {
+                    choose(item)
+                    dismiss()
+                } label: {
+                    HStack(spacing: 10) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(item.project.name).wai(WAI.Typography.rowTitle)
+                            Text(item.homeName + " · " + item.project.repo)
+                                .wai(WAI.Typography.caption).foregroundStyle(WAI.Palette.ink2).lineLimit(2)
+                        }
+                        Spacer()
+                        if item.project.needsAttention { WAIStatusSign(kind: .needsYou, size: 14) }
+                        else if item.project.isRunning { WAIStatusSign(kind: .working, size: 12) }
+                    }.frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("chooseProject-" + item.id)
+            }
+            .navigationTitle(L("Выбрать проект"))
+            .searchable(text: $query, prompt: L("Find a project"))
+            .overlay { if results.isEmpty { ContentUnavailableView.search(text: query) } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(L("Отмена")) { dismiss() } } }
+        }
+        #if os(macOS)
+        .frame(minWidth: 420, minHeight: 460)
+        #endif
+    }
+}
+
 struct ProjectsView: View {
     enum Filter: String, CaseIterable {
         case all, waiting, running
@@ -382,8 +419,31 @@ private struct ProposalActionBlock: View {
     }
 }
 
-private struct ShipActionBlock: View {
+private struct ProjectShipButton: View {
     @EnvironmentObject private var library: DeviceLibrary
+    @EnvironmentObject private var projects: ProjectsModel
+    let home: HomeClient
+    let run: ProjectRun
+    @State private var confirming = false
+
+    var body: some View {
+        Button(L("Выкатить в прод")) { confirming = true }
+            .buttonStyle(.waiPrimaryCompact)
+            .disabled(projects.busyIDs.contains(run.id))
+            .accessibilityIdentifier("shipRun-" + run.id)
+            .confirmationDialog(L("Deploy \(run.repo) to production?"), isPresented: $confirming, titleVisibility: .visible) {
+                Button(L("Выкатить в прод")) {
+                    Task { await projects.ship(on: home, run: run, allHomes: library.teamHomes) }
+                }
+                Button(L("Отмена"), role: .cancel) {}
+            } message: {
+                Text([home.displayName, run.targets.joined(separator: ", "), run.commitSha.map { String($0.prefix(7)) }]
+                    .compactMap { $0 }.joined(separator: " · "))
+            }
+    }
+}
+
+private struct ShipActionBlock: View {
     @EnvironmentObject private var projects: ProjectsModel
     @Environment(\.openURL) private var openURL
     let home: HomeClient
@@ -414,12 +474,7 @@ private struct ShipActionBlock: View {
                 }
                 WAIProgressBar(fraction: run.progressFraction, tone: .waiting, label: run.localizedState)
                 HStack(spacing: WAI.Control.buttonGap) {
-                    Button(L("Выкатить в прод")) {
-                        Task { await projects.ship(on: home, run: run, allHomes: library.teamHomes) }
-                    }
-                    .buttonStyle(.waiPrimaryCompact)
-                    .disabled(busy)
-                    .accessibilityIdentifier("shipRun-" + run.id)
+                    ProjectShipButton(home: home, run: run)
 
                     if let raw = run.previewUrl, let url = URL(string: raw) {
                         Button(L("Preview")) { openURL(url) }
@@ -450,6 +505,8 @@ struct ProjectDetailView: View {
     var onDiscuss: (() -> Void)? = nil
 
     @State private var goal = ""
+    @State private var restoredDraft = false
+    @Environment(\.scenePhase) private var phase
     @State private var selectedTargets: Set<String> = []
     @State private var provider = "codex"
     @State private var submitting = false
@@ -525,15 +582,25 @@ struct ProjectDetailView: View {
                 Text(L("Предыдущая версия будет восстановлена в продакшене или откроется revert PR."))
             }
             .onAppear {
+                if !restoredDraft {
+                    goal = library.projectDraft(home: home.id, project: projectID)
+                    restoredDraft = true
+                }
                 if let project {
                     if selectedTargets.isEmpty, let first = project.targets.first?.name {
                         selectedTargets = [first]
                     }
-                    if let firstProvider = project.allowedProviders.first {
+                    if !project.allowedProviders.contains(provider), let firstProvider = project.allowedProviders.first {
                         provider = firstProvider
                     }
                 }
                 attachVoice()
+            }
+            .onChange(of: goal) { _, text in
+                if restoredDraft { library.saveProjectDraft(text, home: home.id, project: projectID) }
+            }
+            .onChange(of: phase) { _, value in
+                if value == .background && voice.phase == .recording { voice.finish(send: false) }
             }
             .onDisappear { voice.detach() }
         }
@@ -592,82 +659,47 @@ struct ProjectDetailView: View {
         WAICard {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(alignment: .center, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(L("Что изменить?"))
-                            .wai(WAI.Typography.h3)
-                            .foregroundStyle(WAI.Palette.ink)
-                        Text(L("Продиктуйте голосом или напишите задачу"))
-                            .wai(WAI.Typography.caption)
-                            .foregroundStyle(WAI.Palette.ink2)
-                    }
+                    Text(L("Что изменить?"))
+                        .wai(WAI.Typography.h3)
+                        .foregroundStyle(WAI.Palette.ink)
                     Spacer()
                     if voice.phase == .recording {
                         WAIVoiceBars(levels: voice.levels, live: true)
                     }
-                    WAIRecordButton(recording: voice.phase == .recording, diameter: 44) {
-                        if voice.phase == .recording {
-                            voice.finish(send: false)
-                        } else {
-                            Task { await startVoice() }
+                    if voice.phase == .saved {
+                        Button(L("Повторить")) { voice.finish(send: false) }
+                            .buttonStyle(.waiPrimaryCompact).accessibilityIdentifier("retryProjectVoice")
+                        Button { voice.cancel() } label: {
+                            Image(systemName: "trash").frame(width: 44, height: 44)
+                        }.accessibilityLabel(L("Удалить запись"))
+                    } else if voice.phase == .transcribing || voice.phase == .preparing {
+                        ProgressView().frame(width: 44, height: 44)
+                    } else {
+                        WAIRecordButton(recording: voice.phase == .recording, diameter: 44) {
+                            if voice.phase == .recording { voice.finish(send: false) }
+                            else { Task { await startVoice() } }
                         }
+                        .accessibilityIdentifier("projectVoiceInput")
                     }
-                    .accessibilityIdentifier("projectVoiceInput")
                 }
 
                 if !voice.detail.isEmpty {
-                    Text(L10n.serviceText(voice.detail))
-                        .wai(WAI.Typography.caption)
-                        .foregroundStyle(WAI.Palette.blue)
+                    VoiceNotice(voice: voice)
                 }
 
                 WAIField(focused: goalFocused) {
-                    TextField(L("Например: добавь тёмную тему в карточку и обнови сборку"), text: $goal, axis: .vertical)
+                    TextField(L("Продиктуйте голосом или напишите задачу"), text: $goal, axis: .vertical)
                         .textFieldStyle(.plain)
                         .lineLimit(2...6)
                         .focused($goalFocused)
                         .accessibilityIdentifier("projectGoalField")
                 }
 
-                // Target selection
-                if !project.targets.isEmpty {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(L("Куда доставить").uppercased())
-                            .wai(WAI.Typography.eyebrow)
-                            .foregroundStyle(WAI.Palette.ink3)
-                        ScrollView(.horizontal) {
-                            HStack(spacing: 8) {
-                                ForEach(project.targets) { target in
-                                    let on = selectedTargets.contains(target.name)
-                                    Button {
-                                        if on && selectedTargets.count > 1 { selectedTargets.remove(target.name) }
-                                        else { selectedTargets.insert(target.name) }
-                                    } label: {
-                                        HStack(spacing: 6) {
-                                            if on { Image(systemName: "checkmark").font(.system(size: 11, weight: .semibold)) }
-                                            Text(target.targetLabel)
-                                                .wai(WAI.Typography.chip)
-                                        }
-                                        .foregroundStyle(on ? WAI.Palette.onDark : WAI.Palette.ink2)
-                                        .padding(.horizontal, 14)
-                                        .frame(minHeight: 34)
-                                        .background(on ? WAI.Palette.ink : WAI.Palette.paper, in: Capsule())
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                            }
-                        }
-                        .scrollIndicators(.hidden)
-                    }
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) { delivery(project) }
+                    VStack(alignment: .leading, spacing: 4) { delivery(project) }
                 }
-
-                // Engine switcher
-                if project.allowedProviders.count > 1 {
-                    WAISegmentedControl(
-                        options: project.allowedProviders.map { ($0, $0 == "claude" ? "Claude Code" : "Codex") },
-                        selection: $provider,
-                        label: L("Движок разработки")
-                    )
-                }
+                .disabled(submitting)
 
                 if let submitError {
                     Text(UserFacingError.text(submitError))
@@ -679,17 +711,65 @@ struct ProjectDetailView: View {
                     submitProposal(project)
                 }
                 .buttonStyle(.waiPrimaryWide)
-                .disabled(submitting || goal.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(submitting || selectedTargets.isDisjoint(with: project.targets.map(\.name)) || voice.phase != .idle || goal.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 .accessibilityIdentifier("submitProjectProposal")
             }
             .padding(20)
         }
     }
 
+    @ViewBuilder private func delivery(_ project: ProjectSummary) -> some View {
+        let targets = project.targets.filter { selectedTargets.contains($0.name) }.map(\.targetLabel).joined(separator: ", ")
+        if project.targets.count > 1 {
+            Menu {
+                ForEach(project.targets) { target in
+                    let selected = selectedTargets.contains(target.name)
+                    Button {
+                        if selected { selectedTargets.remove(target.name) }
+                        else { selectedTargets.insert(target.name) }
+                    } label: {
+                        if selected { Label(target.targetLabel, systemImage: "checkmark") }
+                        else { Text(target.targetLabel) }
+                    }
+                    .disabled(selected && selectedTargets.count == 1)
+                }
+            } label: {
+                Label(targets, systemImage: "shippingbox")
+                    .wai(WAI.Typography.chip)
+                    .padding(.horizontal, 12).frame(minHeight: 36)
+                    .background(WAI.Palette.paper, in: Capsule())
+                    .frame(minHeight: 44)
+            }
+            .accessibilityLabel(L("Куда доставить"))
+            .accessibilityValue(targets)
+            .accessibilityIdentifier("projectDeliveryTargets")
+        } else if let target = project.targets.first {
+            Label(target.targetLabel, systemImage: "shippingbox")
+                .wai(WAI.Typography.chip).foregroundStyle(WAI.Palette.ink2)
+        }
+        if project.allowedProviders.count > 1 {
+            Menu {
+                Picker(L("Движок разработки"), selection: $provider) {
+                    ForEach(project.allowedProviders, id: \.self) { item in
+                        Text(item == "claude" ? "Claude Code" : "Codex").tag(item)
+                    }
+                }
+            } label: {
+                Label(provider == "claude" ? "Claude Code" : "Codex", systemImage: "chevron.up.chevron.down")
+                    .wai(WAI.Typography.chip)
+                    .padding(.horizontal, 12).frame(minHeight: 36)
+                    .background(WAI.Palette.paper, in: Capsule())
+                    .frame(minHeight: 44)
+            }
+            .accessibilityIdentifier("projectProvider")
+        }
+    }
+
     private func submitProposal(_ project: ProjectSummary) {
-        let trimmed = goal.trimmingCharacters(in: .whitespacesAndNewlines)
+        let submitted = goal
+        let trimmed = submitted.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        let targets = selectedTargets.isEmpty ? [project.targets.first?.name ?? "pr"] : Array(selectedTargets)
+        let targets = project.targets.map(\.name).filter(selectedTargets.contains)
         submitting = true
         submitError = nil
         Task {
@@ -703,7 +783,8 @@ struct ProjectDetailView: View {
                     provider: provider,
                     allHomes: library.teamHomes
                 )
-                goal = ""
+                library.finishProjectDraft(submitted, home: home.id, project: projectID)
+                if goal == submitted { goal = "" }
             } catch {
                 submitError = error.localizedDescription
             }
@@ -753,7 +834,6 @@ struct ProjectDetailView: View {
 // MARK: - Run Timeline & Receipt Card
 
 private struct ProjectRunCard: View {
-    @EnvironmentObject private var library: DeviceLibrary
     @EnvironmentObject private var projects: ProjectsModel
     @Environment(\.openURL) private var openURL
     let home: HomeClient
@@ -791,6 +871,10 @@ private struct ProjectRunCard: View {
                         .foregroundStyle(WAI.Palette.ink3)
                 }
 
+                if let updated = HomeActivity.date(run.updatedAt) {
+                    Text(updated.formatted(date: .abbreviated, time: .shortened))
+                        .wai(WAI.Typography.caption).foregroundStyle(WAI.Palette.ink2)
+                }
                 if run.isActive {
                     WAIProgressBar(fraction: run.progressFraction, tone: tone, label: run.localizedState)
                 }
@@ -811,11 +895,7 @@ private struct ProjectRunCard: View {
                 // Links & actions
                 HStack(spacing: 8) {
                     if run.isWaitingForShip {
-                        Button(L("Выкатить в прод")) {
-                            Task { await projects.ship(on: home, run: run, allHomes: library.teamHomes) }
-                        }
-                        .buttonStyle(.waiPrimaryCompact)
-                        .disabled(projects.busyIDs.contains(run.id))
+                        ProjectShipButton(home: home, run: run)
                     }
                     if let raw = run.previewUrl, let url = URL(string: raw) {
                         Button("Preview") { openURL(url) }.buttonStyle(.waiSecondaryCompact)

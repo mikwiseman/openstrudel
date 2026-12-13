@@ -2,6 +2,13 @@ import Foundation
 import Testing
 
 struct MobilePairingTests {
+    @Test func emailDigitsWorkWhenTypedOrPastedFromMail() {
+        #expect(PendingEmailSignIn.digits("012345") == "012345")
+        #expect(PendingEmailSignIn.digits(" 01 23-45\n") == "012345")
+        #expect(PendingEmailSignIn.digits("٠١٢٣٤٥") == "012345")
+        #expect(PendingEmailSignIn.digits("Code 2 of 5") == "25")
+    }
+
     @Test func emailSignInResumesOnlyTheUnexpiredRequestAndNeverSavesTheDigits() throws {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         var pending = PendingEmailSignIn(address: "me@example.com", requestedAt: now)

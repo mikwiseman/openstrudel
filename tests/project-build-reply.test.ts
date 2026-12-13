@@ -78,6 +78,7 @@ describe("the result people receive in the project chat", () => {
   });
   it.each([
     ["Project worker: Wolf project runner: The configured ChatGPT subscription is unavailable.", /ChatGPT/, /reconnect/i],
+    ["Project worker: file:///opt/wolf-tools/account.mjs:25\nError: The worker subscription has changed.", /account/i, /build server/i],
     ["Project worker: Wolf project runner: refresh_token_expired", /ChatGPT/, /sign in again/i],
     ["Project worker: Wolf project runner: The worker did not confirm Standard speed.", /settings/i, /retry/i],
     ["Project worker: Wolf project runner: Command: python3 -m py_compile private-contact.py\nExit code: 1\nDiagnostic: [Errno 2] No such file or directory: 'private-contact.py'", /Python/, /file/i],

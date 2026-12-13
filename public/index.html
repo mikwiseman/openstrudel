@@ -132,10 +132,6 @@
     .news-lightbox { position: fixed; inset: 0; z-index: 90; background: rgba(15, 15, 15, 0.88); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; cursor: zoom-out; }
     .news-lightbox img { max-width: min(1080px, 94vw); max-height: 82vh; object-fit: contain; border-radius: var(--r-m); background: var(--canvas); }
     .news-lightbox-cap { color: #f0f0f0; font: var(--t-small); text-align: center; max-width: 720px; }
-    .news-search-bar { display: flex; align-items: center; gap: 10px; height: var(--control); padding: 0 16px; border-radius: var(--r-pill); background: var(--canvas); box-shadow: var(--ring); transition: box-shadow var(--dur-1) var(--ease); }
-    .news-search-bar:focus-within { box-shadow: 0 0 0 2px var(--ink); }
-    .news-search-bar input { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--ink); font: var(--t-body); outline: none; }
-    .news-search-bar input::placeholder { color: var(--ink-3); }
     .news-cat-count { margin-left: 5px; opacity: .62; font-variant-numeric: tabular-nums; }
     .news-numbers-strip { display: flex; flex-wrap: wrap; gap: 8px; }
     .news-num-tile { display: flex; flex-direction: column; gap: 2px; padding: 10px 14px; border-radius: var(--r-m); background: var(--paper); min-width: 118px; }
@@ -329,11 +325,40 @@
     .projects-filters button { height: 32px; padding: 0 14px; border-radius: var(--r-pill); font: var(--t-chip); color: var(--ink-2); transition: background-color var(--dur-1) var(--ease), color var(--dur-1) var(--ease), box-shadow var(--dur-1) var(--ease); }
     .projects-filters button:hover { color: var(--ink); }
     .projects-filters button[aria-pressed=true] { background: var(--canvas); color: var(--ink); box-shadow: var(--ring-soft), 0 2px 6px rgba(25, 25, 25, .08); }
+    .projects-search { display: flex; align-items: center; gap: 12px; }
+    .projects-search .field { min-width: 0; min-height: 44px; }
+    .project-directory { display: grid; align-content: start; gap: 2px; }
+    .project-entry { display: flex; align-items: center; gap: 12px; border-radius: var(--radius-row); padding: 12px; text-align: start; min-width: 0; }
+    .project-entry:hover, .project-entry:focus-visible { background: var(--paper); }
+    .project-entry .agent-copy { flex: 1; min-width: 0; }
+    .project-entry .sign-badge { height: auto; min-height: 24px; max-width: 42%; text-align: center; white-space: normal; }
+    .project-entry .icon { flex: none; color: var(--ink-3); width: 18px; height: 18px; }
+    #projects-view .projects-head { align-items: flex-start; flex-wrap: wrap-reverse; gap: 12px; }
+    #projects-view .projects-head > div, #projects-view .project-card { overflow-wrap: anywhere; min-width: 0; }
+    #projects-view .project-chips button { min-height: 36px; }
+    #news-view .field { border-radius: var(--r-pill); padding-inline: 18px; }
+    .projects-filters.news-filters { flex-wrap: nowrap; overflow-x: auto; flex: none; scrollbar-width: none; background: none; box-shadow: none; gap: 7px; padding: 2px; }
+    .news-filters button { flex: none; white-space: nowrap; min-height: 38px; background: var(--paper); }
+    .news-filters button[aria-pressed=true] { color: var(--on-dark); background: var(--ink); }
+    .news-filters .news-cat-count { margin-inline: 5px 0; opacity: .8; }
+    .news-article { display: flex; flex-direction: column; gap: 10px; min-width: 0; overflow-wrap: anywhere; font: var(--t-body); }
+    .news-article + .news-article { border-top: 1px solid var(--hair-soft); padding-top: 24px; }
+    .news-article .project-card-repo { color: var(--ink-2); }
+    .news-article:first-child .project-card-title { font: var(--t-h1); letter-spacing: var(--t-h1-tracking); text-wrap: balance; }
+    .news-article .project-card-title { font: var(--t-h2); letter-spacing: var(--t-h2-tracking); text-wrap: pretty; }
+    .news-article .news-meta { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; font: var(--t-caption); color: var(--ink-2); }
+    .news-section { color: var(--adult-ink); font: var(--t-chip); }
+    .news-article summary { font: var(--t-chip); padding-block: 10px; cursor: pointer; color: var(--ink); }
+    .news-article details > div { white-space: pre-line; line-height: 1.65; }
+    .news-article .project-actions { gap: 4px 14px; }
+    .news-article .project-actions a { display: inline-flex; align-items: center; min-height: 42px; max-width: 100%; color: var(--ink-2); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--edge); font: var(--t-chip); }
+    .news-article .project-actions a:hover { color: var(--ink); text-decoration-color: currentColor; }
+    .news-article .project-actions button { min-height: 42px; margin-inline-start: auto; }
+    #news-view .projects-grid { gap: 22px; }
+    #news-view > .projects-search { flex-shrink: 0; }
     .projects-grid { display: flex; flex-direction: column; gap: 16px; }
     .project-card { display: flex; flex-direction: column; gap: 14px; min-width: 0; padding: 22px; border-radius: var(--r-xl); background: var(--canvas); box-shadow: var(--ring-soft), var(--shadow-card); text-align: start; transition: transform var(--dur-2) var(--ease), box-shadow var(--dur-2) var(--ease); }
     .project-card.attention { background: var(--canvas); box-shadow: 0 0 0 1.5px var(--school), var(--shadow-card); }
-    .project-card.clickable:hover { transform: translateY(-2px); box-shadow: var(--ring), var(--shadow-card); }
-    .project-card.clickable:active { transform: translateY(0); }
     .project-card-top { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
     .project-card-title { font: var(--t-h3); letter-spacing: var(--t-h3-tracking); margin: 0; color: var(--ink); }
     .project-card-repo { color: var(--ink-3); font: var(--t-caption); }
@@ -533,9 +558,10 @@
   <div class="modal-backdrop" id="modal"><div class="modal" id="modal-content" role="dialog" aria-modal="true" data-i18n-aria-label="Настройки" aria-label="Settings"></div></div>
   <script src="/localization.js"></script>
   <script src="/markdown.js"></script>
+  <script src="/news-feed.js"></script>
   <script src="/agent-characters.js"></script>
   <script>const $ = (id) => document.getElementById(id);
-    const state = { profiles: [], selected: null, view: 'chat', projectsData: null, projectsFilter: 'all', activeProjectId: null, newsStories: [], newsCategory: 'all', newsQuery: '', statsData: null, statsPeriod: 'day', statsChosen: null, draftContext: null, messages: [], pending: [], attachments: [], sendMode: 'steer', telegram: null, loading: false };
+    const state = { profiles: [], selected: null, view: 'chat', projectsData: null, projectsFilter: 'all', projectsQuery: '', activeProjectId: null, newsStories: [], newsCategory: 'all', newsQuery: '', statsData: null, statsPeriod: 'day', statsChosen: null, draftContext: null, messages: [], pending: [], attachments: [], sendMode: 'steer', telegram: null, loading: false };
     const ICONS = {
       plus: ['M10 4.5v11M4.5 10h11'],
       projects: ['M3.5 6.5 10 3l6.5 3.5L10 10 3.5 6.5Z', 'M3.5 10 10 13.5 16.5 10', 'M3.5 13.5 10 17l6.5-3.5'],
@@ -927,16 +953,20 @@
           : state.draftContext.type === 'story' ? (t("Новость") + ' · ' + state.draftContext.title) : (state.draftContext.title || '');
         chip.append(element('span', label));
         const rm = element('button', '', ''); rm.type = 'button'; rm.setAttribute('aria-label', t("Убрать контекст")); rm.append(icon('xmark'));
-        rm.onclick = () => { state.draftContext = null; renderComposerContext(); };
+        rm.onclick = () => setDraftContext(null);
         chip.append(rm);
         box.append(chip);
       }
     }
+    function setDraftContext(context) {
+      state.draftContext = context;
+      renderComposerContext();
+      try { saveDraft(); } catch(error) { notify(error.message); }
+    }
     $('composer-project').onchange = () => {
       const id = $('composer-project').value;
       const app = (state.projectsData?.apps || []).find(a => a.id === id);
-      state.draftContext = app ? { type: 'project', projectId: app.id, name: app.name, repo: app.repo, defaultBranch: app.defaultBranch || null, targets: (app.targets || []).map(x => x.name) } : null;
-      renderComposerContext();
+      setDraftContext(app ? { type: 'project', projectId: app.id, name: app.name, repo: app.repo, defaultBranch: app.defaultBranch || null, targets: (app.targets || []).map(x => x.name) } : null);
     };
     async function refreshConversationModel() {
       const id=state.conversationID;
@@ -964,7 +994,7 @@
       renderMessages(opened); paintHeader(); renderImportedChats(); void refreshConversationModel();
       if (opened && !state.messages.length && matchMedia('(pointer: fine)').matches && !$('modal').classList.contains('open')) $('draft').focus({ preventScroll: true });
     }
-    async function selectAgent(id) { state.view = 'chat'; state.activeProjectId = null; syncView(); notify(''); try { saveDraft(); state.chat = null; state.selected = id; state.messages=[]; state.interactions=[]; paintHeader(); restoreDraft(); renderImportedChats(); renderAgents(); await loadConversation(); } catch(e) { renderMessages(); notify(e.message, true); } }
+    async function selectAgent(id, context) { state.view = 'chat'; state.activeProjectId = null; syncView(); notify(''); try { saveDraft(); state.chat = null; state.selected = id; state.messages=[]; state.interactions=[]; paintHeader(); restoreDraft(); if (context) setDraftContext(context); renderImportedChats(); renderAgents(); await loadConversation(); } catch(e) { renderMessages(); notify(e.message, true); } }
     function syncView() {
       const chat = state.view === 'chat';
       $('projects-view').hidden = state.view !== 'projects';
@@ -994,23 +1024,48 @@
       }
       return wrap;
     }
+    let projectsRequest = 0;
+    // Keep unsent changes in this tab, scoped to the signed-in Home and repository.
+    const projectDrafts = new Map(), pendingProjects = new Set();
+    function projectStateName(status) {
+      const labels = { queued:"В очереди", cloning:"Checking out source", coding:"Writing code", verifying:"Running checks",
+        pr_opened:"Pull request open", preview_deploying:"Deploying preview", awaiting_ship:"Ready to ship",
+        shipping:"Deploying", dispatched:"Build started", completed:"Выполнено", failed:"Build failed", rolled_back:"Rolled back" };
+      return t(labels[status] || (status ? "В работе" : "No runs yet"));
+    }
+    function projectWaiting(app) { return app.pendingProposals.length > 0 || app.activeRun?.state === 'awaiting_ship'; }
+    function projectBuilding(app) { return app.activeRun && !['completed','failed','rolled_back','awaiting_ship'].includes(app.activeRun.state); }
     async function loadProjects(quiet = true) {
+      const request = ++projectsRequest;
       try {
         const data = await api('/v1/projects');
+        if (request !== projectsRequest) return;
+        // A background poll must never replace a field being edited or reset list position.
+        if (quiet && JSON.stringify(state.projectsData?.apps) === JSON.stringify(data.apps)) return;
         state.projectsData = data;
         updateProjectsDoor();
         renderComposerContext();
-        if (state.view === 'projects') renderProjects();
+        if (state.view === 'projects') {
+          const field = document.activeElement;
+          const editing = field?.id === 'project-goal-input' || field?.id === 'project-search';
+          const scroll = $('projects-view').scrollTop;
+          renderProjects();
+          if (editing && $(field.id)) {
+            $(field.id).focus({preventScroll:true});
+            $(field.id).setSelectionRange(field.selectionStart, field.selectionEnd);
+          }
+          $('projects-view').scrollTop = scroll;
+        }
         if (state.view === 'statistics') renderStatistics();
       } catch (e) {
-        if (!quiet) notify(e.message, true);
+        if (request === projectsRequest && !quiet) notify(e.message, true);
       }
     }
     function updateProjectsDoor() {
       const data = state.projectsData;
       const apps = data?.apps || [];
       const waiting = (data?.proposals || []).length + apps.filter(a => a.activeRun?.state === 'awaiting_ship').length;
-      const running = apps.filter(a => a.activeRun && !['completed','failed','rolled_back','awaiting_ship'].includes(a.activeRun.state)).length;
+      const running = apps.filter(projectBuilding).length;
       const sub = $('projects-door-sub'), badge = $('projects-door-badge');
       sub.textContent = waiting ? t("Ждёт решения: {0}", waiting) : running ? t("Идёт сборка: {0}", running) : apps.length ? t("Проектов: {0}", apps.length) : t("Prompt to ship");
       badge.hidden = !(waiting || running);
@@ -1026,89 +1081,70 @@
         if (app) { renderProjectDetail(root, app); return; }
         state.activeProjectId = null;
       }
-      const head = element('div', '', 'projects-head');
-      const titleBox = element('div');
-      titleBox.append(element('h1', t("Проекты")), element('p', t("Выберите проект, опишите задачу, проверьте план и выкатите обновление.")));
-      const refreshBtn = element('button', t("Обновить"), 'secondary'); refreshBtn.onclick = () => void loadProjects(false);
-      head.append(titleBox, refreshBtn); root.append(head);
-
-      const waitingProposals = data.proposals || [];
-      const awaitingShip = (data.apps || []).filter(a => a.activeRun?.state === 'awaiting_ship');
-      if (waitingProposals.length || awaitingShip.length) {
-        const sec = element('div', '', 'projects-grid');
-        for (const p of waitingProposals) {
-          const card = element('div', '', 'project-card attention');
-          const top = element('div', '', 'project-card-top');
-          top.append(element('h3', p.appId + ' · v' + p.version, 'project-card-title'), element('span', '! ' + p.provider.toUpperCase(), 'sign-badge needs'));
-          card.append(top, element('div', p.goal || p.summary || ''), element('div', [p.repo, ...(p.targets || [])].filter(Boolean).join(' · '), 'project-card-repo'));
-          const actions = element('div', '', 'project-actions');
-          const ok = element('button', t("Одобрить и собрать"), 'primary');
-          ok.onclick = async () => { ok.disabled = true; try { await api('/v1/projects/proposals/' + encodeURIComponent(p.id) + '/decide', { method:'POST', body: JSON.stringify({ version: p.version, action: 'approve' }) }); await loadProjects(false); } catch(e) { notify(e.message, true); ok.disabled = false; } };
-          const cancel = element('button', t("Отменить"), 'secondary');
-          cancel.onclick = async () => { cancel.disabled = true; try { await api('/v1/projects/proposals/' + encodeURIComponent(p.id) + '/decide', { method:'POST', body: JSON.stringify({ version: p.version, action: 'cancel' }) }); await loadProjects(false); } catch(e) { notify(e.message, true); cancel.disabled = false; } };
-          actions.append(ok, cancel); card.append(actions); sec.append(card);
-        }
-        for (const app of awaitingShip) {
-          const run = app.activeRun;
-          const card = element('div', '', 'project-card attention');
-          const top = element('div', '', 'project-card-top');
-          top.append(element('h3', app.name + ' · Ready to ship', 'project-card-title'), element('span', '! SHIP', 'sign-badge needs'));
-          card.append(top);
-          if (run.diffSummary) card.append(element('div', run.diffSummary));
-          card.append(progressBar(run.state));
-          const actions = element('div', '', 'project-actions');
-          const ship = element('button', t("Выкатить в прод"), 'primary');
-          ship.onclick = async () => { ship.disabled = true; try { await api('/v1/projects/runs/' + encodeURIComponent(run.id) + '/ship', { method:'POST', body: '{}' }); await loadProjects(false); } catch(e) { notify(e.message, true); ship.disabled = false; } };
-          actions.append(ship);
-          if (run.previewUrl) { const a = element('a', 'Preview', 'secondary'); a.href = run.previewUrl; a.target = '_blank'; a.rel = 'noreferrer'; actions.append(a); }
-          if (run.pullUrl) { const a = element('a', 'PR', 'secondary'); a.href = run.pullUrl; a.target = '_blank'; a.rel = 'noreferrer'; actions.append(a); }
-          card.append(actions); sec.append(card);
-        }
-        root.append(sec);
-      }
-
+      const head = element('div', '', 'projects-search');
+      const search = element('input', '', 'field');
+      search.id = 'project-search'; search.type = 'search'; search.value = state.projectsQuery;
+      search.placeholder = t("Найти проект или репозиторий"); search.setAttribute('aria-label', search.placeholder);
+      const refreshBtn = element('button', t("Обновить"), 'quiet-btn');
+      refreshBtn.onclick = () => void loadProjects(false);
+      head.append(search, refreshBtn);
       const filters = element('div', '', 'projects-filters');
+      const grid = element('div', '', 'project-directory');
+      root.append(head, filters, grid);
+
+      function showMatches() {
+        const term = state.projectsQuery.trim().toLocaleLowerCase();
+        grid.replaceChildren();
+        const matches = data.apps.filter(app => {
+          if (state.projectsFilter === 'waiting' && !projectWaiting(app)) return false;
+          if (state.projectsFilter === 'running' && !projectBuilding(app)) return false;
+          return [app.name, app.id, app.repo].some(value => value.toLocaleLowerCase().includes(term));
+        });
+        if (!matches.length) {
+          const empty = element('div', '', 'project-card');
+          empty.setAttribute('role', 'status');
+          empty.append(element('h3', data.apps.length ? t("Нет проектов по фильтру") : t("Проекты пока не подключены"), 'project-card-title'));
+          if (!data.apps.length) empty.append(element('div', t("Подключите GitHub App или проект на OpenStrudel Home."), 'project-card-repo'));
+          grid.append(empty);
+        }
+        for (const app of matches) {
+          const row = element('button', '', 'project-entry'); row.type = 'button'; row.dataset.projectId = app.id;
+          const info = element('span', '', 'agent-copy');
+          info.append(element('span', app.name, 'agent-name'), element('span', app.repo, 'agent-sub'));
+          const status = (app.activeRun || app.recentRuns[0])?.state;
+          const tone = projectWaiting(app) ? 'needs' : projectBuilding(app) ? 'working'
+            : status === 'completed' ? 'done' : status === 'failed' ? 'failed' : '';
+          const label = app.pendingProposals.length ? t("Ждёт решения") : projectStateName(status);
+          row.append(info, element('span', label, 'sign-badge ' + tone), icon('chevron', true));
+          row.onclick = () => { state.activeProjectId = app.id; state.projectListScroll = root.scrollTop; renderProjects(); root.scrollTop = 0; };
+          grid.append(row);
+        }
+      }
       for (const [key, label] of [['all', t("Все")], ['waiting', t("Ждут")], ['running', t("В работе")]]) {
         const b = element('button', label); b.type = 'button'; b.setAttribute('aria-pressed', String(state.projectsFilter === key));
-        b.onclick = () => { state.projectsFilter = key; renderProjects(); };
+        b.onclick = () => {
+          state.projectsFilter = key;
+          for (const filter of filters.children) filter.setAttribute('aria-pressed', String(filter === b));
+          showMatches();
+        };
         filters.append(b);
       }
-      root.append(filters);
-
-      const grid = element('div', '', 'projects-grid');
-      const list = (data.apps || []).filter(app => {
-        if (state.projectsFilter === 'waiting') return app.pendingProposals.length || app.activeRun?.state === 'awaiting_ship';
-        if (state.projectsFilter === 'running') return app.activeRun && !['completed','failed','rolled_back','awaiting_ship'].includes(app.activeRun.state);
-        return true;
-      });
-      if (!list.length) {
-        const empty = element('div', '', 'project-card');
-        empty.append(element('h3', t("Нет проектов по фильтру"), 'project-card-title'), element('div', t("Подключите GitHub App или проект на OpenStrudel Home."), 'project-card-repo'));
-        grid.append(empty);
+      search.oninput = () => { state.projectsQuery = search.value; showMatches(); };
+      showMatches();
+    }
+    async function projectAction(actions, path, body) {
+      const buttons = actions.querySelectorAll('button');
+      buttons.forEach(b => b.disabled = true);
+      try {
+        await api('/v1/projects/' + path, { method:'POST', body: JSON.stringify(body) });
+        await loadProjects(false);
+      } catch (error) {
+        buttons.forEach(b => b.disabled = false);
+        notify(error.message);
       }
-      for (const app of list) {
-        const card = element('button', '', 'project-card clickable'); card.type = 'button'; card.dataset.projectId = app.id;
-        const top = element('div', '', 'project-card-top');
-        const info = element('div'); info.append(element('h3', app.name, 'project-card-title'), element('div', app.repo, 'project-card-repo'));
-        const badge = element('span', '', 'sign-badge');
-        if (app.pendingProposals.length || app.activeRun?.state === 'awaiting_ship') { badge.className = 'sign-badge needs'; badge.textContent = '!'; }
-        else if (app.activeRun && !['completed','failed','rolled_back'].includes(app.activeRun.state)) { badge.className = 'sign-badge working'; badge.textContent = app.activeRun.state; }
-        else if (app.recentRuns[0]?.state === 'failed') { badge.className = 'sign-badge failed'; badge.textContent = '×'; }
-        else { badge.className = 'sign-badge done'; badge.textContent = '✓'; }
-        top.append(info, badge); card.append(top);
-        const chips = element('div', '', 'project-chips');
-        for (const tgt of (app.targets || []).slice(0, 5)) chips.append(element('span', targetBadge(tgt), 'chip'));
-        if (app.environments?.devUrl) chips.append(element('span', 'DEV', 'chip dev'));
-        if (app.environments?.prodUrl) chips.append(element('span', 'PROD', 'chip prod'));
-        card.append(chips);
-        if (app.activeRun) card.append(progressBar(app.activeRun.state));
-        card.onclick = () => { state.activeProjectId = app.id; renderProjects(); };
-        grid.append(card);
-      }
-      root.append(grid);
     }
     function renderProjectDetail(root, app) {
-      const backBtn = element('button', '← ' + t("Все проекты"), 'secondary'); backBtn.onclick = () => { state.activeProjectId = null; renderProjects(); };
+      const backBtn = element('button', '← ' + t("Все проекты"), 'secondary'); backBtn.onclick = () => { state.activeProjectId = null; renderProjects(); root.scrollTop = state.projectListScroll || 0; };
       const head = element('div', '', 'projects-head');
       const titleBox = element('div'); titleBox.append(element('h1', app.name), element('p', app.repo + ' · ' + app.defaultBranch));
       head.append(titleBox, backBtn); root.append(head);
@@ -1123,71 +1159,116 @@
       const composer = element('div', '', 'project-card');
       composer.append(element('h3', t("Что изменить?"), 'project-card-title'));
       const goalInput = element('textarea', '', 'field'); goalInput.rows = 3; goalInput.placeholder = t("Опишите задачу для проекта…"); goalInput.id = 'project-goal-input';
-      const chosenTargets = new Set([app.targets[0]?.name].filter(Boolean));
+      goalInput.setAttribute('aria-label', t("Что изменить?"));
+      const key = JSON.stringify([state.homeId, app.id, app.repo]);
+      const draft = projectDrafts.get(key);
+      goalInput.value = draft?.text || '';
+      const chosenTargets = new Set((draft?.targets || []).filter(name => app.targets.some(target => target.name === name)));
+      if (!chosenTargets.size && app.targets.length) chosenTargets.add(app.targets[0].name);
+      const providers = app.allowedProviders || ['codex', 'claude'];
+      let chosenProvider = providers.includes(draft?.provider) ? draft.provider : providers[0];
+      const proposeBtn = element('button', t("Предложить план"), 'primary'); proposeBtn.id = 'project-propose-btn';
+      function updateDraft() {
+        proposeBtn.disabled = pendingProjects.has(key) || !goalInput.value.trim();
+        projectDrafts.set(key, { text:goalInput.value, targets:[...chosenTargets], provider:chosenProvider });
+      }
+      goalInput.oninput = updateDraft;
+      updateDraft();
       const targetRow = element('div', '', 'project-chips');
       for (const tgt of app.targets || []) {
         const b = element('button', targetBadge(tgt), 'chip' + (chosenTargets.has(tgt.name) ? ' selected' : ''));
-        b.type = 'button';
-        b.onclick = () => { if (chosenTargets.has(tgt.name) && chosenTargets.size > 1) chosenTargets.delete(tgt.name); else chosenTargets.add(tgt.name); b.classList.toggle('selected', chosenTargets.has(tgt.name)); };
+        b.type = 'button'; b.setAttribute('aria-pressed', String(chosenTargets.has(tgt.name)));
+        b.onclick = () => { if (chosenTargets.has(tgt.name) && chosenTargets.size > 1) chosenTargets.delete(tgt.name); else chosenTargets.add(tgt.name); b.classList.toggle('selected', chosenTargets.has(tgt.name)); b.setAttribute('aria-pressed', String(chosenTargets.has(tgt.name))); updateDraft(); };
         targetRow.append(b);
       }
-      let chosenProvider = app.allowedProviders?.[0] || 'codex';
       const provRow = element('div', '', 'projects-filters');
-      for (const p of app.allowedProviders || ['codex', 'claude']) {
+      for (const p of providers) {
         const b = element('button', p === 'claude' ? 'Claude Code' : 'Codex'); b.type = 'button'; b.setAttribute('aria-pressed', String(chosenProvider === p));
-        b.onclick = () => { chosenProvider = p; [...provRow.children].forEach(c => c.setAttribute('aria-pressed', String(c === b))); };
+        b.onclick = () => { chosenProvider = p; updateDraft(); [...provRow.children].forEach(c => c.setAttribute('aria-pressed', String(c === b))); };
         provRow.append(b);
       }
-      const proposeBtn = element('button', t("Предложить план"), 'primary'); proposeBtn.id = 'project-propose-btn';
       proposeBtn.onclick = async () => {
-        const goal = goalInput.value.trim(); if (!goal) return;
-        proposeBtn.disabled = true;
+        const submitted = projectDrafts.get(key);
+        if (!submitted?.text.trim() || pendingProjects.has(key)) return;
+        pendingProjects.add(key); proposeBtn.disabled = true;
         try {
-          await api('/v1/projects/' + encodeURIComponent(app.id) + '/propose', { method:'POST', body: JSON.stringify({ goal, targets: [...chosenTargets], provider: chosenProvider }) });
-          goalInput.value = '';
-          await loadProjects(false);
-        } catch (e) { notify(e.message, true); } finally { proposeBtn.disabled = false; }
+          await api('/v1/projects/' + encodeURIComponent(app.id) + '/propose', { method:'POST', body: JSON.stringify({ goal:submitted.text.trim(), targets:submitted.targets, provider:submitted.provider }) });
+          const current = projectDrafts.get(key);
+          if (current?.text === submitted.text) current.text = '';
+        } catch (error) {
+          notify(error.message);
+          return;
+        } finally {
+          pendingProjects.delete(key);
+          if (state.activeProjectId === app.id && $('project-propose-btn')) {
+            const text = projectDrafts.get(key)?.text || '';
+            $('project-goal-input').value = text;
+            $('project-propose-btn').disabled = !text.trim();
+          }
+        }
+        await loadProjects(false);
       };
-      composer.append(goalInput, targetRow, provRow, proposeBtn);
+      composer.append(goalInput, targetRow);
+      if (providers.length > 1) composer.append(provRow);
+      composer.append(proposeBtn);
       root.append(composer);
 
       for (const p of app.pendingProposals || []) {
         const card = element('div', '', 'project-card attention');
-        card.append(element('h3', 'Plan v' + p.version + ' · ' + p.provider.toUpperCase(), 'project-card-title'), element('div', p.goal));
+        card.append(element('h3', t("Ждёт решения") + ' · v' + p.version, 'project-card-title'), element('div', p.goal),
+          element('div', [p.provider.toUpperCase(), p.repo, ...p.targets].join(' · '), 'project-card-repo'));
         const actions = element('div', '', 'project-actions');
         const ok = element('button', t("Одобрить и собрать"), 'primary');
-        ok.onclick = async () => { ok.disabled = true; await api('/v1/projects/proposals/' + encodeURIComponent(p.id) + '/decide', { method:'POST', body: JSON.stringify({ version: p.version, action: 'approve' }) }); await loadProjects(false); };
+        ok.onclick = () => projectAction(actions, 'proposals/' + encodeURIComponent(p.id) + '/decide', { version:p.version, action:'approve' });
         const cancel = element('button', t("Отменить"), 'secondary');
-        cancel.onclick = async () => { cancel.disabled = true; await api('/v1/projects/proposals/' + encodeURIComponent(p.id) + '/decide', { method:'POST', body: JSON.stringify({ version: p.version, action: 'cancel' }) }); await loadProjects(false); };
+        cancel.onclick = () => projectAction(actions, 'proposals/' + encodeURIComponent(p.id) + '/decide', { version:p.version, action:'cancel' });
         actions.append(ok, cancel); card.append(actions); root.append(card);
       }
 
       for (const run of app.recentRuns || []) {
         const card = element('div', '', 'project-card');
         const top = element('div', '', 'project-card-top');
-        top.append(element('h3', run.state + ' · ' + run.provider.toUpperCase(), 'project-card-title'), element('span', run.targets.join(', '), 'project-card-repo'));
+        top.append(element('h3', projectStateName(run.state) + ' · ' + run.provider.toUpperCase(), 'project-card-title'), element('span', run.targets.join(', '), 'project-card-repo'));
         card.append(top, progressBar(run.state));
-        if (run.detail) card.append(element('div', run.detail));
+        let detail = run.detail || '';
+        if (run.state === 'failed') {
+          if (/The worker subscription has changed|The release subscription changed/.test(detail)) {
+            detail = t("The build account changed. Check the account on the build server and try again.");
+          } else if (detail.includes("Sign in with ChatGPT on the build server")) {
+            detail = t("The build server was signed out. Sign in there and try again.");
+          } else if (detail.includes("not authorized")) {
+            detail = t("This account needs project access.");
+          } else if (/file:\/\/\/|\n    at /.test(detail) || detail.length > 240) {
+            detail = t("The build stopped. Open the log for details.");
+          }
+        }
+        if (detail) card.append(element('div', detail));
         if (run.diffSummary) card.append(element('div', run.diffSummary, 'project-card-repo'));
         const actions = element('div', '', 'project-actions');
         if (run.state === 'awaiting_ship') {
           const ship = element('button', t("Выкатить в прод"), 'primary');
-          ship.onclick = async () => { ship.disabled = true; await api('/v1/projects/runs/' + encodeURIComponent(run.id) + '/ship', { method:'POST', body: '{}' }); await loadProjects(false); };
+          ship.onclick = () => {
+            if (confirm(t("Deploy {0} to production?", app.name + ' · ' + run.targets.join(', ')))) {
+              return projectAction(actions, 'runs/' + encodeURIComponent(run.id) + '/ship', {});
+            }
+          };
           actions.append(ship);
         }
         if (run.previewUrl) { const a = element('a', 'Preview ↗', 'secondary'); a.href = run.previewUrl; a.target = '_blank'; a.rel = 'noreferrer'; actions.append(a); }
         if (run.prodUrl) { const a = element('a', 'Prod ↗', 'secondary'); a.href = run.prodUrl; a.target = '_blank'; a.rel = 'noreferrer'; actions.append(a); }
         if (run.pullUrl) { const a = element('a', 'PR #' + (run.pullNumber || ''), 'secondary'); a.href = run.pullUrl; a.target = '_blank'; a.rel = 'noreferrer'; actions.append(a); }
-        if (['completed','dispatched','failed'].includes(run.state)) {
+        if (run.previousRevision && ['completed','dispatched','failed'].includes(run.state)) {
           const rb = element('button', t("Откатить"), 'quiet-btn');
-          rb.onclick = async () => { if (!confirm(t("Откатить эту выкатку?"))) return; rb.disabled = true; await api('/v1/projects/runs/' + encodeURIComponent(run.id) + '/rollback', { method:'POST', body: JSON.stringify({ reason: 'Owner rollback from Web UI' }) }); await loadProjects(false); };
+          rb.onclick = () => {
+            if (confirm(t("Откатить эту выкатку?"))) return projectAction(actions, 'runs/' + encodeURIComponent(run.id) + '/rollback', {reason:'Owner rollback from Web UI'});
+          };
           actions.append(rb);
         }
         if (actions.children.length) card.append(actions);
-        if (run.checksOutput || run.events?.length) {
+        if (run.checksOutput || run.events?.length || (run.detail && detail !== run.detail)) {
           const details = document.createElement('details');
           details.append(element('summary', t("Журнал и проверки")));
-          const logText = [run.checksOutput, ...(run.events || []).map(e => '[' + e.phase + '] ' + e.message)].filter(Boolean).join('\n');
+          const logText = [detail !== run.detail ? run.detail : null, run.checksOutput, ...(run.events || []).map(e => '[' + e.phase + '] ' + e.message)].filter(Boolean).join('\n');
           details.append(element('pre', logText, 'project-log'));
           card.append(details);
         }
@@ -1206,94 +1287,111 @@
       if (/инструмент|агент|код|разраб|tool|agent|dev|code/.test(sec)) return 'tools';
       return 'models';
     }
-    function newsMatchesCategory(story, cat) {
-      if (cat === 'all') return true;
-      if (cat === 'top') return Boolean(story?.telegram || story?.rank != null);
-      return newsCategoryOf(story) === cat;
-    }
-    function newsMatchesQuery(story, q) {
-      if (!q) return true;
-      const needle = q.toLowerCase();
-      const hay = [story?.title, story?.summary, story?.view, story?.section, story?.status, ...(story?.topics || []), ...(story?.sources || []).map(x => x.title)].filter(Boolean).join(' ').toLowerCase();
-      return hay.includes(needle);
-    }
+    const newsCache = new Map();
+    let newsRequest = 0, newsLimit = 24, newsCheckedAt = 0;
     async function loadNews(quiet = true) {
+      // Chat polls every five seconds. Avoid downloading two weeks of stories on every tick.
+      const now = Date.now();
+      if (quiet && now - newsCheckedAt < (state.view === 'news' ? 60000 : 300000)) return;
+      const request = ++newsRequest;
+      newsCheckedAt = now;
       try {
-        const desks = (state.profiles || []).filter(p => p.news || /news|стартап|startup/i.test(p.name));
+        const desks = state.profiles.filter(p => p.news || /news|новости|стартап|startup/i.test(p.name));
+        let failures = 0;
         const feeds = await Promise.all(desks.map(async p => {
+          const key = JSON.stringify([state.homeId, p.id]);
+          const cached = newsCache.get(key);
           try {
-            const conv = await api('/v1/agents/' + encodeURIComponent(p.id) + '/conversation');
-            const convId = conv?.conversation?.id;
-            if (!convId) return null;
-            const feed = await api('/v1/conversations/' + encodeURIComponent(convId) + '/stories?compact=1');
-            return { profile: p, feed };
-          } catch { return null; }
-        }));
-        const byId = new Map();
-        for (const item of feeds.filter(Boolean)) {
-          for (const m of (item.feed.messages || [])) {
-            if (!m.story) continue;
-            const prev = byId.get(m.story.id);
-            if (!prev || (m.createdAt || '') >= (prev.createdAt || '')) byId.set(m.story.id, { ...m, deskName: item.profile.name });
+            const {conversation} = await api('/v1/agents/' + encodeURIComponent(p.id) + '/conversation?page=true&limit=1');
+            const id = conversation.id;
+            if (quiet && cached?.id === id && cached.stamp && cached.stamp === conversation.news) return cached.messages;
+            const feed = await api('/v1/conversations/' + encodeURIComponent(id) + '/stories?compact=1');
+            const messages = (feed.messages || []).map(m => ({...m, deskName:p.name}));
+            if (request === newsRequest) newsCache.set(key, {id, stamp:feed.stamp, messages});
+            return messages;
+          } catch {
+            failures++;
+            return cached?.messages || [];
           }
-        }
-        state.newsStories = [...byId.values()].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)) || ((a.story.rank ?? 999) - (b.story.rank ?? 999)));
+        }));
+        if (request !== newsRequest) return;
+        state.newsStories = StrudelNews.timeline(feeds.flat());
+        state.newsStale = failures > 0;
         const badge = $('news-door-badge');
-        badge.hidden = !state.newsStories.length;
-        if (state.newsStories.length) badge.textContent = String(state.newsStories.length);
+        const top = StrudelNews.highlights(state.newsStories);
+        badge.hidden = !top.length;
+        if (top.length) badge.textContent = String(top.length);
         if (state.view === 'news') renderNews();
       } catch (e) { if (!quiet) notify(e.message, true); }
     }
     function renderNews() {
       const root = $('news-view');
-      const hadSearchFocus = document.activeElement?.id === 'news-search-input';
-      const selStart = hadSearchFocus ? document.activeElement.selectionStart : null;
-      root.replaceChildren();
-      const head = element('div', '', 'projects-head'), tb = element('div');
-      tb.append(element('h1', t("Новости")), element('p', t("Единая лента событий, запусков и раундов")));
-      const refreshBtn = element('button', t("Обновить"), 'secondary'); refreshBtn.onclick = () => void loadNews(false);
-      head.append(tb, refreshBtn); root.append(head);
-      const searchWrap = element('div', '', 'news-search-bar');
-      const searchInput = document.createElement('input');
-      searchInput.id = 'news-search-input';
-      searchInput.type = 'search';
-      const isRu = i18n.language === 'ru';
-      searchInput.placeholder = isRu ? 'Поиск по новостям, стартапам и темам…' : 'Search news, startups, topics…';
-      searchInput.value = state.newsQuery || '';
-      searchInput.oninput = () => { state.newsQuery = searchInput.value; renderNews(); };
-      searchWrap.append(searchInput);
-      root.append(searchWrap);
+      // Keep the search field mounted. Replacing it breaks dictation and IME input.
+      let head = root.querySelector('.projects-search');
+      const expanded = new Set([...root.querySelectorAll('details[open]')].map(d => d.dataset.story));
+      if (!head) {
+        head = element('div', '', 'projects-search');
+        const refreshBtn = element('button', t("Обновить"), 'quiet-btn');
+        refreshBtn.onclick = () => void loadNews(false);
+        const input = element('input', '', 'field');
+        input.id = 'news-search-input';
+        input.type = 'search';
+        input.oninput = () => { state.newsQuery = input.value; newsLimit = 24; renderNews(); };
+        head.append(input, refreshBtn);
+        root.append(head);
+      }
+      while (root.lastElementChild !== head) root.lastElementChild.remove();
+      const input = $('news-search-input');
+      input.placeholder = t("Search news");
+      input.setAttribute('aria-label', input.placeholder);
+      if (input.value !== state.newsQuery) input.value = state.newsQuery || '';
+      head.lastElementChild.textContent = t("Обновить");
+      if (state.newsStale) {
+        const stale = element('div', t("Some news could not refresh. Try again."), 'project-card-repo');
+        stale.setAttribute('role','status');
+        root.append(stale);
+      }
       const q = (state.newsQuery || '').trim();
-      const searched = state.newsStories.filter(m => newsMatchesQuery(m.story, q));
+      const searched = state.newsStories.filter(m => StrudelNews.matches(m.story, q));
+      const picks = StrudelNews.highlights(state.newsStories).filter(m => StrudelNews.matches(m.story, q));
+      const matching = category => category === 'all' ? searched : category === 'top' ? picks : searched.filter(m => newsCategoryOf(m.story) === category);
       const catDefs = [
         ['all', t("Все")],
-        ['top', isRu ? 'Топ' : 'Top'],
-        ['models', isRu ? 'Модели и наука' : 'Models & Research'],
-        ['tools', isRu ? 'Инструменты' : 'Tools & Agents'],
-        ['startups', isRu ? 'Стартапы' : 'Startups & Launches'],
-        ['funding', isRu ? 'Деньги и рынки' : 'Funding & Markets'],
-        ['robotics', isRu ? 'Роботы и медиа' : 'Robotics & Media'],
-        ['analysis', isRu ? 'Разборы и интервью' : 'Deep Dives & Policy'],
+        ['top', t("Top")],
+        ['models', t("Models & Research")],
+        ['tools', t("Tools & Agents")],
+        ['startups', t("Startups & Launches")],
+        ['funding', t("Funding & Markets")],
+        ['robotics', t("Robotics & Media")],
+        ['analysis', t("Deep Dives & Policy")],
       ];
       const cats = catDefs
-        .map(([k, label]) => [k, label, searched.filter(m => newsMatchesCategory(m.story, k)).length])
-        .filter(([k, , cnt]) => k === 'all' || cnt > 0);
+        .map(([k, label]) => [k, label, matching(k).length])
+        .filter(([k, , cnt]) => k === 'all' || k === state.newsCategory || cnt > 0);
+      if (!cats.some(([k]) => k === state.newsCategory)) state.newsCategory = 'all';
       if (cats.length > 1) {
-        if (!cats.some(([k]) => k === state.newsCategory)) state.newsCategory = 'all';
-        const bar = element('div', '', 'projects-filters');
+        const bar = element('div', '', 'projects-filters news-filters');
         for (const [k, label, cnt] of cats) {
           const b = document.createElement('button'); b.type = 'button'; b.setAttribute('aria-pressed', String(state.newsCategory === k));
           b.append(document.createTextNode(label));
           if (cnt > 0) b.append(element('span', String(cnt), 'news-cat-count'));
-          b.onclick = () => { state.newsCategory = k; renderNews(); }; bar.append(b);
+          b.onclick = () => { state.newsCategory = k; newsLimit = 24; renderNews(); }; bar.append(b);
         }
         root.append(bar);
+        const selected = bar.querySelector('[aria-pressed=true]');
+        if (selected) bar.scrollLeft = selected.offsetLeft - bar.offsetLeft - (bar.clientWidth - selected.offsetWidth) / 2;
       }
-      const list = searched.filter(m => newsMatchesCategory(m.story, state.newsCategory));
+      const list = matching(state.newsCategory);
       const grid = element('div', '', 'projects-grid');
-      if (!list.length) {
+      if (!list.length && (q || !state.newsStale)) {
         const empty = element('div', '', 'project-card');
-        empty.append(element('h3', t("Пока нет свежих историй"), 'project-card-title'), element('div', t("Новости и запуски стартапов появятся здесь после первого выпуска."), 'project-card-repo'));
+        empty.setAttribute('role','status');
+        empty.append(element('h3', q ? t("No matching stories") : t("Пока нет свежих историй"), 'project-card-title'));
+        if (q) {
+          const clear = element('button',t("Clear search"),'quiet-btn');
+          clear.onclick = () => { state.newsQuery = ''; renderNews(); $('news-search-input').focus(); };
+          empty.append(clear);
+        } else empty.append(element('div', t("Новости и запуски стартапов появятся здесь после первого выпуска."), 'project-card-repo'));
         grid.append(empty);
       }
       const storyMediaCache = state.storyMediaCache || (state.storyMediaCache = new Map());
@@ -1321,8 +1419,8 @@
           img.onerror = () => img.closest('.news-slide')?.remove();
         }
       }
-      list.forEach((m) => {
-        const s = m.story, card = element('article', '', 'project-card');
+      list.slice(0,newsLimit).forEach((m) => {
+        const s = m.story, card = element('article', '', 'news-article');
         const visuals = [];
         const seenUrls = new Set();
         for (const item of (s.images || [])) {
@@ -1344,7 +1442,12 @@
           });
           card.append(gal);
         }
-        card.append(element('div', [s.section, s.status, s.sources?.[0]?.title].filter(Boolean).join(' · '), 'project-card-repo'));
+        const when = new Date(m.eventTime);
+        const date = Number.isFinite(when.valueOf()) ? when.toLocaleString(i18n.language, {month:'short', day:'numeric', hour:'numeric', minute:'2-digit'}) : '';
+        const meta = element('div', '', 'news-meta');
+        if (s.section) meta.append(element('span', s.section, 'news-section'));
+        meta.append(element('span', [s.status, date].filter(Boolean).join(' · ')));
+        card.append(meta);
         card.append(element('h3', s.title, 'project-card-title'));
         if (s.numbers?.length) {
           const strip = element('div', '', 'news-numbers-strip');
@@ -1355,11 +1458,19 @@
           }
           card.append(strip);
         }
+        if (s.change) card.append(element('div', t("What changed") + ' · ' + s.change, 'news-section'));
         if (s.summary) card.append(element('div', s.summary));
+        if (s.body?.trim() && s.body.trim() !== s.summary?.trim()) {
+          const article = element('details');
+          article.dataset.story = JSON.stringify([m.conversationId, s.id]);
+          article.open = expanded.has(article.dataset.story);
+          article.append(element('summary', t("Read story")), element('div', s.body));
+          card.append(article);
+        }
         if (s.view) {
           const take = element('div', '', 'news-take-card');
           take.append(
-            element('div', isRu ? 'Взгляд · проверка фактов' : 'Take · reality check', 'news-take-kicker'),
+            element('div', t("What it means"), 'news-take-kicker'),
             element('div', s.view, 'news-take-body')
           );
           card.append(take);
@@ -1367,26 +1478,28 @@
         if (s.check) {
           const chk = element('div', '', 'news-check-card');
           chk.append(
-            element('div', isRu ? 'Открытый вопрос' : 'Open question', 'news-check-kicker'),
+            element('div', t("Open question"), 'news-check-kicker'),
             element('div', s.check, 'news-take-body')
           );
           card.append(chk);
         }
         const actions = element('div', '', 'project-actions');
         for (const src of (s.sources || []).slice(0, 3)) {
-          const a = element('a', src.title || 'Source', 'secondary'); a.href = src.url; a.target = '_blank'; a.rel = 'noreferrer'; actions.append(a);
+          if (!/^https?:\/\//i.test(src.url)) continue;
+          const a = element('a', (src.title || t("Source")) + ' ↗'); a.href = src.url; a.target = '_blank'; a.rel = 'noreferrer'; actions.append(a);
         }
         const discussBtn = element('button', t("Обсудить"), 'quiet-btn');
         discussBtn.onclick = () => {
-          state.draftContext = { type: 'story', conversationId: m.conversationId, messageId: m.id, storyId: s.id, title: s.title };
-          void selectAgent(null).then(() => { renderComposerContext(); $('draft').focus(); });
+          const context = { type: 'story', conversationId: m.conversationId, messageId: m.id, storyId: s.id, title: s.title };
+          void selectAgent(null, context).then(() => $('draft').focus());
         };
         actions.append(discussBtn); card.append(actions); grid.append(card);
       });
       root.append(grid);
-      if (hadSearchFocus) {
-        const el = $('news-search-input');
-        if (el) { el.focus(); if (selStart != null) el.setSelectionRange(selStart, selStart); }
+      if (list.length > newsLimit) {
+        const more = element('button', t("More stories"), 'quiet-btn');
+        more.onclick = () => { newsLimit += 24; renderNews(); };
+        root.append(more);
       }
     }
     async function loadStatistics(quiet = true) {

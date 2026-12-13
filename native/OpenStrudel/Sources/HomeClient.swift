@@ -107,6 +107,14 @@ struct PendingEmailSignIn: Codable {
     var attempt = UUID()
     var challenge: String?
 
+    static func digits(_ value: String) -> String {
+        let digits = value.unicodeScalars.compactMap { scalar -> String? in
+            guard CharacterSet.decimalDigits.contains(scalar), let digit = Character(scalar).wholeNumberValue else { return nil }
+            return String(digit)
+        }
+        return digits.prefix(6).joined()
+    }
+
     var encoded: String { (try? JSONEncoder().encode(self)).map { String(decoding: $0, as: UTF8.self) } ?? "" }
     var retryAt: Date { requestedAt.addingTimeInterval(61) }
     func canResend(at date: Date) -> Bool { date >= retryAt }
@@ -384,6 +392,12 @@ final class HomeClient: ObservableObject, Identifiable {
     }
 
     var isConnecting: Bool { health == nil && (connectionState == .connecting || isStartingLocalHome) }
+
+    // A live authenticated catalogue is usable while Home capabilities retry.
+    // A cached list alone must never open a missing or revoked connection.
+    var hasLiveCatalogue: Bool {
+        connectionState == .connected && isConfigured && !connectionNeedsPairing && !profiles.isEmpty
+    }
 
     var isConfigured: Bool {
         guard !connectionNeedsUnlock, !connectionNeedsPairing || isLocalConnection || (hasToken && session !== URLSession.shared) else { return false }
@@ -820,14 +834,16 @@ final class HomeClient: ObservableObject, Identifiable {
             return
         }
         isLoading = true
-        if health == nil && (!quiet || connectionState != .unavailable) { connectionState = .connecting }
+        if health == nil && !hasLiveCatalogue && (!quiet || connectionState != .unavailable) { connectionState = .connecting }
         defer { if generation == connectionGeneration { isLoading = false } }
         if !quiet { errorMessage = nil }
         do {
             async let healthRequest: HomeHealth = request("/health")
             async let catalogue = refreshCatalogue(refreshPresence: false, reachabilityCheck: reachability)
-            let loadedHealth = try await healthRequest
+            // Both start together. Keep the signed-in result even when the
+            // health endpoint fails first and would cancel its sibling task.
             let catalogueLoaded = await catalogue
+            let loadedHealth = try await healthRequest
             guard generation == connectionGeneration else { return }
             if loadedHealth.sharedVersion == 1 {
                 health = loadedHealth
@@ -860,8 +876,9 @@ final class HomeClient: ObservableObject, Identifiable {
             // load's older timeout. Account loading must not make a live host offline.
             if case HomeClientError.authenticationExpired = error {
                 connectionNeedsPairing = true; health = nil
-            } else if reachability < latestReachabilityCheck { return }
-            latestReachabilityCheck = reachability
+            } else if reachability < latestReachabilityCheck ||
+                        (reachability == latestReachabilityCheck && (hasLiveCatalogue || health != nil && connectionState == .connected)) { return }
+            latestReachabilityCheck = max(reachability, latestReachabilityCheck)
             connectionState = .unavailable
             homeUnreachable = true
             if !quiet { errorMessage = error.localizedDescription }
@@ -1969,7 +1986,8 @@ final class HomeClient: ObservableObject, Identifiable {
         request.httpBody = body
         // Codex can search, edit files and work for several minutes. Keep one
         // simple request path and let the native client wait for that turn.
-        request.timeoutInterval = path == "/health" ? 10 : path.hasPrefix("/v1/agents/archive") || path.hasPrefix("/v1/employee-transfer/") ? 300 : path.hasPrefix("/v1/speech/") ? 200 : 60
+        let checkingHome = method == "GET" && (path == "/health" || path == "/v1/profiles")
+        request.timeoutInterval = checkingHome ? 10 : path.hasPrefix("/v1/agents/archive") || path.hasPrefix("/v1/employee-transfer/") ? 300 : path.hasPrefix("/v1/speech/") ? 200 : 60
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         if let ifNoneMatch { request.setValue(ifNoneMatch, forHTTPHeaderField: "If-None-Match") }
         if method != "GET" { request.setValue(UUID().uuidString, forHTTPHeaderField: "Idempotency-Key") }

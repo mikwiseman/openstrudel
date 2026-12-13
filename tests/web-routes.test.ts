@@ -10,6 +10,9 @@ it("serves every script and character the page loads, with the inline script und
   const runtime = new OpenStrudelRuntime({ rootDirectory: root, dbPath: ":memory:", apiToken: "test-owner", engine: new MockCodexEngine(), startTelegram: false });
   const address = await runtime.api.listen("127.0.0.1", 0), base = `http://127.0.0.1:${address.port}`;
   try {
+    const health = await fetch(base + "/health", { headers: { authorization: "Bearer test-owner" } });
+    expect(health.status).toBe(200);
+    expect((await health.json() as { conversationModelsVersion?: number }).conversationModelsVersion).toBeUndefined();
     const page = await fetch(base + "/");
     const html = await page.text();
     const policy = page.headers.get("content-security-policy")!;

@@ -14,7 +14,12 @@ enum HomeClientError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .refused(_, let message, _): return UserFacingError.text(message)
-        case .authenticationExpired: return L("Подключение отозвано. Создайте новое приглашение в OpenStrudel на компьютере.")
+        case .authenticationExpired:
+            #if os(iOS)
+            return L("Sign in again on this iPhone.")
+            #else
+            return L("Подключение отозвано. Создайте новое приглашение в OpenStrudel на компьютере.")
+            #endif
         case .invalidURL: return L("Не удалось открыть подключение. Используйте новое приглашение.")
         case .invalidResponse: return L("Не удалось получить ответ. Попробуйте ещё раз.")
         case .server(let message): return UserFacingError.text(message)

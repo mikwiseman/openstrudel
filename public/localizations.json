@@ -14068,5 +14068,229 @@
     "fr": "Version précédente restaurée",
     "es": "Versión anterior restaurada",
     "he": "הגרסה הקודמת שוחזרה"
+  },
+  "Describe the change": {
+    "en": "Describe the change",
+    "ru": "Опишите изменение",
+    "fr": "Décrivez la modification",
+    "es": "Describe el cambio",
+    "he": "תיאור השינוי"
+  },
+  "Attach a project, photo or file": {
+    "en": "Attach a project, photo or file",
+    "ru": "Прикрепить проект, фото или файл",
+    "fr": "Joindre un projet, une photo ou un fichier",
+    "es": "Adjuntar un proyecto, una foto o un archivo",
+    "he": "צירוף פרויקט, תמונה או קובץ"
+  },
+  "Удалить запись": {
+    "en": "Delete recording",
+    "ru": "Удалить запись",
+    "fr": "Supprimer l’enregistrement",
+    "es": "Eliminar grabación",
+    "he": "מחיקת ההקלטה"
+  },
+  "Open Settings": {
+    "en": "Open Settings",
+    "ru": "Открыть настройки",
+    "fr": "Ouvrir les réglages",
+    "es": "Abrir Ajustes",
+    "he": "פתיחת ההגדרות"
+  },
+  "Review options": {
+    "en": "Review options",
+    "ru": "Посмотреть варианты",
+    "fr": "Voir les options",
+    "es": "Ver opciones",
+    "he": "הצגת האפשרויות"
+  },
+  "Review before sending": {
+    "en": "Review before sending",
+    "ru": "Проверить перед отправкой",
+    "fr": "Vérifier avant l’envoi",
+    "es": "Revisar antes de enviar",
+    "he": "בדיקה לפני שליחה"
+  },
+  "Deploy {0} to production?": {
+    "en": "Deploy {0} to production?",
+    "ru": "Выпустить {0} в продакшен?",
+    "fr": "Déployer {0} en production ?",
+    "es": "¿Desplegar {0} en producción?",
+    "he": "לפרוס את {0} בסביבת הייצור?"
+  },
+  "Search news": {
+    "en": "Search news",
+    "ru": "Поиск по новостям",
+    "fr": "Rechercher une actualité",
+    "es": "Buscar noticias",
+    "he": "חיפוש חדשות"
+  },
+  "The build account changed. Check the account on the build server and try again.": {
+    "en": "The build account changed. Check the account on the build server and try again.",
+    "ru": "Аккаунт для сборки изменился. Проверьте его на сервере и повторите попытку.",
+    "fr": "Le compte de compilation a changé. Vérifiez le compte sur le serveur et réessayez.",
+    "es": "La cuenta de compilación ha cambiado. Comprueba la cuenta en el servidor e inténtalo de nuevo.",
+    "he": "חשבון הבנייה השתנה. בדקו את החשבון בשרת הבנייה ונסו שוב."
+  },
+  "Some news could not refresh. Try again.": {
+    "en": "Some news could not refresh. Try again.",
+    "ru": "Не все новости обновились. Попробуйте ещё раз.",
+    "fr": "Certaines actualités n’ont pas été actualisées. Réessayez.",
+    "es": "Algunas noticias no se actualizaron. Inténtalo de nuevo.",
+    "he": "חלק מהחדשות לא התעדכנו. נסו שוב."
+  },
+  "Clear search": {
+    "en": "Clear search",
+    "ru": "Сбросить поиск",
+    "fr": "Effacer la recherche",
+    "es": "Borrar búsqueda",
+    "he": "ניקוי החיפוש"
+  },
+  "More stories": {
+    "en": "More stories",
+    "ru": "Ещё новости",
+    "fr": "Plus d’articles",
+    "es": "Más noticias",
+    "he": "עוד כתבות"
+  },
+  "Top": {
+    "en": "Top",
+    "ru": "Топ",
+    "fr": "À la une",
+    "es": "Destacadas",
+    "he": "מובילות"
+  },
+  "Models & Research": {
+    "en": "Models & Research",
+    "ru": "Модели и наука",
+    "fr": "Modèles et recherche",
+    "es": "Modelos e investigación",
+    "he": "מודלים ומחקר"
+  },
+  "Tools & Agents": {
+    "en": "Tools & Agents",
+    "ru": "Инструменты и агенты",
+    "fr": "Outils et agents",
+    "es": "Herramientas y agentes",
+    "he": "כלים וסוכנים"
+  },
+  "Startups & Launches": {
+    "en": "Startups & Launches",
+    "ru": "Стартапы и запуски",
+    "fr": "Startups et lancements",
+    "es": "Startups y lanzamientos",
+    "he": "סטארטאפים והשקות"
+  },
+  "Funding & Markets": {
+    "en": "Funding & Markets",
+    "ru": "Деньги и рынки",
+    "fr": "Financement et marchés",
+    "es": "Financiación y mercados",
+    "he": "מימון ושווקים"
+  },
+  "Robotics & Media": {
+    "en": "Robotics & Media",
+    "ru": "Роботы и медиа",
+    "fr": "Robotique et médias",
+    "es": "Robótica y medios",
+    "he": "רובוטיקה ומדיה"
+  },
+  "Deep Dives & Policy": {
+    "en": "Deep Dives & Policy",
+    "ru": "Разборы и правила",
+    "fr": "Analyses et réglementation",
+    "es": "Análisis y regulación",
+    "he": "ניתוחים ומדיניות"
+  },
+  "Open question": {
+    "en": "Open question",
+    "ru": "Открытый вопрос",
+    "fr": "Question ouverte",
+    "es": "Pregunta abierta",
+    "he": "שאלה פתוחה"
+  },
+  "What it means": {
+    "en": "What it means",
+    "ru": "Что это значит",
+    "fr": "Ce que cela signifie",
+    "es": "Qué significa",
+    "he": "מה המשמעות"
+  },
+  "Read story": {
+    "en": "Read story",
+    "ru": "Читать полностью",
+    "fr": "Lire l’article",
+    "es": "Leer noticia",
+    "he": "קריאת הכתבה"
+  },
+  "Source": {
+    "en": "Source",
+    "ru": "Источник",
+    "fr": "Source",
+    "es": "Fuente",
+    "he": "מקור"
+  },
+  "What changed": {
+    "en": "What changed",
+    "ru": "Что изменилось",
+    "fr": "Ce qui a changé",
+    "es": "Qué cambió",
+    "he": "מה השתנה"
+  },
+  "Access changed": {
+    "en": "Access changed",
+    "ru": "Доступ изменился",
+    "fr": "Accès modifié",
+    "es": "El acceso cambió",
+    "he": "הגישה השתנתה"
+  },
+  "Sign in with an email that has access to {0}, or ask the owner to share it again.": {
+    "en": "Sign in with an email that has access to {0}, or ask the owner to share it again.",
+    "ru": "Войдите с почтой, которой открыт доступ к {0}, или попросите владельца открыть доступ снова.",
+    "fr": "Utilisez une adresse autorisée pour {0} ou demandez au propriétaire de rétablir votre accès.",
+    "es": "Inicia sesión con un correo que tenga acceso a {0} o pide al propietario que vuelva a darte acceso.",
+    "he": "היכנסו עם כתובת שיש לה גישה אל {0} או בקשו מהבעלים לשתף שוב."
+  },
+  "Sign in again on this iPhone.": {
+    "en": "Sign in again on this iPhone.",
+    "ru": "Войдите снова на этом iPhone.",
+    "fr": "Reconnectez-vous sur cet iPhone.",
+    "es": "Vuelve a iniciar sesión en este iPhone.",
+    "he": "היכנסו שוב ב-iPhone הזה."
+  },
+  "Shared with you": {
+    "en": "Shared with you",
+    "ru": "Доступно вам",
+    "fr": "Partagé avec vous",
+    "es": "Compartido contigo",
+    "he": "שותף איתך"
+  },
+  "Read only": {
+    "en": "Read only",
+    "ru": "Только просмотр",
+    "fr": "Lecture seule",
+    "es": "Solo lectura",
+    "he": "קריאה בלבד"
+  },
+  "No shared updates yet": {
+    "en": "No shared updates yet",
+    "ru": "Пока нет обновлений",
+    "fr": "Aucune actualité partagée",
+    "es": "Aún no hay novedades",
+    "he": "אין עדכונים משותפים עדיין"
+  },
+  "Last run · {0}": {
+    "en": "Last run · {0}",
+    "ru": "Последний запуск · {0}",
+    "fr": "Dernière exécution · {0}",
+    "es": "Última ejecución · {0}",
+    "he": "הפעלה אחרונה · {0}"
+  },
+  "Check your connection and try again.": {
+    "en": "Check your connection and try again.",
+    "ru": "Проверьте подключение и повторите попытку.",
+    "fr": "Vérifiez votre connexion et réessayez.",
+    "es": "Comprueba tu conexión e inténtalo de nuevo.",
+    "he": "בדקו את החיבור ונסו שוב."
   }
 }

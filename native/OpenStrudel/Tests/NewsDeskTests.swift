@@ -656,12 +656,26 @@ extension NewsDeskTests {
 }
 
 extension NewsDeskTests {
+    @Test func sameStoryIDOnTwoHomesHasTwoIndependentReadingDestinations() throws {
+        let item = try #require(desk([version("a")]).items.first)
+        let a = ReaderRoute(connectionID: "one", kind: .news("news"), title: "News")
+        let b = ReaderRoute(connectionID: "two", kind: .news("news"), title: "News")
+        #expect(item.readerID(on: a) != item.readerID(on: b))
+    }
+
+    @Test func newsSearchCombinesTopicsAndDevelopmentsAcrossLanguages() {
+        let item = report("Model", at: "2026-11-10T11:25:00.000Z", change: "Higher throughput", topics: ["OpenAI"])
+        let feed = NewsDesk([item])
+        #expect(feed.search("МОДЕЛИ, throughput OpenAI").map(\.id) == ["Model"])
+        #expect(feed.search("throughput robots").isEmpty)
+    }
+
     @Test func topNewsIsAFewRecentPicksAndDoesNotHideTheFullFeed() {
         let fresh = (1...7).map { report("pick-\($0)", at: "2026-11-10T11:0\($0):00.000Z", telegram: "card") }
         let desk = NewsDesk(fresh + [report("major", at: "2026-11-10T08:30:00.000Z", telegram: "alert"),
                                       report("old", at: "2026-11-07T08:30:00.000Z", telegram: "alert"),
                                       report("routine", at: "2026-11-10T11:45:00.000Z")])
-        #expect(NewsDesk.highlights(desk.items, now: Self.now).map(\.id) == ["major", "pick-7", "pick-6", "pick-5", "pick-4"])
+        #expect(NewsDesk.highlights(desk.items, item: \.self, now: Self.now).map(\.id) == ["major", "pick-7", "pick-6", "pick-5", "pick-4"])
         #expect(desk.items.count == 10)
     }
 }

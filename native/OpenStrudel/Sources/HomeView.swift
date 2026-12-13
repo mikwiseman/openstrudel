@@ -31,6 +31,8 @@ struct HomeView: View {
     @State private var renaming: RenameTarget?
     @State private var moving: EmployeeMoveRequest?
     @State private var selectedProject: HomeProject?
+    @State private var choosingProject = false
+    @State private var projectForChat: HomeProject?
     @State private var retryingConnection = false
     @State private var peopleHome: HomeClient?
     /// The long-quiet employees are in sight for now.
@@ -74,6 +76,11 @@ struct HomeView: View {
         .ignoresSafeArea(.keyboard, edges: .bottom)
         .sheet(item: $moving) { EmployeeMoveView(request: $0) }
         .sheet(item: $renaming) { NameEditor(target: $0) }
+        .sheet(isPresented: $choosingProject, onDismiss: {
+            if let item = projectForChat { projectForChat = nil; discussProject(item) }
+        }) {
+            ProjectPicker { projectForChat = $0 }.modifier(InterfaceLanguage())
+        }
         .sheet(item: $selectedProject) { item in
             if let home = library.teamHomes.first(where: { $0.id == item.homeID }) {
                 ProjectDetailView(home: home, projectID: item.project.id) {
@@ -407,14 +414,8 @@ struct HomeView: View {
         .accessibilityIdentifier("homeTeam")
     }
 
-    /// Compact Grokbot-style connected projects strip right inside Team:
-    /// tap any project to build/ship/preview, or use the context menu / composer to chat with project context.
-    private var quickProjects: [HomeProject] {
-        // Keep the full catalogue in search. Surface active work once per repository here.
-        var seen = Set<String>()
-        let ordered = projects.items.filter { $0.project.needsAttention || $0.project.isRunning }
-            + projects.items.filter { !$0.project.recentRuns.isEmpty } + projects.items
-        return Array(ordered.filter { seen.insert($0.homeID + ":" + $0.project.repo.lowercased()).inserted }.prefix(10))
+    private var quickProjects: ArraySlice<HomeProject> {
+        HomeProject.choices(projects.items).prefix(10)
     }
 
     private var projectsStrip: some View {
@@ -521,13 +522,7 @@ struct HomeView: View {
     /// Account & settings circular WAI quiet pill button.
     private var account: some View {
         Button(action: openSettings) {
-            Group {
-                if let initial = client.openAIAccount?.email?.first {
-                    Text(String(initial).uppercased()).font(WAI.Typography.font(14, weight: .medium))
-                } else {
-                    Image(systemName: "person.fill").font(.system(size: 14, weight: .medium))
-                }
-            }
+            Image(systemName: "gearshape").font(.system(size: 17, weight: .medium))
             .foregroundStyle(WAI.Palette.ink)
             .frame(width: 36, height: 36)
             .background(WAI.Palette.paper, in: Circle())
@@ -551,7 +546,7 @@ struct HomeView: View {
         return VStack(alignment: .leading, spacing: split ? 2 : 0) {
             if several { homeFilter(homes, chosen: chosen) }
             #if os(iOS)
-            if !split, homes.count > 1 || library.primary.canShareByEmail {
+            if !split, homes.count > 1 || homes.contains(where: { $0.canShareByEmail }) {
                 HStack {
                     if homes.count > 1 {
                         Menu {
@@ -571,7 +566,8 @@ struct HomeView: View {
                         }.accessibilityIdentifier("chooseChatHome")
                     }
                     Spacer()
-                    if let share = homes.first(where: { $0 === library.primary && $0.canShareByEmail && !$0.connectionNeedsPairing }) {
+                    if let share = homes.first(where: { $0 === library.primary && $0.canShareByEmail && !$0.connectionNeedsPairing })
+                        ?? homes.first(where: { $0.canShareByEmail && !$0.connectionNeedsPairing }) {
                         Button { peopleHome = share } label: {
                             Label(L("People"), systemImage: "person.2").wai(WAI.Typography.chip).frame(minHeight: 44)
                         }.accessibilityIdentifier("homePeople")
@@ -756,24 +752,7 @@ struct HomeView: View {
             HStack(spacing: 10) {
                 HStack(spacing: 0) {
                     if !projects.items.isEmpty {
-                        Menu {
-                            Section(L("Написать по проекту")) {
-                                ForEach(projects.items) { item in
-                                    Button {
-                                        discussProject(item)
-                                    } label: {
-                                        Label(item.project.name, systemImage: "shippingbox.fill")
-                                    }
-                                }
-                            }
-                            Divider()
-                            Button(L("Все проекты"), systemImage: "square.grid.2x2") {
-                                open(.projects, AnyHashable("projectsAll"))
-                            }
-                            Button(L("Общий чат"), systemImage: "bubble.left") {
-                                open(.chat, AnyHashable("composer"))
-                            }
-                        } label: {
+                        Button { choosingProject = true } label: {
                             Image(systemName: "plus")
                                 .font(.system(size: 16, weight: .medium))
                                 .foregroundStyle(WAI.Palette.ink)
@@ -782,35 +761,31 @@ struct HomeView: View {
                                 .frame(width: 48, height: 52)
                                 .contentShape(Circle())
                         }
-                        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+                        .buttonStyle(.plain)
                         .accessibilityLabel(L("Выбрать проект"))
                         .accessibilityIdentifier("homeProjectQuickPick")
                     }
                     Button { open(.chat, AnyHashable("composer")) } label: {
-                        HStack(spacing: 10) {
-                            if projects.items.isEmpty {
-                                Image(systemName: "plus")
-                                    .font(.system(size: 16, weight: .medium))
-                                    .foregroundStyle(WAI.Palette.ink)
-                                    .frame(width: 34, height: 34)
-                                    .background(WAI.Palette.paper, in: Circle())
-                            }
-                            Text(L("Сообщение")).wai(WAI.Typography.body).foregroundStyle(WAI.Palette.ink3).lineLimit(1)
-                            Spacer(minLength: 0)
-                            Image(systemName: "mic.fill")
-                                .font(.system(size: 15, weight: .medium))
-                                .foregroundStyle(WAI.Palette.red)
-                                .frame(width: 36, height: 36)
-                                .background(WAI.Palette.paper, in: Circle())
-                        }
-                        .padding(.leading, projects.items.isEmpty ? 8 : 4)
-                        .padding(.trailing, 8)
-                        .frame(minHeight: 52)
-                        .contentShape(Capsule())
+                        Text(library.teamHomes.count > 1 ? L("Message \(library.primary.displayName)") : L("Сообщение"))
+                            .wai(WAI.Typography.body).foregroundStyle(WAI.Palette.ink2).lineLimit(1)
+                            .padding(.leading, projects.items.isEmpty ? 18 : 4)
+                            .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(TilePressStyle())
                     .zoomSource(AnyHashable("composer"), in: zoom)
-                    .accessibilityLabel(L("Сообщение")).accessibilityIdentifier("homeComposer")
+                    .accessibilityIdentifier("homeComposer")
+                    Button { open(.chat, AnyHashable("dictate")) } label: {
+                        Image(systemName: "mic.fill")
+                            .font(.system(size: 16, weight: .medium))
+                            .foregroundStyle(WAI.Palette.red)
+                            .frame(width: 38, height: 38)
+                            .background(WAI.Palette.paper, in: Circle())
+                            .frame(width: 52, height: 52).contentShape(Circle())
+                    }
+                    .buttonStyle(TilePressStyle())
+                    .zoomSource(AnyHashable("dictate"), in: zoom)
+                    .accessibilityLabel(L("Голосовой ввод")).accessibilityIdentifier("homeVoiceInput")
                 }
                 .dockGlass()
 

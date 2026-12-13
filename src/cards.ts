@@ -5,7 +5,7 @@ import type { MessageService } from "./messages.js";
 import type { EmployeeProfile, Interaction, MessageInput, SendAction, TelegramButton } from "./types.js";
 import { telegramText as formatTelegramText, type Entity, type TelegramText } from "./telegram-format.js";
 import { DONT_SEND, SEND, approvedTool, safeURL } from "./interactions.js";
-import { accessOwners, hasAccess, managementPeople } from "./telegram-tools.js";
+import { accessOwners, hasAccess, managementPeople, type TelegramToolContext } from "./telegram-tools.js";
 import { saveHomeRule } from "./home-management.js";
 import { agentTransfer } from "./agent-move.js";
 import { isProtectedTelegramAudience } from "./authorization.js";
@@ -42,7 +42,7 @@ export interface ProjectCardAction {
 type ProjectDecisionHandler = (
   action: ProjectCardAction,
   decision: string,
-  by: { via: "telegram" | "app"; userId?: string },
+  turn: TelegramToolContext,
 ) => Promise<string>;
 /** What the Home keeps beside the shown content: where its own bot would send, the service action an approval stands for,
  * and whether a press still lets one matching service call through. Never sent to a client. */
@@ -50,7 +50,7 @@ type Kept = CardContent & { correspondence?: CorrespondenceOrigin; chatId?: stri
 type Row = { id: string; kind: CardKind; conversation_id: string; profile_id: string | null; message_id: string | null; chat_id: string | null; telegram_message_id: number | null;
   people: string[] | null; title: string; reason: string | null; content: Kept; choices: CardChoice[]; state: "open" | "answered"; answer: CardAnswer | null;
   interaction_id: string | null; created_at: string; answered_at: string | null; told: number };
-export type CardPerson = { via: "telegram"; userId: string; name: string } | { via: "app" };
+export type CardPerson = { via: "telegram"; userId: string; name: string } | { via: "app"; deviceId?: string };
 export interface RaiseContext {
   correspondence?: CorrespondenceOrigin;
   conversationId: string; messageId: string; channel: "api" | "telegram"; profile: EmployeeProfile | null;
@@ -90,6 +90,8 @@ export class Cards {
   /** Requests that pointed at a card already waiting in a chat: `request message id:chat id`. Such a turn has nothing more to say there. */
   private readonly pointed = new Set<string>();
   private projectDecisionHandler?: ProjectDecisionHandler;
+  private canDecideProject?: (appId: string, turn: TelegramToolContext) => boolean;
+  private projectPending?: (action: ProjectCardAction) => boolean;
   constructor(private readonly store: Store, private readonly messages: MessageService) {
     store.db.exec(`CREATE TABLE IF NOT EXISTS cards(
       id TEXT PRIMARY KEY, kind TEXT NOT NULL, conversation_id TEXT NOT NULL, profile_id TEXT, message_id TEXT,
@@ -432,8 +434,43 @@ export class Cards {
     return true;
   }
 
-  setProjectDecisionHandler(handler: ProjectDecisionHandler): void {
+  setProjectDecisionHandler(
+    handler: ProjectDecisionHandler,
+    allowed: (appId: string, turn: TelegramToolContext) => boolean,
+    pending: (action: ProjectCardAction) => boolean,
+  ): void {
     this.projectDecisionHandler = handler;
+    this.canDecideProject = allowed;
+    this.projectPending = pending;
+  }
+
+  // Older Homes could record a decision in Projects and leave its card open.
+  // Use the original decision as the source of truth without re-sending a reply.
+  private stillOpen(row: Row): boolean {
+    const action = row.content.projectAction;
+    return row.state === "open" && (!action || this.projectPending?.(action) === true);
+  }
+
+  private projectTurn(row: Row, by: CardPerson): TelegramToolContext {
+    const common = { conversationId: row.conversation_id, messageId: "card_" + row.id, access:true, scope:this.messages.contextFor(row.conversation_id) };
+    return by.via === "app" ? { ...common, channel:"api", byOwner:true, deviceId:by.deviceId }
+      : { ...common, channel:"telegram", telegramSenderId:by.userId };
+  }
+
+  /** A direct Projects decision consumes its matching card, including a card still being delivered. */
+  resolveProjectCard(action: ProjectCardAction, choiceId: string, turn: TelegramToolContext): void {
+    const row = this.rows("state='open'").find(r => {
+      const current = r.content.projectAction;
+      return current?.id === action.id && current.kind === action.kind && current.version === action.version && current.appId === action.appId;
+    });
+    const choice = row?.choices.find(c => c.id === choiceId);
+    if (!row || !choice) return;
+    const by: CardPerson = turn.channel === "telegram" && turn.telegramSenderId
+      ? { via:"telegram", userId:turn.telegramSenderId, name:this.name(turn.telegramSenderId) } : { via:"app" };
+    const settled = this.settle(row, choice, null, by);
+    if (!settled) return;
+    this.markTold([row.id]);
+    void this.redraw(settled).catch(() => undefined);
   }
 
   /** Raises a cross-surface Plan or Ship Card for AppUpdater (shown in both OpenStrudel App and Telegram). */
@@ -500,7 +537,7 @@ export class Cards {
     if (!row || row.chat_id !== input.chatId || row.telegram_message_id != null && row.telegram_message_id !== input.messageId) return { toast: word("closed", false), alert: true };
     const ru = speaksRussian(row);
     if (!this.mayAnswer(row, input.userId, input.chatId)) return { toast: word("waitsFor", ru, row.people?.map(id => this.name(id)).join(", ") || word("someone", ru)), alert: true };
-    if (row.state !== "open") return { toast: word("decided", ru, row.answer?.outcome ?? row.answer?.label ?? ""), alert: false };
+    if (!this.stillOpen(row)) return { toast: word("decided", ru, row.answer?.outcome ?? row.answer?.label ?? ""), alert: false };
     const choice = row.choices.find(item => item.id === input.choice);
     if (!choice || choice.role === "link") return { toast: word("closed", ru), alert: true };
     if (row.content.correspondence && choice.needsText && row.telegram_message_id != null) {
@@ -512,6 +549,9 @@ export class Cards {
     }
     if (choice.needsText) return { toast: word(choice.id === "date" ? "newDate" : "words", ru), alert: false };
     const by: CardPerson = { via: "telegram", userId: input.userId!, name: input.name };
+    if (row.content.projectAction && !this.canDecideProject?.(row.content.projectAction.appId, this.projectTurn(row, by))) {
+      return { toast: ru ? "Нет доступа к проекту." : "Project access required.", alert: true };
+    }
     let rule: string | undefined;
     if (choice.repeats) try { rule = this.always(row, choice, accessOwners(this.store).includes(input.userId!) || managementPeople(this.store).includes(input.userId!)); }
       catch (error) { return { toast: error instanceof Error ? error.message : String(error), alert: true }; }
@@ -525,14 +565,14 @@ export class Cards {
     const row = this.rows("chat_id=? AND telegram_message_id=? AND state='open'", chatId, messageId)[0]
       ?? this.rows(`chat_id=? AND state='open' AND EXISTS (SELECT 1 FROM telegram_outbox o
         WHERE o.key=cards.chat_id || ':card-detail:' || cards.id || ':0' AND o.status='delivered' AND o.message_id=?)`, chatId, String(messageId))[0];
-    if (!row || !["answer", "due", "send"].includes(row.kind) || !this.mayAnswer(row, userId === undefined ? undefined : String(userId), chatId)) return null;
+    if (!row || row.content.projectAction || !["answer", "due", "send"].includes(row.kind) || !this.mayAnswer(row, userId === undefined ? undefined : String(userId), chatId)) return null;
     return { id: row.id, conversationId: this.telegramReplyConversation(row) };
   }
 
   /** The person's words as the answer. The caller sends `text` on as that person's own message in the card's conversation. */
   words(id: string, text: string, by: CardPerson): { text: string; cardReply: boolean } | null {
     const row = this.row(id);
-    if (!row) return null;
+    if (!row || row.content.projectAction) return null;
     if (!this.currentDecision(row)) {
       const why = speaksRussian(row) ? "Переписка изменилась." : "The conversation has changed.";
       void this.close(id, why, { conversationId: row.conversation_id, profile: null }).catch(() => undefined);
@@ -616,10 +656,8 @@ export class Cards {
     if (row.content.projectAction && this.projectDecisionHandler) {
       let outcome: string;
       try {
-        outcome = await this.projectDecisionHandler(row.content.projectAction, choice ?? "cancel", {
-          via: by.via,
-          ...(by.via === "telegram" ? { userId: by.userId } : {}),
-        });
+        if (!choice) throw new Error("Choose an explicit project action.");
+        outcome = await this.projectDecisionHandler(row.content.projectAction, choice, this.projectTurn(row, by));
       } catch (err) {
         outcome = err instanceof Error ? err.message : String(err);
       }
@@ -678,15 +716,21 @@ export class Cards {
   }
 
   /** The app's answer: the same act as a press. A quick result (the Home acted itself) is awaited; a model turn runs on. */
-  async answerFromApp(id: string, input: { choice?: string; text?: string }): Promise<{ status: 200 | 400 | 404 | 409; card?: Card; error?: string }> {
+  async answerFromApp(id: string, input: { choice?: string; text?: string }, deviceId?: string): Promise<{ status: 200 | 400 | 403 | 404 | 409; card?: Card; error?: string }> {
     const row = this.row(id), text = input.text?.trim().slice(0, 12_000) || null;
     if (!row) return { status: 404, error: "Карточка не найдена." };
-    if (row.state !== "open") return { status: 409, card: this.view(row), error: "По этой карточке уже есть решение." };
+    if (!this.stillOpen(row)) return { status: 409, card: this.view(row), error: "По этой карточке уже есть решение." };
     const view = this.view(row), choice = input.choice === undefined ? null : row.choices.find(item => item.id === input.choice && item.role !== "link") ?? undefined;
     const wordsOnly = choice === null || choice?.needsText === true;
     if (!view.canAnswer || choice === undefined || wordsOnly && (!text || !["answer", "due", "send"].includes(row.kind) || Boolean(row.interaction_id)) || text && !wordsOnly && !(row.kind === "send" && choice.id === "send" && !row.interaction_id))
       return { status: 400, card: view, error: "Выберите один из вариантов или напишите ответ." };
-    const by: CardPerson = { via: "app" };
+    const by: CardPerson = { via: "app", deviceId };
+    if (row.content.projectAction) {
+      if (wordsOnly) return { status: 400, card:view, error:"Выберите действие для проекта." };
+      if (!this.canDecideProject?.(row.content.projectAction.appId, this.projectTurn(row, by))) {
+        return { status: 403, card:view, error:"На этом устройстве нет доступа к проекту." };
+      }
+    }
     // Words the person edited are the words that leave.
     const edited = !wordsOnly && text ? this.keep(row, { ...row.content, text }) : row;
     // An owner's device speaks for the Home's owners, so its "always" is a rule.
@@ -710,7 +754,7 @@ export class Cards {
   }
   /** What waits, longest first, and what was decided in the last day. */
   list(): { open: Card[]; recent: Card[] } {
-    return { open: this.rows("state='open'").slice(0, 100).map(row => this.view(row)),
+    return { open: this.rows("state='open'").filter(row => this.stillOpen(row)).slice(0, 100).map(row => this.view(row)),
       recent: this.rows("state='answered' AND answered_at>?", new Date(Date.now() - 86_400_000).toISOString()).sort((a, b) => b.answered_at! < a.answered_at! ? -1 : 1).slice(0, 20).map(row => this.view(row)) };
   }
 

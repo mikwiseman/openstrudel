@@ -6,6 +6,22 @@ import { jsonBody } from "./home-api.js";
 
 type Session = { hash: string; csrf: string; owner: boolean; expiresAt: number; id: string };
 type Invitation = { hash: string; owner: boolean; expiresAt: number };
+// The HTTPS listener and the local server must agree on every public resource.
+export function webAsset(path: string): { name: string; type: string } | undefined {
+  const name = path.slice(1);
+  if (path === "/") return { name:"index.html", type:"text/html; charset=utf-8" };
+  if (["/home-settings.js", "/localization.js", "/agent-characters.js", "/markdown.js", "/news-feed.js"].includes(path))
+    return { name, type:"text/javascript; charset=utf-8" };
+  if (path === "/localizations.json") return { name, type:"application/json; charset=utf-8" };
+  if (path === "/bauspiel-tokens.css") return { name:"wai-tokens.css", type:"text/css; charset=utf-8" };
+  if (["/wai-tokens.css", "/wai-glow.css"].includes(path)) return { name, type:"text/css; charset=utf-8" };
+  if (/^\/fonts\/Onest-(latin|latin-ext|cyrillic|cyrillic-ext|math|symbols|vietnamese)\.woff2$/.test(path)) return { name, type:"font/woff2" };
+  if (path === "/fonts/Onest-Variable.ttf") return { name, type:"font/ttf" };
+  if (/^\/lenses\/openstrudel(-bare|-reverse)?\.svg$/.test(path)) return { name, type:"image/svg+xml" };
+  if (/^\/characters\/(main|coil|fold|knot|curl|wave|pillow)\.png$/.test(path)
+      || path === "/strudel-cream.png" || path === "/strudel-graphite.png") return { name, type:"image/png" };
+}
+
 export function sameOrigin(request: IncomingMessage): boolean {
   const scheme = (request.socket as any).encrypted ? "https" : "http";
   return !request.headers.origin || request.headers.origin === scheme + "://" + request.headers.host;
