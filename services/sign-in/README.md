@@ -59,6 +59,14 @@ request with the same address and attempt ID returns the same challenge,
 without extending its lifetime or resetting its attempt limit. Asking for
 another code starts a new request.
 
+The same phone retries an interrupted verification with the original attempt
+ID, challenge and code. The issuer returns the same one-use grants until the
+earlier of their original expiry or the code expiry. A new code invalidates
+that receipt. Older clients that omit the attempt ID on verification still
+consume the code once. If iOS quits partway through connecting, reopen the app
+and enter the same code within three minutes. The app skips connected Homes
+and recovers a lost pairing reply without adding a second device.
+
 ## Rollback
 
 Remove the issuer route and stop the issuer. Remove the signer and sharing

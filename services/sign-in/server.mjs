@@ -47,6 +47,9 @@ function lookup(home, privateKey, address, time) {
 export function createSignIn({ email, homes, privateKey }, send, now = Date.now) {
   const pending = new Map(), sent = new Map();
   const requestKey = randomBytes(32);
+  const challengeFor = (address, attempt) => typeof attempt === "string" && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(attempt)
+    ? createHmac("sha256",requestKey).update(JSON.stringify([address,attempt])).digest("hex")
+    : null;
   let requests = [];
   function issue(address, challenge, allowed, time) {
     if (!allowed.length) return;
@@ -67,9 +70,7 @@ export function createSignIn({ email, homes, privateKey }, send, now = Date.now)
       // Retrying a lost response must resume the same challenge, even for an unknown address.
       // The client cannot choose the challenge. A fresh request on another phone stays independent.
       const time = now();
-      const challenge = typeof attempt === "string" && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(attempt)
-        ? createHmac("sha256",requestKey).update(JSON.stringify([address,attempt])).digest("hex")
-        : random();
+      const challenge = challengeFor(address, attempt) ?? random();
       if (pending.get(challenge)?.expires > time) return challenge;
       if (address === email) issue(address,challenge,homes,time);
       else if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) {
@@ -82,20 +83,31 @@ export function createSignIn({ email, homes, privateKey }, send, now = Date.now)
       }
       return challenge;
     },
-    verify(challenge,code) {
+    verify(challenge,code,attempt) {
       const entry = pending.get(challenge);
       if (!entry || entry.expires <= now() || entry.attempts <= 0) return null;
-      entry.attempts--;
-      if (typeof code !== "string" || !/^\d{6}$/.test(code) || !timingSafeEqual(entry.hash,digest(challenge+code))) return null;
-      pending.delete(challenge);
+      if ((attempt !== undefined || entry.receipt) && challengeFor(entry.address, attempt) !== challenge) return null;
+      if (typeof code !== "string" || !/^\d{6}$/.test(code) || !timingSafeEqual(entry.hash,digest(challenge+code))) {
+        entry.attempts--;
+        return null;
+      }
+      // A dropped reply on the original phone can only recover the very same
+      // one-use grants. Never sign another set or extend their lifetime.
+      if (entry.receipt) return entry.receipt;
       const expires = now() + 180_000;
-      return entry.allowed.map(({host,port,name,pin,keyPin,reader}) => {
+      const receipt = entry.allowed.map(({host,port,name,pin,keyPin,reader}) => {
         const key = random();
         const purpose = reader ? "reader-"+reader : "owner";
         const proof = proofFor(privateKey,purpose,keyPin,expires,key) + (reader ? "."+reader : "");
         const query = new URLSearchParams({host,port:String(port),name,pin,keyPin,key});
         return {url:"openstrudel://connect?"+query,proof};
       });
+      if (attempt === undefined) pending.delete(challenge);
+      else {
+        entry.receipt = receipt;
+        entry.expires = Math.min(entry.expires, expires);
+      }
+      return receipt;
     }
   };
 }
@@ -130,7 +142,7 @@ export function signInServer(auth) {
         if (typeof input?.email !== "string" || input.email.length > 254) return reply(400, {});
         return reply(202, { challenge: auth.start(input.email, input.attempt) });
       }
-      const homes = auth.verify(input?.challenge, input?.code);
+      const homes = auth.verify(input?.challenge, input?.code, input?.attempt);
       return homes ? reply(200, { homes }) : reply(401, {});
     } catch { reply(400, {}); }
   });

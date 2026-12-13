@@ -86,6 +86,52 @@ it("recovers a lost start response only for the same attempt and address, withou
   } finally { server.close(); }
 });
 
+it("returns the original, unextended Home receipts only to a retry of the same verification on the same phone", async () => {
+  const { auth, send, pass } = setup([home, { ...home, name:"Two", host:"two.example", keyPin:"c".repeat(64) }]);
+  const server = signInServer(auth);
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("Missing test port");
+  const url = "http://127.0.0.1:" + address.port + "/verify";
+  const attempt = randomUUID();
+  const challenge = auth.start(email, attempt);
+  const code = send.mock.calls[0]![1];
+  async function verify(id?:string, digits = code) {
+    const response = await fetch(url, {method:"POST", headers:{"content-type":"application/json"},
+      body:JSON.stringify({challenge, code:digits, attempt:id})});
+    return { status:response.status, result:await response.json() as {homes:Array<{url:string; proof:string}>} };
+  }
+  try {
+    const first = await verify(attempt);
+    expect(first.status).toBe(200);
+    expect(first.result.homes).toHaveLength(2);
+    pass(30_000);
+    expect((await verify()).status).toBe(401);
+    expect((await verify(randomUUID())).status).toBe(401);
+    expect((await verify(attempt, code === "000000" ? "999999" : "000000")).status).toBe(401);
+    expect(await verify(attempt)).toEqual(first);
+    expect(send).toHaveBeenCalledTimes(1);
+    pass(150_000);
+    expect((await verify(attempt)).status).toBe(401);
+  } finally { server.close(); }
+});
+
+it("keeps older clients one-shot and discards a pending receipt when a fresh code is issued", () => {
+  const {auth,send,pass} = setup();
+  const attempt = randomUUID();
+  const old = auth.start(email,attempt);
+  const code = send.mock.calls[0]![1];
+  expect(auth.verify(old,code)).toHaveLength(1);
+  expect(auth.verify(old,code,attempt)).toBeNull();
+  pass(61_000);
+  const a = randomUUID(), b = auth.start(email,a), c = send.mock.calls[1]![1];
+  expect(auth.verify(b,c,randomUUID())).toBeNull();
+  expect(auth.verify(b,c,a)).toHaveLength(1);
+  pass(61_000);
+  auth.start(email,randomUUID());
+  expect(auth.verify(b,c,a)).toBeNull();
+});
+
 it("discards undelivered codes", async () => {
   const { auth, send } = setup();
   send.mockRejectedValueOnce(new Error("delivery failed"));
