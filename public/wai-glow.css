@@ -1,0 +1,90 @@
+/* Свет WAI: горизонт и ореол. Один цвет по смыслу блока, только с поводом.
+   Решение Гриши 22.11.2026: смесь персика и розового — только в логотипе WAI.
+
+   Горизонт — плавный переход одного цвета от края блока к белому. Для шапки страницы (сверху)
+   и её финала, аутро (снизу). Не больше одного сверху и одного снизу на странице.
+
+   <header class="horizon-host">
+     <div class="horizon horizon-adult" aria-hidden="true"></div>   …шапка…
+   </header>
+   <section class="horizon-host">
+     <div class="horizon horizon-school horizon-bottom" aria-hidden="true"></div>   …финал…
+   </section>
+
+   Ореол — мягкое пятно одного цвета точно за одним элементом, который надо выделить: заголовок
+   раздела, волк, ключевая плитка. Размер привязан к элементу, не к экрану. Не больше одного на экран,
+   не за длинным текстом, не как фон и не «для красоты»: ореол без повода не ставим, пятна друг на друга не наезжают.
+
+   <span class="halo-host">
+     <span class="halo halo-adult" aria-hidden="true"></span>   …элемент…
+   </span>
+
+   Тон: -school (персик), -adult (розовый), -paper (нейтральный, для разработки и общих страниц).
+   Цвета — токены --glow-school, --glow-adult (горизонт), --school, --adult (ореол, плотнее: он маленький) и --paper
+   из tokens/wai.tokens.json; значения в скобках — запасные. */
+
+.horizon-host, .halo-host { position: relative; isolation: isolate; }
+.halo-host { display: inline-block; }
+
+.horizon {
+  --horizon-c: var(--glow-school, rgba(250, 197, 129, .55));
+  position: absolute; left: 0; right: 0; top: 0; height: var(--horizon-h, 60%); z-index: -1; pointer-events: none;
+  background: linear-gradient(180deg, var(--horizon-c), color-mix(in srgb, var(--horizon-c) 36%, transparent) 45%, transparent);
+}
+.horizon-bottom { top: auto; bottom: 0; transform: scaleY(-1); }
+.horizon-school { --horizon-c: var(--glow-school, rgba(250, 197, 129, .55)); }
+.horizon-adult { --horizon-c: var(--glow-adult, rgba(237, 157, 196, .45)); }
+.horizon-paper { --horizon-c: var(--paper, #f0f0f0); }
+
+.halo {
+  --halo-c: color-mix(in srgb, var(--school, #fac581) 70%, transparent);
+  position: absolute; inset: var(--halo-inset, -32px -16%); z-index: -1; pointer-events: none; border-radius: 50%;
+  filter: blur(var(--halo-blur, 18px));
+  background: radial-gradient(closest-side, var(--halo-c), color-mix(in srgb, var(--halo-c) 45%, transparent) 55%, transparent);
+}
+.halo-school { --halo-c: color-mix(in srgb, var(--school, #fac581) 70%, transparent); }
+.halo-adult { --halo-c: color-mix(in srgb, var(--adult, #ed9dc4) 60%, transparent); }
+.halo-paper { --halo-c: var(--paper, #f0f0f0); }
+
+/* ---------- Устарело: облако из нескольких пятен ----------
+   Смесь цветов осталась только логотипу (packages/wai-design/logo). Классы ниже держат страницы,
+   которые ещё не переведены на горизонт и ореол; в новых блоках не использовать. */
+
+.glow-host { position: relative; isolation: isolate; overflow: hidden; }
+
+.glow {
+  --glow-1: var(--glow-school, rgba(250, 197, 129, .55));
+  --glow-2: var(--glow-adult, rgba(237, 157, 196, .45));
+  --glow-3: var(--glow-school-soft, rgba(250, 197, 129, .25));
+  --glow-1-at: 30% 28%;
+  --glow-2-at: 72% 70%;
+  --glow-3-at: 75% 22%;
+  position: absolute; inset: -20%; z-index: -1; pointer-events: none;
+  /* спад к краю плавный: без резкого обрыва на краю пятна не видно колец */
+  background:
+    radial-gradient(38% 42% at var(--glow-1-at), var(--glow-1), color-mix(in srgb, var(--glow-1) 70%, transparent) 18%, color-mix(in srgb, var(--glow-1) 38%, transparent) 36%, color-mix(in srgb, var(--glow-1) 14%, transparent) 52%, color-mix(in srgb, var(--glow-1) 3%, transparent) 64%, transparent 70%),
+    radial-gradient(34% 40% at var(--glow-2-at), var(--glow-2), color-mix(in srgb, var(--glow-2) 70%, transparent) 18%, color-mix(in srgb, var(--glow-2) 38%, transparent) 36%, color-mix(in srgb, var(--glow-2) 14%, transparent) 52%, color-mix(in srgb, var(--glow-2) 3%, transparent) 64%, transparent 70%),
+    radial-gradient(30% 30% at var(--glow-3-at), var(--glow-3), color-mix(in srgb, var(--glow-3) 70%, transparent) 18%, color-mix(in srgb, var(--glow-3) 38%, transparent) 36%, color-mix(in srgb, var(--glow-3) 14%, transparent) 52%, color-mix(in srgb, var(--glow-3) 3%, transparent) 64%, transparent 70%);
+  filter: blur(var(--glow-blur, 20px));
+}
+
+/* Тон: один цвет направления */
+.glow-school {
+  --glow-1: var(--glow-school, rgba(250, 197, 129, .55));
+  --glow-2: var(--glow-school, rgba(250, 197, 129, .55));
+  --glow-3: var(--glow-school-soft, rgba(250, 197, 129, .25));
+}
+.glow-adult {
+  --glow-1: var(--glow-adult, rgba(237, 157, 196, .45));
+  --glow-2: var(--glow-adult, rgba(237, 157, 196, .45));
+  --glow-3: var(--glow-adult-soft, rgba(237, 157, 196, .22));
+}
+
+/* Раскладка */
+.glow-top { --glow-1-at: 22% 16%; --glow-2-at: 80% 24%; --glow-3-at: 52% 2%; }
+.glow-bottom { --glow-1-at: 26% 86%; --glow-2-at: 76% 80%; --glow-3-at: 50% 100%; }
+
+/* Дрейф */
+.glow-drift { animation: wai-glow-drift var(--glow-drift, 18s) ease-in-out infinite alternate; }
+@keyframes wai-glow-drift { to { transform: translate3d(2%, -2%, 0) scale(1.04); } }
+@media (prefers-reduced-motion: reduce) { .glow-drift { animation: none; } }

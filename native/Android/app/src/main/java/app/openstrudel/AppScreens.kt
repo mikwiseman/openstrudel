@@ -23,11 +23,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import app.openstrudel.ui.components.BauspielCard
-import app.openstrudel.ui.components.BauspielSign
-import app.openstrudel.ui.components.BauspielSignKind
-import app.openstrudel.ui.theme.Bauspiel
-import app.openstrudel.ui.theme.LocalBauspielPalette
+import app.openstrudel.ui.components.WaiCard
+import app.openstrudel.ui.components.WaiPrimaryButton
+import app.openstrudel.ui.components.WaiSignKind
+import app.openstrudel.ui.components.WaiStatusSign
+import app.openstrudel.ui.theme.LocalWaiPalette
+import app.openstrudel.ui.theme.Wai
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -209,7 +210,7 @@ fun BackButton(back: () -> Unit) {
 
 @Composable
 fun Avatar(character: String, main: Boolean = false, size: Int = 48) {
-    val palette = LocalBauspielPalette.current
+    val palette = LocalWaiPalette.current
     val image =
         if (main) R.drawable.agent_main
         else
@@ -224,11 +225,11 @@ fun Avatar(character: String, main: Boolean = false, size: Int = 48) {
     Box(
         Modifier
             .size(size.dp)
-            .clip(RoundedCornerShape(Bauspiel.Radius.large))
-            .background(palette.soft),
+            .clip(RoundedCornerShape(if (main) (size * 0.28f).dp else Wai.Radius.m))
+            .background(if (main) palette.canvas else palette.paper),
         contentAlignment = Alignment.Center,
     ) {
-        AsyncImage(model = image, contentDescription = null, modifier = Modifier.size((size * 0.78f).dp))
+        AsyncImage(model = image, contentDescription = null, modifier = Modifier.size((size * if (main) 0.92f else 0.78f).dp))
     }
 }
 
@@ -311,12 +312,11 @@ private fun EmployeesScreen(model: HomeViewModel, state: AppState, open: (NavKey
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Button(
+                WaiPrimaryButton(
+                    text = "Подключить устройство",
                     onClick = { open(ConnectRoute) },
-                    modifier = Modifier.fillMaxWidth().padding(top = 32.dp).heightIn(min = 52.dp),
-                ) {
-                    Text("Подключить устройство")
-                }
+                    modifier = Modifier.fillMaxWidth().padding(top = 32.dp),
+                )
             }
         } else
             LazyColumn(
@@ -324,18 +324,18 @@ private fun EmployeesScreen(model: HomeViewModel, state: AppState, open: (NavKey
                 contentPadding = insets,
             ) {
                 item("projects-door") {
-                    val palette = LocalBauspielPalette.current
+                    val palette = LocalWaiPalette.current
                     val attention = state.projects.count { it.project.needsAttention }
                     val running = state.projects.count { it.project.isRunning }
-                    BauspielCard(
+                    WaiCard(
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp).clickable { open(ProjectsRoute) }
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Box(
-                                Modifier.size(40.dp).clip(RoundedCornerShape(Bauspiel.Radius.block)).background(palette.ink),
+                                Modifier.size(40.dp).clip(RoundedCornerShape(Wai.Radius.s)).background(palette.dark),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Icon(Icons.Rounded.Widgets, null, tint = palette.onInk)
+                                Icon(Icons.Rounded.Widgets, null, tint = palette.onDark)
                             }
                             Column(Modifier.weight(1f)) {
                                 Text("Проекты", style = MaterialTheme.typography.titleMedium, color = palette.ink)
@@ -347,12 +347,12 @@ private fun EmployeesScreen(model: HomeViewModel, state: AppState, open: (NavKey
                                         else -> "Изменить любой проект голосом"
                                     },
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = palette.grey,
+                                    color = palette.ink2,
                                 )
                             }
-                            if (attention > 0) BauspielSign(BauspielSignKind.NeedsYou, size = 14.dp)
-                            else if (running > 0) BauspielSign(BauspielSignKind.Working, size = 12.dp)
-                            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = palette.grey)
+                            if (attention > 0) WaiStatusSign(WaiSignKind.NeedsYou, size = 14.dp)
+                            else if (running > 0) WaiStatusSign(WaiSignKind.Working, size = 12.dp)
+                            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = palette.ink3)
                         }
                     }
                 }

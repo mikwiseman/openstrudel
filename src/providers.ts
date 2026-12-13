@@ -133,6 +133,7 @@ export function providerModels(info: ProviderInfo): ModelChoice[] {
 export function providerSummaries(store: Store): ProviderSummary[] {
   const used = [undefined, "main", ...store.listProfiles().map(p => p.id)].map(agent => resolveModelSelection(store, agent).provider);
   used.push(...store.listConversations().filter(c => c.modelSelection?.model).map(c => c.modelSelection!.provider));
+  for (const row of store.db.prepare("SELECT json_extract(value,'$.provider') provider FROM settings WHERE key GLOB 'models.chat.*' OR key='models.chatDefault'").all()) used.push(String(row.provider));
   const usedBy = (id: string) => used.filter(provider => provider === id).length;
   return [{ id: "chatgpt", name: "ChatGPT", auth: "signin", connected: chatgptSignedIn(store), keyHint: null, keysUrl: null, usedBy: usedBy("chatgpt") },
     ...providerInfos().map(p => {
@@ -197,8 +198,9 @@ export function disconnectProvider(store: Store, id: string): number {
   if (!providerInfo(id)) throw new HomeError("Провайдер не найден.", 404);
   let reset = Number(store.db.prepare("UPDATE employee_profiles SET provider=NULL,model=NULL,service_tier=NULL,reasoning_effort=NULL WHERE provider=?").run(id).changes);
   for (const conversation of store.listConversations()) if (conversation.modelSelection?.provider === id) {
-    saveConversationModelSelection(store,conversation.id,{provider:null,model:null,serviceTier:null}); reset++;
+    saveConversationModelSelection(store,conversation.id,{provider:null,model:null,serviceTier:null},false); reset++;
   }
+  reset += Number(store.db.prepare("DELETE FROM settings WHERE key GLOB 'models.chat.*' AND json_extract(value,'$.provider')=?").run(id).changes);
   for (const agent of [undefined, "main"]) if (readModelSelection(store, agent).provider === id) { saveModelSelection(store, { provider: null, model: null, serviceTier: agent ? null : "default" }, agent); reset++; }
   // Correspondence event runs on that provider return to the main chat's model (see correspondenceModel).
   for (const key of ["correspondence.model", "correspondence.triageModel"]) {

@@ -1,4 +1,4 @@
-import { createHash, randomBytes, X509Certificate } from "node:crypto";
+import { createHash, createPublicKey, randomBytes, verify, X509Certificate } from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { mkdir, readFile, access, chmod } from "node:fs/promises";
@@ -11,14 +11,15 @@ import type { AddressInfo } from "node:net";
 import type { Store } from "./store.js";
 import { isPeerRoute, readBody } from "./home-api.js";
 import { publicKeyPin } from "./home-transport.js";
+import { authenticatedReader, forgetReaderDevice, readerId, registerReader, sharedContent, sharingEnabled } from "./shared-access.js";
 import { sameOrigin, type WebAccess } from "./web-access.js";
 
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 /** Every connection link, the owner's own and a colleague's, lasts a day. */
 const INVITATION_LIFETIME = 86_400_000;
-type Options = { directory?: string; port?: number; host?: string; hostname?: string; advertisedPort?: number; now?: () => number };
-type Invitation = { id: string; hash: string; expires: number; owner: boolean; label?: string };
-type Client = { id: string; label?: string; pairedAt: string };
+type Options = { registry?: () => Record<string, { name?:string; repo:string }>; directory?: string; port?: number; host?: string; hostname?: string; advertisedPort?: number; now?: () => number };
+type Invitation = { reader?: string; id: string; hash: string; expires: number; owner: boolean; label?: string };
+type Client = { identity?: string; id: string; label?: string; pairedAt: string };
 /** A plain credential kept only to repeat a lost pairing response, by its invitation's key hash. */
 type Receipt = { nonce: string; token: string; expires: number; owner: boolean };
 
@@ -56,7 +57,7 @@ export class MobileAccess {
   async restore() {
     this.store.deleteSetting("mobile.pair_receipt");
     this.dropReceipts();
-    if (this.tokens().length || this.invitations().length || this.store.getSetting("home.endpoint") || this.store.getSetting("web.sessions")) await this.start();
+    if (process.env.OPENSTRUDEL_EMAIL_SIGNER || this.tokens().length || this.invitations().length || this.store.getSetting("home.endpoint") || this.store.getSetting("web.sessions")) await this.start();
   }
   async endpoint() {
     await this.start();
@@ -87,7 +88,7 @@ export class MobileAccess {
   }
 
   async revoke() {
-    for (const key of ["mobile.tokens", "mobile.owners", "mobile.clients", "mobile.invitations", "mobile.pair_receipt", "mobile.pair_receipts"]) this.store.deleteSetting(key);
+    for (const key of ["mobile.readers.v1", "mobile.tokens", "mobile.owners", "mobile.clients", "mobile.invitations", "mobile.pair_receipt", "mobile.pair_receipts"]) this.store.deleteSetting(key);
     if (!this.store.getSetting("home.endpoint") && !this.store.getSetting("web.sessions")) await this.close();
   }
   revokeClient(id: string): boolean {
@@ -117,6 +118,35 @@ export class MobileAccess {
   private clients(): Client[] { return JSON.parse(this.store.getSetting("mobile.clients") ?? "[]") as Client[]; }
   private invitations(): Invitation[] { return (JSON.parse(this.store.getSetting("mobile.invitations") ?? "[]") as Invitation[]).filter(i => i.expires > this.now()); }
   private saveInvitations(invitations: Invitation[]) { this.store.setSetting("mobile.invitations", JSON.stringify(invitations)); }
+
+  // Keep the worker allowlist stable across transfers. Each phone is still independently revocable.
+  projectIdentity(token: string): string | undefined {
+    const digest = hash(token);
+    if (!this.owners().includes(digest)) return;
+    const id = digest.slice(0,20);
+    return this.clients().find(client => client.id === id)?.identity ?? id;
+  }
+
+  // Only an explicitly trusted owner can issue an email invitation for this Home's TLS key.
+  private emailInvitation(key: string, proof: string | string[] | undefined, lookup = false): Invitation | undefined {
+    const signer = process.env.OPENSTRUDEL_EMAIL_SIGNER;
+    if (!signer || typeof proof !== "string" || !/^[a-f0-9]{64}$/.test(key)) return;
+    const parts = /^(\d{13})\.([A-Za-z0-9_-]{86})(?:\.([a-f0-9]{32}))?$/.exec(proof);
+    if (!parts) return;
+    const reader = parts[3];
+    if ((reader || lookup) && !sharingEnabled()) return;
+    const expires = Number(parts[1]);
+    if (expires <= this.now() || expires > this.now() + 210_000) return;
+    try {
+      const publicKey = createPublicKey({key: Buffer.from(signer, "base64"), format: "der", type: "spki"});
+      const purpose = lookup ? "lookup" : reader ? "reader-" + reader : "owner";
+      const message = Buffer.from(`openstrudel-${purpose}-v1:${this.keyFingerprint}:${expires}:${key}`);
+      if (publicKey.asymmetricKeyType !== "ed25519" || !verify(null, message, publicKey, Buffer.from(parts[2]!, "base64url"))) return;
+    } catch { return; }
+    const digest = hash(key);
+    return { id: digest.slice(0, 20), hash: digest, expires, reader, owner: !reader };
+  }
+
   /** Drops expired receipts and those `drop` matches, and returns the rest. */
   private dropReceipts(drop: (keyHash: string, receipt: Receipt) => boolean = () => false): Record<string, Receipt> {
     const all = Object.entries(JSON.parse(this.store.getSetting("mobile.pair_receipts") ?? "{}") as Record<string, Receipt>);
@@ -164,11 +194,16 @@ export class MobileAccess {
       // The Mini App validates its own Telegram signature and participant scope, never a Home session.
       if (["/check-in", "/check-in/", "/check-in/app.js", "/check-in/style.css", "/check-in/api"].includes(path)) { this.handle(req, res, false); return; }
       if (req.method === "GET" && /^\/oauth\/service\/[a-f0-9]{48}(?:\/[^/]+)?$/.test(path)) { this.handle(req, res, false); return; }
+      if (req.method === "GET" && (/^\/fonts\/Onest-[a-zA-Z-]+\.(woff2|ttf)$/.test(path) || /^\/lenses\/openstrudel(-bare|-reverse)?\.svg$/.test(path) || ["/wai-tokens.css", "/wai-glow.css", "/bauspiel-tokens.css"].includes(path))) { this.handle(req, res, false); return; }
       if (/^\/characters\/(coil|fold|knot|curl|wave|pillow)\.png$/.test(path) || ["/", "/agent-characters.js", "/home-settings.js", "/localization.js", "/localizations.json", "/manifest.webmanifest", "/strudel-cream.png", "/strudel-graphite.png", "/favicon.ico", "/auth/session", "/auth/logout"].includes(path)) { this.handle(req, res, false); return; }
       if (isPeerRoute(new URL(req.url ?? "/", "https://localhost").pathname)) { this.handle(req, res, false); return; }
       try { const session = this.web?.authenticate(req); if (session) { this.handle(req, res, session.owner); return; } }
       catch { res.writeHead(403).end('{"error":"Обновите страницу и повторите действие"}'); return; }
       const token = req.headers.authorization?.replace(/^Bearer /, "") ?? "";
+      if (req.method === "POST" && req.url === "/auth/member") {
+        if (!this.emailInvitation(token, req.headers["x-openstrudel-email-proof"], true)) { res.writeHead(401).end("{}"); return; }
+        res.end(JSON.stringify({ reader: readerId(this.store,token) })); return;
+      }
       if (req.method === "POST" && req.url === "/pair") {
         const nonce = req.headers["x-openstrudel-pair-id"];
         // The device may send its own name for the owner's list of connections.
@@ -177,9 +212,10 @@ export class MobileAccess {
         catch { res.writeHead(400).end('{"error":"Не удалось проверить подключение"}'); return; }
         if (nonce !== undefined && (typeof nonce !== "string" || !/^[a-zA-Z0-9-]{32,64}$/.test(nonce))) { res.writeHead(400).end('{"error":"Не удалось проверить подключение"}'); return; }
         const receipts = this.dropReceipts(), previous = receipts[hash(token)];
-        if (nonce && previous?.nonce === nonce && this.tokens().includes(hash(previous.token))) { res.end(JSON.stringify({ token: previous.token })); return; }
+        if (nonce && previous?.nonce === nonce && (this.tokens().includes(hash(previous.token)) || authenticatedReader(this.store,previous.token))) { res.end(JSON.stringify({ token: previous.token })); return; }
         if (this.store.getSetting("home.transfer")) { res.writeHead(409).end('{"error":"Сейчас меняется главное устройство. Создайте приглашение после завершения."}'); return; }
-        const invitation = this.invitations().find(i => i.hash === hash(token));
+        const email = this.emailInvitation(token, req.headers["x-openstrudel-email-proof"]);
+        const invitation = email ?? this.invitations().find(i => i.hash === hash(token));
         if (!invitation) {
           res.writeHead(401).end('{"error":"Ссылка устарела или уже использована. Попросите новую."}'); return;
         }
@@ -187,10 +223,26 @@ export class MobileAccess {
         const label = invitation.label ?? name;
         this.store.db.exec("BEGIN IMMEDIATE");
         try {
-          this.store.setSetting("mobile.tokens", JSON.stringify([...this.tokens(), hash(credential)]));
-          if (invitation.owner) this.store.setSetting("mobile.owners", JSON.stringify([...this.owners(), hash(credential)]));
-          this.store.setSetting("mobile.clients", JSON.stringify([...this.clients(), { id: hash(credential).slice(0, 20), ...(label ? { label } : {}), pairedAt: new Date(this.now()).toISOString() }]));
-          this.saveInvitations(this.invitations().filter(i => i.id !== invitation.id));
+          if (email) {
+            // Keep the spent key until expiry even after a successful request clears the retry receipt.
+            const used: Record<string, number> = JSON.parse(this.store.getSetting("mobile.used_email_keys") ?? "{}");
+            if (used[email.hash]) {
+              this.store.db.exec("ROLLBACK");
+              res.writeHead(401).end('{"error":"Ссылка уже использована."}'); return;
+            }
+            for (const [digest, expires] of Object.entries(used)) if (expires <= this.now()) delete used[digest];
+            used[email.hash] = email.expires;
+            this.store.setSetting("mobile.used_email_keys", JSON.stringify(used));
+          }
+          if (invitation.reader) {
+            registerReader(this.store, invitation.reader, credential);
+          } else {
+            this.store.setSetting("mobile.tokens", JSON.stringify([...this.tokens(), hash(credential)]));
+            if (invitation.owner) this.store.setSetting("mobile.owners", JSON.stringify([...this.owners(), hash(credential)]));
+            const identity = email ? "email-owner-" + hash(process.env.OPENSTRUDEL_EMAIL_SIGNER!).slice(0,20) : undefined;
+            this.store.setSetting("mobile.clients", JSON.stringify([...this.clients(), { id: hash(credential).slice(0, 20), identity, ...(label ? { label } : {}), pairedAt: new Date(this.now()).toISOString() }]));
+          }
+          if (!email) this.saveInvitations(this.invitations().filter(i => i.id !== invitation.id));
           // The plain credential is kept only briefly, to repeat a lost response.
           if (nonce) this.store.setSetting("mobile.pair_receipts", JSON.stringify({ ...receipts, [hash(token)]: { nonce, token: credential, expires: Math.min(invitation.expires, this.now() + 300_000), owner: invitation.owner } }));
           this.store.db.exec("COMMIT");
@@ -198,6 +250,20 @@ export class MobileAccess {
         res.end(JSON.stringify({ token: credential })); return;
       }
       if (!token || !this.tokens().includes(hash(token))) {
+        const reader = authenticatedReader(this.store,token);
+        if (reader) {
+          this.dropReceipts((_, receipt) => receipt.token === token);
+          if (req.method === "GET" && path === "/health") { res.end('{"ok":true,"sharedVersion":1,"deviceLogoutVersion":1}'); return; }
+          if (req.method === "GET" && path === "/v1/shared") {
+            try { res.end(JSON.stringify(sharedContent(this.store,reader,this.options.registry?.() ?? {}))); }
+            catch { res.writeHead(503).end("{}"); }
+            return;
+          }
+          if (req.method === "POST" && path === "/auth/device/logout") {
+            forgetReaderDevice(this.store,token); res.end('{"ok":true}'); return;
+          }
+          res.writeHead(403).end('{"error":"This connection is read-only."}'); return;
+        }
         res.writeHead(401).end('{"error":"Это устройство отключено. Подключитесь заново по новой ссылке."}'); return;
       }
       // The device holds its credential now, so its lost-response copy is no longer needed.

@@ -141,6 +141,7 @@ final class HomeClient: ObservableObject, Identifiable {
     private var managementChecked = -1
     @Published private(set) var mobileInvitation: MobileInvitation?
     @Published private(set) var mobileConnections = 0
+    @Published private(set) var canShareByEmail = false
     @Published private(set) var mobileClients: [MobileClient] = []
     @Published private(set) var waitingInvitations: [WaitingInvitation] = []
     @Published private(set) var canManageConnections = false
@@ -320,7 +321,6 @@ final class HomeClient: ObservableObject, Identifiable {
             } else {
                 // Keep the destination for drafts, but no request may use it
                 // until its saved credential and certificate are available.
-                if !connectionNeedsUnlock { baseURLString = "" }
                 connectionNeedsPairing = true
                 homeUnreachable = true
             }
@@ -357,7 +357,7 @@ final class HomeClient: ObservableObject, Identifiable {
     var isConnecting: Bool { health == nil && (connectionState == .connecting || isStartingLocalHome) }
 
     var isConfigured: Bool {
-        guard !connectionNeedsUnlock else { return false }
+        guard !connectionNeedsUnlock, !connectionNeedsPairing || isLocalConnection || (hasToken && session !== URLSession.shared) else { return false }
         guard let url = URL(string: normalizedBaseURL) else { return false }
         return ["http", "https"].contains(url.scheme) && url.host != nil
     }
@@ -503,7 +503,7 @@ final class HomeClient: ObservableObject, Identifiable {
         catch { errorMessage = error.localizedDescription }
     }
 
-    func connectToMac(_ pairing: MacPairing) async -> Bool {
+    func connectToMac(_ pairing: MacPairing, emailProof: String? = nil) async -> Bool {
         guard !isPairing, acceptsOperations else { return false }
         isPairing = true
         pairingError = nil
@@ -518,9 +518,15 @@ final class HomeClient: ObservableObject, Identifiable {
             request.httpMethod = "POST"
             request.setValue("Bearer " + pairing.key, forHTTPHeaderField: "Authorization")
             request.setValue(attempt, forHTTPHeaderField: "X-OpenStrudel-Pair-Id")
+            if let emailProof { request.setValue(emailProof, forHTTPHeaderField: "X-OpenStrudel-Email-Proof") }
             // The owner sees this name in the list of connected devices.
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            request.httpBody = try JSONEncoder().encode(["name": Self.deviceName])
+            #if targetEnvironment(simulator)
+            let label = emailProof == nil ? Self.deviceName : "OpenStrudel iOS Simulator"
+            #else
+            let label = Self.deviceName
+            #endif
+            request.httpBody = try JSONEncoder().encode(["name": label])
             request.timeoutInterval = 20
             let (data, response) = try await pairedSession.data(for: request)
             guard let response = response as? HTTPURLResponse else { throw HomeClientError.invalidResponse }
@@ -534,7 +540,13 @@ final class HomeClient: ObservableObject, Identifiable {
             try installConnection(connection, using: pairedSession)
             removeCredential(account: attemptKey)
             pendingPairing = nil
-            await load(quiet: true)
+            if emailProof != nil {
+                // Both credentials are saved before account limits or history can slow the next Home.
+                connectionState = .connecting
+                Task { await load(quiet: true) }
+            } else {
+                await load(quiet: true)
+            }
             // The invitation was consumed successfully. A temporary load failure
             // must retry with the saved credential, not redeem the invitation again.
             return true
@@ -686,7 +698,7 @@ final class HomeClient: ObservableObject, Identifiable {
         hasOpenedConversation = false; checkingAccountScope = nil
         errorMessage = nil; syncError = nil; homeUnreachable = false
         connectionNeedsPairing = false; connectionNeedsUnlock = false; isLoading = false
-        canManageConnections = false; mobileConnections = 0; mobileClients = []; waitingInvitations = []; mobileInvitation = nil
+        canShareByEmail = false; canManageConnections = false; mobileConnections = 0; mobileClients = []; waitingInvitations = []; mobileInvitation = nil
     }
 
     /// A new colleague link replaces the one on screen; links already sent stay valid.
@@ -702,10 +714,11 @@ final class HomeClient: ObservableObject, Identifiable {
 
     /// Whether the Home answered. Only its refusal or an expired credential takes owner rights away.
     @discardableResult func refreshMobileStatus() async -> Bool {
-        struct Status: Decodable { let connections: Int; let clients: [MobileClient]?; let invitations: [WaitingInvitation]?; let timezoneVersion: Int?; let timezone: String? }
+        struct Status: Decodable { let connections: Int; let clients: [MobileClient]?; let invitations: [WaitingInvitation]?; let timezoneVersion: Int?; let timezone: String?; let sharingVersion: Int? }
         var refusal: Int?
         do {
             let status = try decoder.decode(Status.self, from: try await requestData("/v1/mobile", refused: { refusal = $0 }))
+            canShareByEmail = status.sharingVersion == 1
             mobileConnections = status.connections
             let clients = supportsColleagueInvites ? status.clients ?? [] : []
             if mobileClients != clients { mobileClients = clients }
@@ -729,7 +742,7 @@ final class HomeClient: ObservableObject, Identifiable {
             // A timeout or failure is no answer: the last one stands and the next load asks again.
             guard refusal == 403 else { return false }
         }
-        canManageConnections = false; mobileClients = []; waitingInvitations = []
+        canShareByEmail = false; canManageConnections = false; mobileClients = []; waitingInvitations = []
         return true
     }
 
@@ -787,6 +800,13 @@ final class HomeClient: ObservableObject, Identifiable {
             let loadedHealth = try await healthRequest
             let catalogueLoaded = await catalogue
             guard generation == connectionGeneration else { return }
+            if loadedHealth.sharedVersion == 1 {
+                health = loadedHealth
+                connectionState = .connected
+                homeUnreachable = false
+                connectionNeedsPairing = false
+                return
+            }
             if !connectionNeedsPairing { health = loadedHealth }
             if let homeId = loadedHealth.homeId { defaults.set(homeId, forKey: "openstrudel.catalogueIdentity") }
             await refreshDevicePresence(generation: generation)
@@ -824,7 +844,7 @@ final class HomeClient: ObservableObject, Identifiable {
     /// visible when a host is offline. No polling result may resurrect a local
     /// deletion or overwrite a newly created employee.
     @discardableResult func refreshCatalogue(refreshPresence: Bool = true, reachabilityCheck: Int? = nil) async -> Bool? {
-        guard acceptsOperations, isConfigured, !isSignedOut, refreshingCatalogue == nil else { return nil }
+        guard health?.sharedVersion != 1, acceptsOperations, isConfigured, !isSignedOut, refreshingCatalogue == nil else { return nil }
         let generation = connectionGeneration, catalogue = catalogueGeneration, telegramRead = telegramGeneration
         let reachability = reachabilityCheck ?? nextReachabilityCheck()
         refreshingCatalogue = generation

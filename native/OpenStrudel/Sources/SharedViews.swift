@@ -195,9 +195,9 @@ extension View {
         #endif
     }
 
-    /// The one primary action of a screen: a crisp Bauspiel ink block.
+    /// The one primary action of a screen: a WAI ink pill button.
     func inkButton() -> some View {
-        buttonStyle(.bauspielInk)
+        buttonStyle(.waiPrimary)
     }
 }
 
@@ -211,15 +211,10 @@ extension HomeClient {
 }
 
 struct OpenStrudelMark: View {
-    @Environment(\.colorScheme) private var appearance
     let size: CGFloat
 
     var body: some View {
-        Image(appearance == .dark ? "DockGraphite" : "DockCream")
-            .resizable()
-            .scaledToFit()
-            .frame(width: size, height: size)
-            .accessibilityHidden(true)
+        OpenStrudelLensesMark(size: size, plated: true)
     }
 }
 

@@ -54,36 +54,44 @@ struct ComposerLayoutTests {
     }
 
     @Test func linesMatchTheTranscriptLeading() {
-        // SwiftUI renders 15-pt reading text as 19-pt lines 22 apart (15/22).
+        // Onest 15 pt renders at its metric line height (20 pt) plus readingLineSpacing (3 pt) per extra line.
         let editor = readingEditor()
-        #expect(ComposerTextField.fittingSize(for: editor, width: 320).height == 19)
+        let font = ComposerTextField.readingFont(in: EnvironmentValues().fontResolutionContext)
+        let line = ComposerTextField.lineHeight(for: font)
+        let step = line + AppTypography.readingLineSpacing
+        #expect(ComposerTextField.fittingSize(for: editor, width: 320).height == line)
         editor.string = "One"
-        #expect(ComposerTextField.fittingSize(for: editor, width: 320).height == 19)
+        #expect(ComposerTextField.fittingSize(for: editor, width: 320).height == line)
         editor.string = "One\nTwo"
-        #expect(ComposerTextField.fittingSize(for: editor, width: 320).height == 41)
+        #expect(ComposerTextField.fittingSize(for: editor, width: 320).height == line + step)
         editor.string = Array(repeating: "line", count: 8).joined(separator: "\n")
-        #expect(ComposerTextField.fittingSize(for: editor, width: 320).height == 173)
+        #expect(ComposerTextField.fittingSize(for: editor, width: 320).height == line + 7 * step)
     }
 
     @Test func growsToEightLinesThenScrolls() {
         let editor = readingEditor("A longer draft. Ещё одна строка. שלום עולם. Une autre phrase. Un mensaje más.")
+        let font = ComposerTextField.readingFont(in: EnvironmentValues().fontResolutionContext)
+        let line = ComposerTextField.lineHeight(for: font)
+        let maxHeight = line + 7 * (line + AppTypography.readingLineSpacing)
         let narrow = ComposerTextField.fittingSize(for: editor, width: 140)
         let wide = ComposerTextField.fittingSize(for: editor, width: 760)
         #expect(narrow.height > wide.height)
-        #expect(narrow.height <= 173)
+        #expect(narrow.height <= maxHeight)
         editor.string = Array(repeating: "line", count: 9).joined(separator: "\n")
-        #expect(ComposerTextField.fittingSize(for: editor, width: 140).height == 173)
+        #expect(ComposerTextField.fittingSize(for: editor, width: 140).height == maxHeight)
         editor.string = Array(repeating: "line", count: 100).joined(separator: "\n")
-        #expect(ComposerTextField.fittingSize(for: editor, width: 140).height == 173)
+        #expect(ComposerTextField.fittingSize(for: editor, width: 140).height == maxHeight)
         editor.string = ""
-        #expect(ComposerTextField.fittingSize(for: editor, width: 140).height == 19)
+        #expect(ComposerTextField.fittingSize(for: editor, width: 140).height == line)
     }
 
     @Test func measuresTheBlankLineAndBoundsWidthProposals() {
         let editor = readingEditor("First line")
+        let font = ComposerTextField.readingFont(in: EnvironmentValues().fontResolutionContext)
+        let step = ComposerTextField.lineHeight(for: font) + AppTypography.readingLineSpacing
         let first = ComposerTextField.fittingSize(for: editor, width: 320)
         editor.string += "\n"
-        #expect(ComposerTextField.fittingSize(for: editor, width: 320).height == first.height + 22)
+        #expect(ComposerTextField.fittingSize(for: editor, width: 320).height == first.height + step)
         #expect(ComposerTextField.fittingSize(for: editor, width: 0).width == 1)
         #expect(ComposerTextField.fittingSize(for: editor, width: .infinity).width == 400)
         #expect(ComposerTextField.fittingSize(for: editor, width: .nan).width == 400)

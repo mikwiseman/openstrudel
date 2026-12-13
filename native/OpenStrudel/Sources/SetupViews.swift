@@ -41,9 +41,9 @@ extension EnvironmentValues {
 }
 
 extension View {
-    /// The one prominent action of a screen: a crisp flat Bauspiel ink block.
+    /// The one prominent action of a screen: a WAI dark ink pill button.
     func primaryAction() -> some View {
-        buttonStyle(.bauspielInkWide)
+        buttonStyle(.waiPrimaryWide)
             #if os(macOS)
             .keyboardShortcut(.defaultAction)
             #endif

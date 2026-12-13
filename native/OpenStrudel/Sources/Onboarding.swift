@@ -45,6 +45,7 @@ struct WelcomePage<Content: View, Actions: View>: View {
             }
         }
         // The language menu belongs to the welcome screens only, never to the workspace.
+        .background { WAIHorizon(tone: .paper, edge: .top, height: 0.45).ignoresSafeArea() }
         .overlay(alignment: .topTrailing) { if languageMenu { LanguagePicker().padding(OnboardingLayout.margin) } }
         // Actions choose their own ink; glass inside shared cards stays clear.
         .tint(nil)
@@ -188,7 +189,9 @@ struct WelcomeHeader: View {
 
     var body: some View {
         VStack(spacing: 24) {
-            ToneAvatar(appearance: nil, size: AvatarSize.hero + 16)
+            OpenStrudelLensesMark(size: AvatarSize.hero, plated: true)
+                .waiShadow(WAI.Shadows.card)
+                .background { WAIHalo(tone: .school) }
             BalancedLines {
                 Text(title)
                     .font(AppTypography.display).displayTracking()

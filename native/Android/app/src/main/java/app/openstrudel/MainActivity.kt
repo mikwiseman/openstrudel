@@ -7,7 +7,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.lifecycle.lifecycleScope
-import app.openstrudel.ui.theme.BauspielTheme
+import app.openstrudel.ui.theme.WaiTheme
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -18,7 +18,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         if (savedInstanceState == null) intent?.dataString?.let(model::inspectLink)
         setContent {
-            BauspielTheme { OpenStrudelApp(model) }
+            WaiTheme { OpenStrudelApp(model) }
         }
     }
 

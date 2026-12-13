@@ -1,0 +1,256 @@
+import SwiftUI
+
+/// The owner edits grants for one Home. A device never supplies its own scope.
+private struct SharingOptions: Decodable {
+    struct Choice: Decodable, Identifiable {
+        let id, name: String
+        let repo: String?
+    }
+    struct Person: Decodable, Identifiable {
+        let id, email: String
+        let news, projects: [String]
+        let devices: Int
+    }
+    let news, projects: [Choice]
+    let members: [Person]
+}
+
+struct PeopleView: View {
+    @EnvironmentObject private var client: HomeClient
+    @Environment(\.dismiss) private var dismiss
+    @State private var options: SharingOptions?
+    @State private var problem: String?
+    @State private var editing = false
+    @State private var person: SharingOptions.Person?
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if let options {
+                    List {
+                        Section {
+                            Button {
+                                person = nil
+                                editing = true
+                            } label: { Label(L("Add a person"), systemImage: "person.badge.plus") }
+                            .accessibilityIdentifier("addPerson")
+                            ForEach(options.members) { member in
+                                Button {
+                                    person = member
+                                    editing = true
+                                } label: {
+                                    VStack(alignment: .leading, spacing: 5) {
+                                        Text(member.email).wai(WAI.Typography.body)
+                                        Text(member.devices == 0 ? L("Waiting for sign-in") : L("Signed in"))
+                                            .wai(WAI.Typography.caption).foregroundStyle(WAI.Palette.ink2)
+                                    }
+                                }
+                            }
+                        } header: {
+                            Text(client.displayName)
+                        } footer: {
+                            Text(L("People sign in with their own email. Only the items you choose here are visible."))
+                        }
+                    }
+                    .navigationDestination(isPresented: $editing) {
+                        ShareSelection(options: options, person: person) { self.options = $0 }
+                    }
+                } else if let problem {
+                    ContentUnavailableView {
+                        Label(L("Couldn’t load access"), systemImage: "person.crop.circle.badge.exclamationmark")
+                    } description: { Text(problem) } actions: {
+                        Button(L("Повторить")) { Task { await load() } }
+                    }
+                } else { ProgressView() }
+            }
+            .navigationTitle(L("People"))
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button(L("Готово")) { dismiss() } } }
+            .task { await load() }
+        }
+        #if os(macOS)
+        .frame(minWidth: 480, minHeight: 540)
+        #endif
+    }
+
+    private func load() async {
+        do { options = try await client.management("/v1/mobile/members") }
+        catch { problem = error.localizedDescription }
+    }
+}
+
+private struct ShareSelection: View {
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var client: HomeClient
+    let options: SharingOptions
+    let person: SharingOptions.Person?
+    let saved: (SharingOptions) -> Void
+    @State private var email = ""
+    @State private var news = Set<String>()
+    @State private var projects = Set<String>()
+    @State private var query = ""
+    @State private var busy = false
+    @State private var problem: String?
+    @State private var confirmRemoval = false
+
+    private var filtered: [SharingOptions.Choice] {
+        options.projects.filter { query.isEmpty || ($0.name + " " + ($0.repo ?? "")).localizedCaseInsensitiveContains(query) }
+    }
+    private var address: String { email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+    private var valid: Bool {
+        !busy && address.contains("@") && !address.contains(" ") && (!news.isEmpty || !projects.isEmpty)
+    }
+
+    var body: some View {
+        List {
+            Section {
+                TextField(L("Email address"), text: $email)
+                    #if os(iOS)
+                    .textInputAutocapitalization(.never).keyboardType(.emailAddress).textContentType(.emailAddress)
+                    #endif
+                    .autocorrectionDisabled().disabled(person != nil)
+                    .accessibilityIdentifier("memberEmail")
+            } header: { Text(client.displayName) } footer: {
+                Text(L("Read only. Chats, files, payments and deployment controls stay private."))
+            }
+            if !options.news.isEmpty {
+                Section(L("Published news")) {
+                    ForEach(options.news) { item in choice(item, in: $news) }
+                }
+            }
+            if let person {
+                Section {
+                    Button(L("Remove access"), role: .destructive) { confirmRemoval = true }
+                        .confirmationDialog(L("Remove access for \(person.email) on every device?"), isPresented: $confirmRemoval) {
+                            Button(L("Remove access"), role: .destructive) { save(remove: person.id) }
+                        }
+                }
+            }
+            if !options.projects.isEmpty {
+                Section(L("Project status")) {
+                    TextField(L("Find a project"), text: $query).autocorrectionDisabled()
+                    ForEach(filtered) { item in choice(item, in: $projects) }
+                }
+            }
+        }
+        .navigationTitle(person == nil ? L("Add a person") : L("Edit access"))
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button(L("Сохранить")) { save() }.disabled(!valid).accessibilityIdentifier("savePerson")
+            }
+        }
+        .safeAreaInset(edge: .bottom) {
+            VStack(alignment: .leading, spacing: 6) {
+                if let problem { Text(problem).foregroundStyle(AppTheme.warning) }
+                Text(L("Selected • \(news.count + projects.count)")).wai(WAI.Typography.chip)
+                Text((options.news.filter { news.contains($0.id) } + options.projects.filter { projects.contains($0.id) })
+                    .map(\.name).joined(separator: " · ")).lineLimit(3).wai(WAI.Typography.caption)
+            }.frame(maxWidth: .infinity, alignment: .leading).padding().background(.bar)
+        }
+        .onAppear {
+            if let person { email = person.email; projects = Set(person.projects); news = Set(person.news) }
+        }
+    }
+
+    private func choice(_ item: SharingOptions.Choice, in selection: Binding<Set<String>>) -> some View {
+        Button {
+            if !selection.wrappedValue.insert(item.id).inserted { selection.wrappedValue.remove(item.id) }
+        } label: {
+            HStack {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(item.name).wai(WAI.Typography.body)
+                    if let repo = item.repo { Text(repo).wai(WAI.Typography.caption).foregroundStyle(WAI.Palette.ink2) }
+                }
+                Spacer()
+                Image(systemName: selection.wrappedValue.contains(item.id) ? "checkmark.circle.fill" : "circle")
+            }.frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selection.wrappedValue.contains(item.id) ? .isSelected : [])
+    }
+
+    private func save(remove: String? = nil) {
+        guard !busy else { return }
+        if person == nil && options.members.contains(where: { $0.email == address }) {
+            problem = L("This person already has access. Edit their entry in People.")
+            return
+        }
+        busy = true
+        Task {
+            defer { busy = false }
+            do {
+                let payload: [String: Any] = ["email": address, "projects": projects.sorted(), "news": news.sorted()]
+                let result: SharingOptions = try await client.management("/v1/mobile/members" + (remove.map { "/" + $0 } ?? ""),
+                    method: remove == nil ? "POST" : "DELETE", payload: remove == nil ? payload : nil)
+                saved(result)
+                dismiss()
+            } catch { problem = error.localizedDescription }
+        }
+    }
+}
+
+/// Read-only sessions have no general Home API. Their data lives only in this view.
+struct SharedHomeView: View {
+    private struct Feed: Decodable {
+        struct Project: Decodable, Identifiable { let id, name: String; let state: String? }
+        struct Story: Decodable, Identifiable { let id, title, summary, body, section: String }
+        let projects: [Project]
+        let stories: [Story]
+    }
+    @EnvironmentObject private var client: HomeClient
+    @EnvironmentObject private var library: DeviceLibrary
+    @Environment(\.scenePhase) private var phase
+    @State private var feed: Feed?
+    @State private var problem: String?
+    @State private var opened: String?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if let feed {
+                    if !feed.projects.isEmpty {
+                        Section(L("Project status")) {
+                            ForEach(feed.projects) { project in
+                                LabeledContent(project.name, value: project.state?.replacingOccurrences(of: "_", with: " ") ?? L("No runs yet"))
+                            }
+                        }
+                    }
+                    if !feed.stories.isEmpty {
+                        Section(L("Published news")) {
+                            ForEach(feed.stories) { story in
+                                Button { opened = opened == story.id ? nil : story.id } label: {
+                                    VStack(alignment: .leading, spacing: 8) {
+                                        Text(story.section).wai(WAI.Typography.caption).foregroundStyle(WAI.Palette.ink2)
+                                        Text(story.title).wai(WAI.Typography.h3)
+                                        Text(opened == story.id ? story.body : story.summary).wai(WAI.Typography.body)
+                                    }.padding(.vertical, 8)
+                                }.buttonStyle(.plain)
+                            }
+                        }
+                    }
+                } else if let problem {
+                    Text(problem)
+                    Button(L("Повторить")) { Task { await refresh() } }
+                } else { ProgressView() }
+            }
+            .navigationTitle(client.displayName)
+            .toolbar {
+                Button(L("Sign out")) { Task { await library.removeConnection(client) } }
+            }
+            .refreshable { await refresh() }
+            .task(id: phase) {
+                guard phase == .active else { feed = nil; return }
+                while !Task.isCancelled {
+                    await refresh()
+                    try? await Task.sleep(for: .seconds(30))
+                }
+            }
+        }
+    }
+
+    private func refresh() async {
+        do {
+            let result: Feed = try await client.management("/v1/shared")
+            if !Task.isCancelled { feed = result }
+        } catch { feed = nil; problem = error.localizedDescription }
+    }
+}

@@ -9,7 +9,7 @@ import { cardKinds, correspondenceActions } from "./cards.js";
 import { assertManagedEmployee, homeManagementTools } from "./home-management.js";
 import { MAX_SPEECH_TEXT, generateSpeech, isSpeechFile, speechSettings, transcribeRecording } from "./speech.js";
 import { deskConversation, editionTool, newsChat, publishEdition, publishStory, readNews, storyTool } from "./news.js";
-import { deliverEdition, deliverStory } from "./news-telegram.js";
+import { deliverEdition, deliverStory, onlyStoryDelivery } from "./news-telegram.js";
 import { contextSummary } from "./message-context.js";
 import { documentSigningTools } from "./document-signing.js";
 import { aigidTools } from "./aigid-testflight.js";
@@ -45,7 +45,7 @@ export function employeeTools(store: Store, engine: CodexEngine, interactions: I
   const privateSources = context.files ? privateSourceTools(store, context.files.root, context) : undefined;
   const manageable = (id: string) => { try { assertNativeAccess(store,id); return true; } catch { return false; } };
   const definitions = [
-    ...telegram.definitions,
+    ...telegram.definitions.filter(t => t.name !== "send_telegram_message" || !context.scheduled || !onlyStoryDelivery(store, context.conversationId)),
     ...signing.definitions,
     ...(github?.definitions ?? []),
     ...aigid.definitions,

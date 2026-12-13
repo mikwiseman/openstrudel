@@ -112,7 +112,7 @@ struct NeedCardView: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Bauspiel.Palette.page, in: RoundedRectangle(cornerRadius: Bauspiel.Radius.block, style: .continuous))
+        .background(WAI.Palette.paper, in: RoundedRectangle(cornerRadius: WAI.Radius.m, style: .continuous))
         .accessibilityIdentifier("needDraft")
     }
 
@@ -126,7 +126,7 @@ struct NeedCardView: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Bauspiel.Palette.page, in: RoundedRectangle(cornerRadius: Bauspiel.Radius.block, style: .continuous))
+        .background(WAI.Palette.paper, in: RoundedRectangle(cornerRadius: WAI.Radius.m, style: .continuous))
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("needGlimpse")
@@ -189,18 +189,18 @@ struct NeedCardView: View {
         let send = { guard ready else { return }; act(card, action, words) }
         return HStack(alignment: .bottom, spacing: 8) {
             TextField(action.label, text: $words, axis: .vertical).textFieldStyle(.plain).font(AppTypography.interface).lineLimit(1...4)
-                .padding(.horizontal, 12).padding(.vertical, 9).frame(minHeight: 40)
-                .background(Bauspiel.Palette.page, in: RoundedRectangle(cornerRadius: Bauspiel.Radius.block, style: .continuous))
-                .overlay(alignment: .bottom) {
-                    Rectangle().fill(typing ? Bauspiel.Palette.ink : Bauspiel.Palette.grey)
-                        .frame(height: typing ? Bauspiel.Line.fieldFocus : Bauspiel.Line.field)
+                .padding(.horizontal, 14).padding(.vertical, 9).frame(minHeight: 40)
+                .background(WAI.Palette.canvas, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 20, style: .continuous)
+                        .strokeBorder(typing ? WAI.Palette.ink : WAI.Palette.ring, lineWidth: typing ? 1.5 : 1)
                 }
                 .focused($typing).onSubmit(send)
                 .accessibilityIdentifier("needWords")
             Button(action: send) {
-                Image(systemName: "arrow.up").font(.system(size: 15, weight: .bold)).foregroundStyle(Bauspiel.Palette.onInk)
-                    .frame(width: 36, height: 36).background(Bauspiel.Palette.ink.opacity(ready ? 1 : 0.3), in: RoundedRectangle(cornerRadius: Bauspiel.Radius.block, style: .continuous))
-                    .frame(minWidth: 40, minHeight: 40).contentShape(Rectangle())
+                Image(systemName: "arrow.up").font(.system(size: 14, weight: .semibold)).foregroundStyle(WAI.Palette.onDark)
+                    .frame(width: 36, height: 36).background(WAI.Palette.ink.opacity(ready ? 1 : 0.3), in: Circle())
+                    .frame(minWidth: 40, minHeight: 40).contentShape(Circle())
             }
             .buttonStyle(.plain).disabled(!ready)
             .accessibilityLabel(L("Отправить")).accessibilityIdentifier("needSendWords")
@@ -295,15 +295,15 @@ struct HomeNeeds: View {
         .sensoryFeedback(trigger: cards.count) { old, new in new < old ? .success : nil }
     }
 
-    /// «Ждёт вас · 3» with Bauspiel's yellow needsYou triangle. It opens the whole list.
+    /// «Ждёт вас · 3» with WAI warm peach indicator. Opens the full list.
     private var count: some View {
         Button { open(nil) } label: {
             HStack(spacing: 7) {
-                BauspielSign(kind: .needsYou, size: 14)
-                Text(verbatim: L("Ждёт вас") + (cards.count > 1 ? " · " + cards.count.formatted() : "")).foregroundStyle(Bauspiel.Palette.ink)
+                WAIStatusSign(kind: .needsYou, size: 15)
+                Text(verbatim: L("Ждёт вас") + (cards.count > 1 ? " · " + cards.count.formatted() : "")).foregroundStyle(WAI.Palette.ink)
                     .contentTransition(.numericText(value: Double(cards.count)))
             }
-            .bauspiel(Bauspiel.Typography.label)
+            .wai(WAI.Typography.rowTitle)
             .frame(minHeight: split ? 28 : 32, alignment: .center).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -312,14 +312,13 @@ struct HomeNeeds: View {
         .accessibilityAddTraits(.isHeader)
     }
 
-    /// The first card, whole, with flat Bauhaus stacked plates under it (zero shadows).
+    /// The first card, whole, with soft WAI stacked cards under it.
     private func card(_ first: NeedCard) -> some View {
         NeedCardView(card: first, lead: true, read: { open(first) }, act: act)
             .background(alignment: .bottom) {
-                // Two more cards at most are hinted; the count says how many there are.
                 ForEach(1..<min(cards.count, 3), id: \.self) { depth in
                     RoundedRectangle(cornerRadius: Radius.cardTile, style: .continuous)
-                        .fill(depth == 1 ? Bauspiel.Palette.soft2 : Bauspiel.Palette.soft3)
+                        .fill(depth == 1 ? WAI.Palette.paper : WAI.Palette.tile)
                         .frame(height: 36)
                         .padding(.horizontal, CGFloat(depth) * 10).offset(y: CGFloat(depth) * 6)
                 }

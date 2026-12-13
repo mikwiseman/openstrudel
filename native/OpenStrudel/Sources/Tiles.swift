@@ -5,14 +5,14 @@ import SwiftUI
 /// is plain. They press with a spring and never use glass: glass is for controls.
 enum TileMetrics {
     #if os(macOS)
-    static let side: CGFloat = 126
-    static let radius: CGFloat = Bauspiel.Radius.large
-    static let padding: CGFloat = 14
-    static let gap: CGFloat = 10
-    #else
-    static let side: CGFloat = 150
-    static let radius: CGFloat = Bauspiel.Radius.large
+    static let side: CGFloat = 132
+    static let radius: CGFloat = WAI.Radius.xl
     static let padding: CGFloat = 16
+    static let gap: CGFloat = 12
+    #else
+    static let side: CGFloat = 156
+    static let radius: CGFloat = WAI.Radius.xl
+    static let padding: CGFloat = 18
     static let gap: CGFloat = 12
     #endif
 
@@ -45,10 +45,10 @@ struct FittedTitle: View {
     var body: some View {
         FirstFit(lines: lines) {
             ForEach(Array(sizes.enumerated()), id: \.offset) { index, size in
-                Text(text).font(.custom(Bauspiel.Typography.labelFace, size: size)).tracking(tracking).lineSpacing(-1).multilineTextAlignment(.leading)
+                Text(text).font(WAI.Typography.font(size, weight: .medium)).tracking(tracking).lineSpacing(-1).multilineTextAlignment(.leading)
             }
             // The last resort: the smallest size, cut only when it must be.
-            Text(text).font(.custom(Bauspiel.Typography.labelFace, size: sizes.last ?? 12)).tracking(tracking).lineSpacing(-1)
+            Text(text).font(WAI.Typography.font(sizes.last ?? 12, weight: .medium)).tracking(tracking).lineSpacing(-1)
                 .lineLimit(most ?? lines).multilineTextAlignment(.leading)
         }
         .accessibilityElement(children: .ignore)
@@ -130,7 +130,9 @@ struct Tile<Content: View>: View {
         .clipShape(shape)
         .overlay {
             if contrast == .increased {
-                shape.strokeBorder(Bauspiel.Palette.edge, lineWidth: Bauspiel.Line.contrastEdge)
+                shape.strokeBorder(WAI.Palette.edge, lineWidth: 1)
+            } else if case .plain = skin {
+                shape.strokeBorder(WAI.Palette.ringSoft, lineWidth: 1)
             }
         }
         .contentShape(shape)
@@ -150,8 +152,8 @@ struct Tile<Content: View>: View {
     @ViewBuilder private var background: some View {
         switch skin {
         case .paper(let tint): tint
-        case .ink: AppTheme.accentText
-        case .plain: AppTheme.tile
+        case .ink: WAI.Palette.dev
+        case .plain: WAI.Palette.tile
         case .picture(let image):
             Image(decorative: image, scale: 1).resizable().scaledToFill()
                 // The label reads over a darkened top. The title brings its own scrim (`pictureScrim`), which starts
@@ -164,12 +166,11 @@ struct Tile<Content: View>: View {
     }
 }
 
-/// A Bauspiel tile shares the one flat press: 1 pt down, zero travel under Reduce Motion.
+/// WAI tactile press settle on tiles and docks.
 struct TilePressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .opacity(configuration.isPressed ? 0.9 : 1)
-            .modifier(BauspielFlatPress(pressed: configuration.isPressed))
+            .modifier(WAIPressMotion(pressed: configuration.isPressed))
     }
 }
 
@@ -280,7 +281,7 @@ private struct ShelfTileView: View {
                 TimelineView(.everyMinute) { timeline in
                     let words = TeamWords()
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(words.time(at)).font(.custom(Bauspiel.Typography.labelFace, size: TileMetrics.side * 0.25)).tracking(-1.0).monospacedDigit()
+                        Text(words.time(at)).font(WAI.Typography.font(TileMetrics.side * 0.25, weight: .regular)).tracking(-1.0).monospacedDigit()
                             .lineLimit(1).minimumScaleFactor(0.6)
                         Text(name + " · " + words.day(at, now: timeline.date)).font(AppTypography.meta).opacity(0.7).lineLimit(2).minimumScaleFactor(0.8)
                     }
@@ -317,7 +318,7 @@ private struct DeskTile: View {
         Tile(label: label, shortLabel: short, skin: shown.map { .picture($0) } ?? .paper(AgentAppearance.tint(appearance, dark: scheme == .dark))) {
             if shown == nil, let named = Shelf.named(title) {
                 VStack(alignment: .leading, spacing: 5) {
-                    Text(named.name).font(.custom(Bauspiel.Typography.labelFace, size: TileMetrics.side * 0.175)).tracking(-0.3)
+                    Text(named.name).font(WAI.Typography.font(TileMetrics.side * 0.175, weight: .medium)).tracking(-0.3)
                         .lineLimit(2).minimumScaleFactor(0.7)
                     Text(Shelf.clipped(named.rest, to: 38)).font(.system(size: TileMetrics.side * 0.082)).opacity(0.7).lineSpacing(0.5).lineLimit(2)
                 }
@@ -426,7 +427,7 @@ struct NumberTile: View {
     var body: some View {
         Tile(label: label, skin: skin) {
             VStack(alignment: .leading, spacing: 6) {
-                Text(value).font(.custom(Bauspiel.Typography.labelFace, size: TileMetrics.side * 0.25)).tracking(-1.0).monospacedDigit()
+                Text(value).font(WAI.Typography.font(TileMetrics.side * 0.25, weight: .regular)).tracking(-1.0).monospacedDigit()
                     .contentTransition(.numericText()).lineLimit(1).minimumScaleFactor(0.5)
                 if let caption { Text(caption).font(AppTypography.meta).opacity(0.7).lineLimit(2).minimumScaleFactor(0.8) }
             }
@@ -458,9 +459,9 @@ struct UsageRing: View {
 
     var body: some View {
         ZStack {
-            Circle().stroke(Bauspiel.Palette.soft3, lineWidth: 8)
-            Circle().trim(from: 0, to: max(0.02, min(1, used))).stroke(Bauspiel.Palette.ink, style: StrokeStyle(lineWidth: 8, lineCap: .butt)).rotationEffect(.degrees(-90))
-            Text(used.formatted(.percent.precision(.fractionLength(0)))).font(.custom(Bauspiel.Typography.labelFace, size: 17)).tracking(-0.3).monospacedDigit()
+            Circle().stroke(WAI.Palette.paper, lineWidth: 8)
+            Circle().trim(from: 0, to: max(0.02, min(1, used))).stroke(WAI.Palette.ink, style: StrokeStyle(lineWidth: 8, lineCap: .round)).rotationEffect(.degrees(-90))
+            Text(used.formatted(.percent.precision(.fractionLength(0)))).font(WAI.Typography.font(17, weight: .medium)).tracking(-0.3).monospacedDigit()
                 .contentTransition(.numericText(value: used))
         }
         .padding(5)

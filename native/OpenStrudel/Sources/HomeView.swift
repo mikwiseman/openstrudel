@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Home: the Team (with integrated Projects and actionable waiting cards), unified News (AI + Startups),
-/// and Statistics. On a Mac or iPad it is one clean Bauspiel sidebar beside the open place. On a phone it
+/// and Statistics. On a Mac or iPad it is one clean WAI sidebar beside the open place. On a phone it
 /// has three pages under three words: «Команда», «Новости», «Статистика» — opening straight onto Team.
 struct HomeView: View {
     @EnvironmentObject private var library: DeviceLibrary
@@ -32,6 +32,7 @@ struct HomeView: View {
     @State private var moving: EmployeeMoveRequest?
     @State private var selectedProject: HomeProject?
     @State private var retryingConnection = false
+    @State private var peopleHome: HomeClient?
     /// The long-quiet employees are in sight for now.
     @State private var showsQuiet = false
     /// The phone's page in sight: opens directly onto Team.
@@ -57,7 +58,7 @@ struct HomeView: View {
     }
 
     private var unreachableHomes: [HomeClient] {
-        library.visibleClients.filter { $0.homeUnreachable || $0.connectionNeedsPairing || $0.connectionNeedsUnlock || $0.health == nil }
+        library.visibleClients.filter { $0.homeUnreachable || $0.connectionNeedsPairing || $0.connectionNeedsUnlock }
     }
 
     var body: some View {
@@ -120,27 +121,27 @@ struct HomeView: View {
         row(.projects, identifier: "openProjects") {
             HStack(spacing: RowMetrics.gap) {
                 ZStack {
-                    RoundedRectangle(cornerRadius: Bauspiel.Radius.block, style: .continuous)
-                        .fill(Bauspiel.Palette.ink)
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .fill(WAI.Palette.dev)
                     Image(systemName: "shippingbox.fill")
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(Bauspiel.Palette.onInk)
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(WAI.Palette.onDark)
                 }
                 .frame(width: AvatarSize.team, height: AvatarSize.team)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(L("Проекты"))
-                        .bauspiel(Bauspiel.Typography.label)
-                        .foregroundStyle(Bauspiel.Palette.ink)
+                        .wai(WAI.Typography.rowTitle)
+                        .foregroundStyle(WAI.Palette.ink)
                     Text(projectsSummaryLine)
                         .font(RowMetrics.preview)
-                        .foregroundStyle(projects.attentionCount > 0 ? Bauspiel.Palette.ink : Bauspiel.Palette.grey)
+                        .foregroundStyle(projects.attentionCount > 0 ? WAI.Palette.schoolInk : WAI.Palette.ink2)
                         .lineLimit(1)
                 }
                 Spacer(minLength: 4)
                 if projects.attentionCount > 0 {
-                    BauspielSign(kind: .needsYou, size: 14)
+                    WAIStatusSign(kind: .needsYou, size: 15)
                 } else if projects.activeBuildCount > 0 {
-                    BauspielWritingDots(dot: 5)
+                    WAIWritingDots(dot: 5)
                 }
             }
             .frame(maxWidth: .infinity, minHeight: AvatarSize.team, alignment: .leading)
@@ -152,25 +153,25 @@ struct HomeView: View {
         row(.news, identifier: "openNews") {
             HStack(spacing: RowMetrics.gap) {
                 ZStack {
-                    RoundedRectangle(cornerRadius: Bauspiel.Radius.block, style: .continuous)
-                        .fill(Bauspiel.Palette.soft)
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .fill(WAI.Palette.adultTint)
                     Image(systemName: "newspaper.fill")
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(Bauspiel.Palette.ink)
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(WAI.Palette.adultInk)
                 }
                 .frame(width: AvatarSize.team, height: AvatarSize.team)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(L("Новости"))
-                        .bauspiel(Bauspiel.Typography.label)
-                        .foregroundStyle(Bauspiel.Palette.ink)
+                        .wai(WAI.Typography.rowTitle)
+                        .foregroundStyle(WAI.Palette.ink)
                     Text(unseenNewsCount > 0 ? L("Новых: \(unseenNewsCount)") : L("События и стартапы"))
                         .font(RowMetrics.preview)
-                        .foregroundStyle(unseenNewsCount > 0 ? Bauspiel.Palette.blue : Bauspiel.Palette.grey)
+                        .foregroundStyle(unseenNewsCount > 0 ? WAI.Palette.adultInk : WAI.Palette.ink2)
                         .lineLimit(1)
                 }
                 Spacer(minLength: 4)
                 if unseenNewsCount > 0 {
-                    Circle().fill(Bauspiel.Palette.blue).frame(width: 8, height: 8)
+                    Circle().fill(WAI.Palette.adult).frame(width: 8, height: 8)
                 }
             }
             .frame(maxWidth: .infinity, minHeight: AvatarSize.team, alignment: .leading)
@@ -182,26 +183,26 @@ struct HomeView: View {
         row(.statistics, identifier: "homeStatistics") {
             HStack(spacing: RowMetrics.gap) {
                 ZStack {
-                    RoundedRectangle(cornerRadius: Bauspiel.Radius.block, style: .continuous)
-                        .fill(Bauspiel.Palette.soft)
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .fill(WAI.Palette.schoolTint)
                     Image(systemName: "chart.bar.fill")
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(Bauspiel.Palette.ink)
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(WAI.Palette.schoolInk)
                 }
                 .frame(width: AvatarSize.team, height: AvatarSize.team)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(L("Статистика"))
-                        .bauspiel(Bauspiel.Typography.label)
-                        .foregroundStyle(Bauspiel.Palette.ink)
+                        .wai(WAI.Typography.rowTitle)
+                        .foregroundStyle(WAI.Palette.ink)
                     if limits.scope == scope, let limit = Shelf.limit(limits.accounts) {
                         Text((limit.weekly ? L("Лимит недели") : L("Лимит")) + " " + limit.used.formatted(.percent.precision(.fractionLength(0))))
                             .font(RowMetrics.preview).monospacedDigit()
-                            .foregroundStyle(limit.used >= 0.9 ? Bauspiel.Palette.red : Bauspiel.Palette.grey)
+                            .foregroundStyle(limit.used >= 0.9 ? WAI.Palette.red : WAI.Palette.ink2)
                             .lineLimit(1)
                     } else {
                         Text(L("Расход, лимиты и сбои"))
                             .font(RowMetrics.preview)
-                            .foregroundStyle(Bauspiel.Palette.grey)
+                            .foregroundStyle(WAI.Palette.ink2)
                             .lineLimit(1)
                     }
                 }
@@ -231,41 +232,58 @@ struct HomeView: View {
 
     /// Actionable recovery banner whenever any Home is unreachable or needs re-pairing,
     /// so the owner never stares at mysterious "Offline" rows.
+    private var pairingHint: String {
+        #if os(iOS)
+        L("Sign in to restore your chats and projects.")
+        #else
+        L("Откройте настройки устройств, чтобы обновить связь")
+        #endif
+    }
+
     private var connectionBanner: some View {
-        let primary = unreachableHomes.first
-        let needsPairing = unreachableHomes.contains { $0.connectionNeedsPairing }
-        let needsUnlock = unreachableHomes.contains { $0.connectionNeedsUnlock }
-        let names = unreachableHomes.map(\.displayName).joined(separator: ", ")
-        return BauspielSurface(radius: Bauspiel.Radius.large, fill: Bauspiel.Palette.soft, stroke: Bauspiel.Palette.yellowEdge) {
+        let locked = unreachableHomes.filter(\.connectionNeedsUnlock)
+        let expired = unreachableHomes.filter { $0.connectionNeedsPairing && !$0.connectionNeedsUnlock }
+        let primary = locked.first
+        let needsPairing = !expired.isEmpty
+        let needsUnlock = !locked.isEmpty
+        let group = needsPairing ? expired : needsUnlock ? locked : unreachableHomes
+        let names = group.map(\.displayName).joined(separator: ", ")
+        return WAICard(radius: WAI.Radius.l, fill: WAI.Palette.schoolTint, stroke: WAI.Palette.school, elevated: false) {
             HStack(spacing: 10) {
-                BauspielSign(kind: .needsYou, size: 15)
+                WAIStatusSign(kind: .needsYou, size: 16)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(needsPairing ? L("Нужно переподключить: \(names)") : needsUnlock ? L("Нужно разблокировать: \(names)") : L("Нет связи: \(names)"))
-                        .bauspiel(Bauspiel.Typography.smallLabel)
-                        .foregroundStyle(Bauspiel.Palette.ink)
+                        .wai(WAI.Typography.chip)
+                        .foregroundStyle(WAI.Palette.ink)
                         .lineLimit(2)
-                    Text(needsPairing ? L("Откройте настройки устройств, чтобы обновить связь") : L("Проверьте сеть или нажмите «Повторить»"))
-                        .bauspiel(Bauspiel.Typography.meta)
-                        .foregroundStyle(Bauspiel.Palette.grey)
+                    Text(needsPairing ? pairingHint : needsUnlock ? L("Unlock the saved connection to continue. Your chats and drafts are safe.") : L("Проверьте сеть или нажмите «Повторить»"))
+                        .wai(WAI.Typography.caption)
+                        .foregroundStyle(WAI.Palette.schoolInk)
                         .lineLimit(2)
                 }
                 Spacer(minLength: 4)
                 if needsPairing {
+                    #if os(iOS)
+                    Button(L("Sign in")) { library.showingEmailSignIn = true }
+                        .buttonStyle(.waiPrimaryCompact)
+                        .accessibilityIdentifier("reconnectHomeSignIn")
+                    #else
                     Button(L("Подключить")) { openSettings() }
-                        .buttonStyle(.bauspielInk)
+                        .buttonStyle(.waiPrimaryCompact)
                         .accessibilityIdentifier("reconnectHomeSettings")
+                    #endif
                 } else if needsUnlock, let primary {
                     SavedConnectionUnlockButton(client: primary)
                 } else {
                     Button(retryingConnection ? L("…") : L("Повторить")) {
                         Task { await retryHomes() }
                     }
-                    .buttonStyle(.bauspielInk)
+                    .buttonStyle(.waiPrimaryCompact)
                     .disabled(retryingConnection)
                     .accessibilityIdentifier("retryHomeConnection")
                 }
             }
-            .padding(12)
+            .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .accessibilityIdentifier("homeConnectionBanner")
@@ -320,39 +338,36 @@ struct HomeView: View {
         }
     }
 
-    /// «Команда», «Новости», «Статистика»: active page in Geologica Bauspiel Bold with 3 pt ink bar.
+    /// «Команда», «Новости», «Статистика»: WAI Onest navigation with soft pill active state.
     private var words: some View {
         HStack(spacing: 8) {
-            HStack(alignment: .firstTextBaseline, spacing: 14) {
+            HStack(alignment: .center, spacing: 4) {
                 ForEach(HomePage.allCases) { item in
                     let shown = (page ?? .team) == item
-                    Button { withAnimation(Bauspiel.Motion.slide) { page = item } } label: {
+                    Button { withAnimation(WAI.Motion.dur1) { page = item } } label: {
                         HStack(alignment: .center, spacing: 5) {
                             Text(item.title)
-                                .font(.custom(Bauspiel.Typography.labelFace, size: word))
-                                .tracking(-word * 0.025)
+                                .font(WAI.Typography.font(word * 0.78, weight: shown ? .medium : .regular))
+                                .tracking(-word * 0.015)
                                 .lineLimit(1)
-                                .foregroundStyle(shown ? Bauspiel.Palette.ink : Bauspiel.Palette.grey)
+                                .foregroundStyle(shown ? WAI.Palette.ink : WAI.Palette.ink2)
                             if item == .team && projects.attentionCount > 0 {
-                                BauspielSign(kind: .needsYou, size: 11)
+                                Circle().fill(WAI.Palette.school).frame(width: 7, height: 7)
                             } else if item == .news && unseenNewsCount > 0 {
-                                Circle().fill(Bauspiel.Palette.blue).frame(width: 7, height: 7)
+                                Circle().fill(WAI.Palette.adult).frame(width: 7, height: 7)
                             }
                         }
-                        .padding(.bottom, 4)
-                        .overlay(alignment: .bottom) {
-                            Rectangle()
-                                .fill(shown ? Bauspiel.Palette.ink : .clear)
-                                .frame(height: Bauspiel.Line.selectionBar)
-                        }
-                        .frame(minHeight: controlTarget).contentShape(Rectangle())
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 36)
+                        .background(shown ? WAI.Palette.paper : .clear, in: Capsule())
+                        .frame(minHeight: controlTarget).contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(shown ? [.isHeader, .isSelected] : [])
                     .accessibilityIdentifier("homePage-" + item.rawValue)
                 }
             }
-            .minimumScaleFactor(0.68)
+            .minimumScaleFactor(0.75)
             Spacer(minLength: 8)
             account
         }
@@ -394,21 +409,29 @@ struct HomeView: View {
 
     /// Compact Grokbot-style connected projects strip right inside Team:
     /// tap any project to build/ship/preview, or use the context menu / composer to chat with project context.
+    private var quickProjects: [HomeProject] {
+        // Keep the full catalogue in search. Surface active work once per repository here.
+        var seen = Set<String>()
+        let ordered = projects.items.filter { $0.project.needsAttention || $0.project.isRunning }
+            + projects.items.filter { !$0.project.recentRuns.isEmpty } + projects.items
+        return Array(ordered.filter { seen.insert($0.homeID + ":" + $0.project.repo.lowercased()).inserted }.prefix(10))
+    }
+
     private var projectsStrip: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(L("Проекты"))
-                    .bauspiel(Bauspiel.Typography.smallLabel)
-                    .foregroundStyle(Bauspiel.Palette.grey)
+                Text(L("Проекты").uppercased())
+                    .wai(WAI.Typography.eyebrow)
+                    .foregroundStyle(WAI.Palette.ink3)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 8)
                 Button { open(.projects, AnyHashable("projectsAll")) } label: {
                     HStack(spacing: 4) {
                         Text(L("Все"))
-                        Image(systemName: "chevron.forward").font(.system(size: 10, weight: .bold))
+                        Image(systemName: "chevron.forward").font(.system(size: 10, weight: .medium))
                     }
-                    .bauspiel(Bauspiel.Typography.smallLabel)
-                    .foregroundStyle(Bauspiel.Palette.ink)
+                    .wai(WAI.Typography.chip)
+                    .foregroundStyle(WAI.Palette.ink2)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("openProjects")
@@ -416,26 +439,22 @@ struct HomeView: View {
             .padding(.horizontal, margin)
 
             ScrollView(.horizontal) {
-                HStack(spacing: 8) {
-                    ForEach(projects.items) { item in
+                LazyHStack(spacing: 8) {
+                    ForEach(quickProjects) { item in
                         Button { selectedProject = item } label: {
                             HStack(spacing: 7) {
                                 projectStatusDot(item.project)
                                 Text(item.project.name)
-                                    .bauspiel(Bauspiel.Typography.smallLabel)
-                                    .foregroundStyle(Bauspiel.Palette.ink)
+                                    .wai(WAI.Typography.chip)
+                                    .foregroundStyle(item.project.needsAttention ? WAI.Palette.schoolInk : WAI.Palette.ink)
                                     .lineLimit(1)
                             }
-                            .padding(.horizontal, 12)
-                            .frame(minHeight: 38)
-                            .background(Bauspiel.Palette.soft, in: RoundedRectangle(cornerRadius: Bauspiel.Radius.block, style: .continuous))
-                            .overlay {
-                                if item.project.needsAttention {
-                                    RoundedRectangle(cornerRadius: Bauspiel.Radius.block, style: .continuous)
-                                        .strokeBorder(Bauspiel.Palette.yellowEdge, lineWidth: 1.5)
-                                }
-                            }
-                            .bauspielContrastEdge(RoundedRectangle(cornerRadius: Bauspiel.Radius.block, style: .continuous), shown: !item.project.needsAttention)
+                            .padding(.horizontal, 14)
+                            .frame(minHeight: 36)
+                            .background(
+                                item.project.needsAttention ? WAI.Palette.schoolTint : WAI.Palette.paper,
+                                in: Capsule()
+                            )
                         }
                         .buttonStyle(.plain)
                         .contextMenu {
@@ -454,13 +473,15 @@ struct HomeView: View {
 
     @ViewBuilder private func projectStatusDot(_ project: ProjectSummary) -> some View {
         if project.needsAttention {
-            BauspielSign(kind: .needsYou, size: 12)
+            WAIStatusSign(kind: .needsYou, size: 12)
         } else if project.isRunning {
-            BauspielSign(kind: .working, size: 10)
+            WAIStatusSign(kind: .working, size: 9)
         } else if project.recentRuns.first?.state == "failed" {
-            BauspielSign(kind: .failed, size: 10)
+            WAIStatusSign(kind: .failed, size: 10)
+        } else if project.recentRuns.first?.state == "completed" {
+            Circle().fill(WAI.Palette.green).frame(width: 7, height: 7)
         } else {
-            BauspielSign(kind: .done, size: 10)
+            Circle().fill(WAI.Palette.hairStrong).frame(width: 7, height: 7)
         }
     }
     #endif
@@ -478,10 +499,13 @@ struct HomeView: View {
     // MARK: Header
 
     private var header: some View {
-        HStack(spacing: 8) {
-            AgentAvatar(appearance: nil, size: wordmark * 1.32)
-            Text(verbatim: "OpenStrudel").font(.custom(Bauspiel.Typography.labelFace, size: wordmark)).tracking(-wordmark * 0.025).lineLimit(1).minimumScaleFactor(0.7)
-                .foregroundStyle(Bauspiel.Palette.ink)
+        HStack(spacing: 9) {
+            OpenStrudelLensesMark(size: wordmark * 1.35, plated: true)
+            Text(verbatim: "OpenStrudel")
+                .font(WAI.Typography.font(wordmark, weight: .bold))
+                .tracking(-wordmark * 0.05)
+                .lineLimit(1).minimumScaleFactor(0.7)
+                .foregroundStyle(WAI.Palette.ink)
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 8)
             #if os(iOS)
@@ -489,23 +513,26 @@ struct HomeView: View {
             #endif
         }
         .padding(.horizontal, margin)
-        .padding(.top, split ? 6 : 10).padding(.bottom, split ? 10 : 12)
+        .padding(.top, split ? 8 : 10).padding(.bottom, split ? 12 : 12)
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
 
     #if os(iOS)
-    /// Who is signed in opens the settings, as a crisp Bauhaus block.
+    /// Account & settings circular WAI quiet pill button.
     private var account: some View {
         Button(action: openSettings) {
             Group {
-                if let initial = client.openAIAccount?.email?.first { Text(String(initial).uppercased()).font(.custom(Bauspiel.Typography.labelFace, size: 15)) }
-                else { Image(systemName: "person.fill").font(.system(size: 14, weight: .bold)) }
+                if let initial = client.openAIAccount?.email?.first {
+                    Text(String(initial).uppercased()).font(WAI.Typography.font(14, weight: .medium))
+                } else {
+                    Image(systemName: "person.fill").font(.system(size: 14, weight: .medium))
+                }
             }
-            .foregroundStyle(Bauspiel.Palette.ink)
-            .frame(width: Bauspiel.Size.iconBlock, height: Bauspiel.Size.iconBlock)
-            .background(Bauspiel.Palette.soft, in: RoundedRectangle(cornerRadius: Bauspiel.Radius.block, style: .continuous))
-            .bauspielContrastEdge(RoundedRectangle(cornerRadius: Bauspiel.Radius.block, style: .continuous))
-            .frame(minWidth: controlTarget, minHeight: controlTarget).contentShape(Rectangle())
+            .foregroundStyle(WAI.Palette.ink)
+            .frame(width: 36, height: 36)
+            .background(WAI.Palette.paper, in: Circle())
+            .waiRing(Circle(), soft: true)
+            .frame(minWidth: controlTarget, minHeight: controlTarget).contentShape(Circle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(L("Настройки")).accessibilityIdentifier("openSettings")
@@ -523,6 +550,40 @@ struct HomeView: View {
         let named = { (member: TeamMember) in split ? several && chosen == nil : twins.contains(member.profile.name.lowercased()) }
         return VStack(alignment: .leading, spacing: split ? 2 : 0) {
             if several { homeFilter(homes, chosen: chosen) }
+            #if os(iOS)
+            if !split, homes.count > 1 || library.primary.canShareByEmail {
+                HStack {
+                    if homes.count > 1 {
+                        Menu {
+                            ForEach(homes, id: \.id) { home in
+                                Button {
+                                    if !library.changePrimary(to: home) { library.primary.errorMessage = library.primaryChangeBlocker }
+                                } label: {
+                                    if home === library.primary { Label(home.displayName, systemImage: "checkmark") }
+                                    else { Text(home.displayName) }
+                                }.disabled(!home.isConfigured || home.connectionNeedsPairing)
+                            }
+                        } label: {
+                            HStack(spacing: 6) {
+                                Label(library.primary.displayName, systemImage: "bubble.left").wai(WAI.Typography.chip)
+                                Image(systemName: "chevron.up.chevron.down").font(.caption)
+                            }.frame(minHeight: 44)
+                        }.accessibilityIdentifier("chooseChatHome")
+                    }
+                    Spacer()
+                    if let share = homes.first(where: { $0 === library.primary && $0.canShareByEmail && !$0.connectionNeedsPairing }) {
+                        Button { peopleHome = share } label: {
+                            Label(L("People"), systemImage: "person.2").wai(WAI.Typography.chip).frame(minHeight: 44)
+                        }.accessibilityIdentifier("homePeople")
+                    }
+                }
+                .padding(.horizontal, margin)
+                .foregroundStyle(WAI.Palette.ink2)
+                .sheet(isPresented: Binding(get: { peopleHome != nil }, set: { if !$0 { peopleHome = nil } })) {
+                    if let peopleHome { PeopleView().environmentObject(peopleHome).modifier(InterfaceLanguage()) }
+                }
+            }
+            #endif
             row(.chat, identifier: "teamLead") { TeamLeadRow(selected: selection == .chat) }
             if let chosen, chosen !== library.primary {
                 let assistant = HomePlace.reader(ReaderRoute(connectionID: chosen.id, kind: .main, title: "OpenStrudel"))
@@ -659,14 +720,8 @@ struct HomeView: View {
                 .padding(.horizontal, split ? HomeMetrics.plate : margin).padding(.vertical, split ? 8 : 9)
                 .background {
                     if selected {
-                        RoundedRectangle(cornerRadius: Bauspiel.Radius.block, style: .continuous)
-                            .fill(Bauspiel.Palette.soft)
-                            .overlay(alignment: .leading) {
-                                Rectangle()
-                                    .fill(Bauspiel.Palette.ink)
-                                    .frame(width: Bauspiel.Line.selectionBar)
-                            }
-                            .clipShape(RoundedRectangle(cornerRadius: Bauspiel.Radius.block, style: .continuous))
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .fill(WAI.Palette.paper)
                     }
                 }
         }
@@ -679,7 +734,7 @@ struct HomeView: View {
 
     // MARK: The dock
 
-    /// Crisp flat Bauspiel composer bar (with 1-tap Project quick-pick on `+`) and search block.
+    /// Floating Clonk pill dock (with 1-tap Project quick-pick on `+`) and circular search pill.
     @ViewBuilder private var dock: some View {
         if split {
             Button(action: openSearch) {
@@ -688,17 +743,17 @@ struct HomeView: View {
                     Text(L("Найти"))
                     Spacer(minLength: 0)
                 }
-                .font(RowMetrics.preview).foregroundStyle(Bauspiel.Palette.grey)
-                .padding(.horizontal, 12).frame(minHeight: max(36, controlTarget))
-                .background(Bauspiel.Palette.soft, in: RoundedRectangle(cornerRadius: Bauspiel.Radius.block, style: .continuous))
-                .bauspielContrastEdge(RoundedRectangle(cornerRadius: Bauspiel.Radius.block, style: .continuous))
-                .contentShape(Rectangle())
+                .font(RowMetrics.preview).foregroundStyle(WAI.Palette.ink3)
+                .padding(.horizontal, 14).frame(minHeight: max(36, controlTarget))
+                .background(WAI.Palette.paper, in: Capsule())
+                .waiRing(Capsule(), soft: true)
+                .contentShape(Capsule())
             }
             .buttonStyle(.plain)
             .padding(.horizontal, margin).padding(.vertical, 12)
             .accessibilityLabel(L("Переписки")).accessibilityIdentifier("openChats")
         } else {
-            HStack(spacing: 8) {
+            HStack(spacing: 10) {
                 HStack(spacing: 0) {
                     if !projects.items.isEmpty {
                         Menu {
@@ -720,28 +775,38 @@ struct HomeView: View {
                             }
                         } label: {
                             Image(systemName: "plus")
-                                .font(.system(size: 18, weight: .bold))
-                                .foregroundStyle(Bauspiel.Palette.ink)
-                                .frame(width: 44, height: 52)
-                                .contentShape(Rectangle())
+                                .font(.system(size: 16, weight: .medium))
+                                .foregroundStyle(WAI.Palette.ink)
+                                .frame(width: 38, height: 38)
+                                .background(WAI.Palette.paper, in: Circle())
+                                .frame(width: 48, height: 52)
+                                .contentShape(Circle())
                         }
                         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
                         .accessibilityLabel(L("Выбрать проект"))
                         .accessibilityIdentifier("homeProjectQuickPick")
                     }
                     Button { open(.chat, AnyHashable("composer")) } label: {
-                        HStack(spacing: 12) {
+                        HStack(spacing: 10) {
                             if projects.items.isEmpty {
-                                Image(systemName: "plus").font(.system(size: 18, weight: .bold)).foregroundStyle(Bauspiel.Palette.ink)
+                                Image(systemName: "plus")
+                                    .font(.system(size: 16, weight: .medium))
+                                    .foregroundStyle(WAI.Palette.ink)
+                                    .frame(width: 34, height: 34)
+                                    .background(WAI.Palette.paper, in: Circle())
                             }
-                            Text(L("Сообщение")).bauspiel(Bauspiel.Typography.body).foregroundStyle(Bauspiel.Palette.grey).lineLimit(1)
+                            Text(L("Сообщение")).wai(WAI.Typography.body).foregroundStyle(WAI.Palette.ink3).lineLimit(1)
                             Spacer(minLength: 0)
-                            Image(systemName: "mic.fill").font(.system(size: 16, weight: .bold)).foregroundStyle(Bauspiel.Palette.red)
+                            Image(systemName: "mic.fill")
+                                .font(.system(size: 15, weight: .medium))
+                                .foregroundStyle(WAI.Palette.red)
+                                .frame(width: 36, height: 36)
+                                .background(WAI.Palette.paper, in: Circle())
                         }
-                        .padding(.leading, projects.items.isEmpty ? 16 : 4)
-                        .padding(.trailing, 16)
+                        .padding(.leading, projects.items.isEmpty ? 8 : 4)
+                        .padding(.trailing, 8)
                         .frame(minHeight: 52)
-                        .contentShape(Rectangle())
+                        .contentShape(Capsule())
                     }
                     .buttonStyle(TilePressStyle())
                     .zoomSource(AnyHashable("composer"), in: zoom)
@@ -750,8 +815,11 @@ struct HomeView: View {
                 .dockGlass()
 
                 Button(action: openSearch) {
-                    Image(systemName: "magnifyingglass").font(.system(size: 18, weight: .bold)).foregroundStyle(Bauspiel.Palette.ink)
-                        .frame(width: 52, height: 52).contentShape(RoundedRectangle(cornerRadius: Bauspiel.Radius.large, style: .continuous))
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundStyle(WAI.Palette.ink)
+                        .frame(width: 52, height: 52)
+                        .contentShape(Circle())
                         .dockGlass()
                 }
                 .buttonStyle(TilePressStyle())
@@ -799,12 +867,12 @@ enum HomeMetrics {
     static let plate: CGFloat = 10
 }
 
-/// A row answers a press with Bauspiel's 1 pt flat press.
+/// A row answers a press with WAI's subtle surface press and spring.
 private struct RowPressStyle: ButtonStyle {
     let plate: Bool
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .background { if plate && configuration.isPressed { Bauspiel.Palette.soft2 } }
-            .modifier(BauspielFlatPress(pressed: configuration.isPressed))
+            .background { if plate && configuration.isPressed { WAI.Palette.tile } }
+            .modifier(WAIPressMotion(pressed: configuration.isPressed))
     }
 }

@@ -1,0 +1,30 @@
+name: Companion
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci
+      - run: python3 scripts/generate-tokens.py --check
+      - run: npm run typecheck
+      - run: npm run build
+      - name: Test phone access, news, dictation and project delivery
+        run: >
+          npm test -- --maxWorkers=2 tests/mobile.test.ts tests/email-sign-in.test.ts
+          tests/news-telegram.test.ts tests/news.test.ts tests/scheduler.test.ts
+          tests/app-updater.test.ts tests/project-worker.test.ts tests/speech.test.ts
+          tests/model-settings.test.ts tests/providers.test.ts

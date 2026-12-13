@@ -11,12 +11,13 @@ struct EmptyChat: View {
     var body: some View {
         OpticalCentre {
             VStack(spacing: 0) {
-                ToneAvatar(appearance: client.activeAppearance, size: AvatarSize.hero + 16)
+                ToneAvatar(appearance: client.activeAppearance, size: AvatarSize.hero)
+                    .background { WAIHalo(tone: .paper) }
                 Text(client.isEmployeeDraft ? L("Создайте сотрудника") : client.activeProfile?.name ?? L("Напишите, что нужно"))
                     .font(AppTypography.display).displayTracking()
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
-                    .padding(.top, 16)
+                    .padding(.top, 20)
                 detail
             }
             .frame(maxWidth: 360)
@@ -644,40 +645,39 @@ extension HomeClient {
     var latestReplyText: String { messages.last { $0.direction == "outbound" && $0.kind != "notice" && !MessagePages.isOwnerReply($0) }?.text ?? "" }
 }
 
-/// Bauspiel card actions: crisp 3 pt flat blocks in ink (primary) or page/soft (secondary).
+/// WAI Clonk pill card actions: solid ink pill (primary) or ringed canvas pill (secondary).
 struct CardButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
-    @Environment(\.colorSchemeContrast) private var contrast
     let prominent: Bool
 
     func makeBody(configuration: Configuration) -> some View {
-        let shape = RoundedRectangle(cornerRadius: Bauspiel.Radius.block, style: .continuous)
         configuration.label
-            .bauspiel(Bauspiel.Typography.label)
+            .wai(WAI.Typography.button)
             .labelStyle(CardButtonLabel())
             .foregroundStyle(label)
-            .padding(.horizontal, Bauspiel.Size.buttonPadding)
+            .padding(.horizontal, WAI.Control.buttonPadding)
             .padding(.vertical, 6)
-            .frame(minHeight: max(controlTarget, Bauspiel.Size.control))
-            .background(fill(pressed: configuration.isPressed), in: shape)
+            .frame(minHeight: max(controlTarget, WAI.Control.s))
+            .background(fill(pressed: configuration.isPressed), in: Capsule())
             .overlay {
-                if !prominent && isEnabled && contrast == .increased {
-                    shape.strokeBorder(Bauspiel.Palette.edge, lineWidth: Bauspiel.Line.contrastEdge)
+                if !prominent && isEnabled {
+                    Capsule().strokeBorder(WAI.Palette.ring, lineWidth: 1)
                 }
             }
-            .contentShape(shape)
-            .modifier(BauspielFlatPress(pressed: configuration.isPressed && isEnabled))
+            .waiShadow(isEnabled ? WAI.Shadows.control : WAI.Shadow(opacity: 0, radius: 0, y: 0))
+            .contentShape(Capsule())
+            .modifier(WAIPressMotion(pressed: configuration.isPressed && isEnabled))
     }
 
     private var label: Color {
-        guard isEnabled else { return Bauspiel.Palette.grey }
-        return prominent ? Bauspiel.Palette.onInk : Bauspiel.Palette.ink
+        guard isEnabled else { return WAI.Palette.ink3 }
+        return prominent ? WAI.Palette.onDark : WAI.Palette.ink
     }
 
     private func fill(pressed: Bool) -> Color {
-        guard isEnabled else { return Bauspiel.Palette.soft }
-        if prominent { return pressed ? Bauspiel.Palette.ink3 : Bauspiel.Palette.ink }
-        return pressed ? Bauspiel.Palette.soft3 : Bauspiel.Palette.page
+        guard isEnabled else { return WAI.Palette.paper }
+        if prominent { return pressed ? WAI.Palette.dark2 : WAI.Palette.ink }
+        return pressed ? WAI.Palette.paper : WAI.Palette.canvas
     }
 }
 

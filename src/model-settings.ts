@@ -8,11 +8,27 @@ export type ModelSelection = { provider: string | null; model: string | null; se
 export type ReasoningChoice = { id: string; name: string; description: string };
 export type ModelChoice = { id: string; name: string; description: string; isDefault: boolean; defaultReasoningEffort?: string; reasoningEfforts?: ReasoningChoice[]; speeds: Array<{ id: string; name: string; description: string }>; provider?: string };
 const defaultsKey = 'models.defaults';
+const chatDefaultKey = 'models.chatDefault';
+
+/** A Home can choose a separate default for interactive replies, including groups and employees. */
+export function readChatDefault(store: Store): ModelSelection | null {
+  const value = store.getSetting(chatDefaultKey);
+  return value ? parseModelSelection(JSON.parse(value),false) : null;
+}
+export function saveChatDefault(store: Store, input: unknown, models: ModelChoice[]) {
+  if (input === null) return store.deleteSetting(chatDefaultKey);
+  const value = parseModelSelection(input,false);
+  // Restricted conversations can only use ChatGPT.
+  if (value.provider !== 'chatgpt') throw new HomeError('Для всех чатов выберите модель ChatGPT.');
+  checkModelSelection(store,value,models);
+  store.setSetting(chatDefaultKey,JSON.stringify(value));
+}
 
 /** The device's ordered reserves. A fixed employee or chat model opts out. */
 export const readModelFallbacks = (store: Store): ModelSelection[] => JSON.parse(store.getSetting('models.fallbacks') ?? '[]');
-export function followsDeviceModel(store: Store, agent?: string, conversationId?: string): boolean {
-  return !(conversationId && readConversationModelSelection(store,conversationId).model) && !(agent && readModelSelection(store,agent).model);
+export function followsDeviceModel(store: Store, agent?: string, conversationId?: string, interactive = true): boolean {
+  if (interactive && conversationId && store.getSetting(chatDefaultKey)) return false;
+  return !(conversationId && readConversationModelSelection(store,conversationId,interactive).model) && !(agent && readModelSelection(store,agent).model);
 }
 /** On unless the owner turns it off. */
 export const directFast = (store: Store): boolean => store.getSetting('models.directFast') !== 'false';
@@ -73,15 +89,23 @@ export function readModelSelection(store: Store, agent?: string): ModelSelection
   if (!profile) throw new HomeError('Сотрудник не найден.',404);
   return stored({...profile,serviceTier:profile.serviceTier ?? (profile.model ? 'default' : null)});
 }
-/** A conversation inherits its employee unless explicitly changed. Stored on the
- * conversation so transfer/export and the existing device sync keep the choice. */
-export function readConversationModelSelection(store: Store, conversationId: string): ModelSelection {
+/** With a separate chat default, keep the original conversation selection intact for scheduled work. */
+export function readConversationModelSelection(store: Store, conversationId: string, interactive = true): ModelSelection {
   const conversation = store.getConversation(conversationId);
   if (!conversation) throw new HomeError('Чат не найден.',404);
+  if (interactive && store.getSetting(chatDefaultKey)) {
+    const value = store.getSetting('models.chat.' + conversationId);
+    return value ? parseModelSelection(JSON.parse(value),false) : {provider:null,model:null,serviceTier:null};
+  }
   return conversation.modelSelection ?? {provider:null,model:null,serviceTier:null};
 }
-export function saveConversationModelSelection(store: Store, conversationId: string, value: ModelSelection) {
-  readConversationModelSelection(store,conversationId);
+export function saveConversationModelSelection(store: Store, conversationId: string, value: ModelSelection, interactive = true) {
+  readConversationModelSelection(store,conversationId,interactive);
+  if (interactive && store.getSetting(chatDefaultKey)) {
+    if (value.model) store.setSetting('models.chat.' + conversationId,JSON.stringify(value));
+    else store.deleteSetting('models.chat.' + conversationId);
+    return;
+  }
   store.db.prepare('UPDATE conversations SET model_selection=?,updated_at=? WHERE id=?')
     .run(value.model ? JSON.stringify(value) : null,new Date().toISOString(),conversationId);
 }
@@ -100,11 +124,17 @@ export function privateReplyModel(store: Store, conversationId?: string): ModelS
   }
   return parseModelSelection(JSON.parse(value), false);
 }
-/** Conversation → employee → device default → automatic. A Codex catalog fills the model only when one is given. */
-export function resolveModelSelection(store: Store, agent?: string, models?: ModelChoice[], conversationId?: string, privateReply = true): ModelSelection {
-  const conversation = conversationId ? readConversationModelSelection(store,conversationId) : undefined;
-  const personal = !conversation?.model && privateReply && conversationId && agent === 'main' ? privateReplyModel(store,conversationId) : null;
-  const selection = conversation?.model ? conversation : personal ?? readModelSelection(store,agent);
+/** The model shown and validated when clearing a chat or employee override. */
+export function inheritedModelSelection(store: Store, agent: string | undefined, models: ModelChoice[], conversationId?: string): ModelSelection {
+  if (!conversationId) return resolveModelSelection(store,undefined,models);
+  return readChatDefault(store) ?? resolveModelSelection(store,agent,models);
+}
+/** Only interactive turns use chat defaults. Schedules and delegated work keep their original selection. */
+export function resolveModelSelection(store: Store, agent?: string, models?: ModelChoice[], conversationId?: string, interactive = true): ModelSelection {
+  const conversation = conversationId ? readConversationModelSelection(store,conversationId,interactive) : undefined;
+  const reply = !conversation?.model && interactive && conversationId
+    ? readChatDefault(store) ?? (agent === 'main' ? privateReplyModel(store,conversationId) : null) : null;
+  const selection = conversation?.model ? conversation : reply ?? readModelSelection(store,agent);
   const resolved = selection.model ? selection : readModelSelection(store);
   if (resolved.model) return resolved;
   // A subscription's catalog is the one its agent last reported; without one, the agent runs its own default.
@@ -139,7 +169,7 @@ export function parseRestrictedModel(value: any): RestrictedModel | null {
 export function restrictedModelSelection(store: Store, conversationId: string): ModelSelection & { fast: boolean } {
   const chat = readConversationModelSelection(store, conversationId);
   if (chat.model) return { ...chat, fast: false };
-  const personal = privateReplyModel(store, conversationId);
+  const personal = readChatDefault(store) ?? privateReplyModel(store, conversationId);
   if (personal) return { ...personal, fast: false };
   const device = resolveModelSelection(store, 'main'), restricted = readRestrictedModel(store);
   return { ...device, ...(restricted.reasoningEffort !== null ? { reasoningEffort: restricted.reasoningEffort } : {}), fast: restricted.fast };

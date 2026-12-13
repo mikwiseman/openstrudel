@@ -230,7 +230,9 @@ private struct PersonCard: View {
         .background(AppTheme.tile, in: shape)
         .overlay {
             if contrast == .increased {
-                shape.strokeBorder(Bauspiel.Palette.edge, lineWidth: Bauspiel.Line.contrastEdge)
+                shape.strokeBorder(WAI.Palette.edge, lineWidth: 1)
+            } else {
+                shape.strokeBorder(WAI.Palette.ringSoft, lineWidth: 1)
             }
         }
         .tileShadow()

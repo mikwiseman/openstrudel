@@ -9,10 +9,11 @@ function agentAppearance(profile) {
   for(const byte of new TextEncoder().encode(profile.id)) hash=Math.imul(hash^byte,16777619)>>>0;
   return {version:1,kind:agentKinds[hash%6],tone:Math.floor(hash/6)%8};
 }
-/* The main assistant (no appearance) is the brand bun; employees are one of six shapes in one of eight tones. */
+/* The main assistant (no appearance) is the WAI OpenStrudel Lenses mark; employees are one of six shapes in one of eight tones. */
 function characterImage(appearance, size=32) {
-  const img=document.createElement('img'); img.src='/characters/'+(appearance?appearance.kind:'main')+'.png';
-  img.alt=''; img.width=img.height=size; img.className='character'; img.draggable=false; img.decoding='async';
+  const img=document.createElement('img');
+  img.src=appearance ? ('/characters/'+appearance.kind+'.png') : '/lenses/openstrudel.svg';
+  img.alt=''; img.width=img.height=size; img.className='character'+(appearance?'':' brand-lens'); img.draggable=false; img.decoding='async';
   if(appearance) img.style.setProperty('--tone',agentAngles[appearance.tone]+'deg');
   return img;
 }

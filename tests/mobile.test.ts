@@ -38,6 +38,27 @@ function send(port: number, path: string, options: { token?: string; method?: st
 }
 
 describe("iPhone pairing", () => {
+  it("uses the authenticated phone on project actions, ignoring the submitted device ID", async () => {
+    const root = await mkdtemp(join(tmpdir(), "strudel-device-project-"));
+    const runtime = new OpenStrudelRuntime({ rootDirectory: root, dbPath: ":memory:", apiToken: "test-owner", engine: new MockCodexEngine(), startTelegram: false, mobilePort: 0 });
+    try {
+      const mobile = runtime.api.mobile;
+      const invite = await mobile.invite(true);
+      const port = mobile.port!;
+      const phone = (await send(port, "/pair", { method:"POST", token:new URL(invite.url).searchParams.get("key")! })).body.token;
+      const device = mobile.status().clients[0]!.id;
+      const post = (path: string, body: unknown) => send(port, "/v1/projects"+path, {method:"POST",token:phone,body});
+      const spec = {name:"Demo", repo:"example/demo", defaultBranch:"main", approvers:{owners:[],devices:[device],groups:[]}, targets:{ios:{kind:"xcode_cloud",branchPrefix:"release/testflight-" }}, allowedProviders:["codex"]};
+      expect((await post("",{id:"demo",spec})).status).toBe(200);
+      const r = await post("/demo/propose",{goal:"Add a search bar",deviceId:"untrusted"});
+      expect(r.status).toBe(201);
+      const path = "/proposals/"+r.body.proposal.id+"/decide";
+      expect((await post(path,{action:"cancel",version:1})).status).toBe(200);
+      expect((await post("",{id:"demo",spec:{...spec,approvers:{...spec.approvers,devices:["other"]}}})).status).toBe(200);
+      expect((await post("/demo/propose",{goal:"Add a search bar",deviceId:"other"})).status).toBeGreaterThanOrEqual(400);
+    } finally { await runtime.stop(); await rm(root,{recursive:true,force:true}); }
+  });
+
   it("lets the owner revoke one colleague while every other connection keeps working", async () => {
     const root = await mkdtemp(join(tmpdir(), "strudel-colleagues-"));
     const runtime = new OpenStrudelRuntime({ rootDirectory: root, dbPath: ":memory:", apiToken: "test-owner", engine: new MockCodexEngine(), startTelegram: false, mobilePort: 0 });

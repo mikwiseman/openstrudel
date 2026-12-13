@@ -180,7 +180,7 @@ struct TodayPaper: View {
                 // The picture keeps one shape whatever its own is, so the page does not change its rhythm by the day.
                 Color.clear.aspectRatio(2, contentMode: .fit)
                     .overlay { Image(decorative: shown, scale: 1).resizable().scaledToFill() }
-                    .clipShape(.rect(cornerRadius: Bauspiel.Radius.large, style: .continuous))
+                    .clipShape(.rect(cornerRadius: WAI.Radius.m, style: .continuous))
                     .tileShadow()
                     .padding(.top, 6).padding(.bottom, 14)
                     .transition(.opacity)

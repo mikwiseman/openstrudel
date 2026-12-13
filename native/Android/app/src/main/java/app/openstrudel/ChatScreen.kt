@@ -8,7 +8,9 @@ import android.content.pm.PackageManager
 import android.widget.TextView
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -32,8 +34,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import app.openstrudel.ui.theme.Bauspiel
-import app.openstrudel.ui.theme.LocalBauspielPalette
+import app.openstrudel.ui.theme.LocalWaiPalette
+import app.openstrudel.ui.theme.Wai
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
@@ -179,7 +181,7 @@ fun ChatScreen(
                     items(pending.asReversed(), key = { "pending:" + it.id }) { p ->
                         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
                             Surface(
-                                shape = RoundedCornerShape(Bauspiel.Radius.large),
+                                shape = RoundedCornerShape(Wai.Radius.l),
                                 color = MaterialTheme.colorScheme.secondaryContainer,
                             ) {
                                 Column(Modifier.padding(14.dp).widthIn(max = 480.dp)) {
@@ -283,7 +285,7 @@ private fun MessageBubble(
                 modifier = Modifier.padding(start = 8.dp, bottom = 4.dp),
             )
         Surface(
-            shape = RoundedCornerShape(Bauspiel.Radius.large),
+            shape = RoundedCornerShape(Wai.Radius.l),
             color = color,
             modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth(if (own) 0.93f else 1f),
         ) {
@@ -502,11 +504,13 @@ private fun Composer(
             delay(120)
         }
     }
-    val palette = LocalBauspielPalette.current
+    val palette = LocalWaiPalette.current
     Surface(
-        color = palette.soft,
-        shape = RoundedCornerShape(topStart = Bauspiel.Radius.pane, topEnd = Bauspiel.Radius.pane),
-        modifier = Modifier.fillMaxWidth(),
+        color = palette.canvas,
+        shape = RoundedCornerShape(Wai.Radius.xl),
+        border = BorderStroke(1.dp, palette.ring),
+        shadowElevation = 2.dp,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
     ) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
             if (recording)
@@ -526,7 +530,7 @@ private fun Composer(
                                 Offset(x, size.height * (1 - l) / 2),
                                 Offset(x, size.height * (1 + l) / 2),
                                 4.dp.toPx(),
-                                StrokeCap.Butt,
+                                StrokeCap.Round,
                             )
                         }
                     }
@@ -538,8 +542,8 @@ private fun Composer(
                     )
                     FilledIconButton(
                         onClick = { finish() },
-                        shape = RoundedCornerShape(Bauspiel.Radius.block),
-                        colors = IconButtonDefaults.filledIconButtonColors(containerColor = palette.red, contentColor = palette.page),
+                        shape = CircleShape,
+                        colors = IconButtonDefaults.filledIconButtonColors(containerColor = palette.red, contentColor = palette.canvas),
                         modifier = Modifier.testTag("stop-dictation"),
                     ) {
                         Icon(Icons.Rounded.Stop, "Завершить диктовку")
@@ -596,13 +600,13 @@ private fun Composer(
                     modifier = Modifier.fillMaxWidth().testTag("composer"),
                     minLines = 1,
                     maxLines = 6,
-                    shape = RoundedCornerShape(Bauspiel.Radius.block),
+                    shape = RoundedCornerShape(Wai.Radius.m),
                     enabled = enabled,
                     colors =
                         OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = palette.page,
-                            unfocusedContainerColor = palette.page,
-                            unfocusedBorderColor = palette.edge,
+                            focusedContainerColor = palette.paper,
+                            unfocusedContainerColor = palette.paper,
+                            unfocusedBorderColor = palette.ringSoft,
                             focusedBorderColor = palette.ink,
                         ),
                 )
@@ -677,8 +681,8 @@ private fun Composer(
                             enabled &&
                                 ref.key !in state.sending &&
                                 (draft.text.isNotBlank() || draft.files.isNotEmpty()),
-                        shape = RoundedCornerShape(Bauspiel.Radius.block),
-                        colors = IconButtonDefaults.filledIconButtonColors(containerColor = palette.ink, contentColor = palette.onInk),
+                        shape = CircleShape,
+                        colors = IconButtonDefaults.filledIconButtonColors(containerColor = palette.dark, contentColor = palette.onDark),
                         onClick = {
                             model.send(ref, mode)
                             onSent()

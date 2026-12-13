@@ -1,5 +1,5 @@
 import { receiveAppleBuild, receiveCloudStatus, receiveProjectDelivery } from "./aigid-testflight.js";
-import { automaticProvider, checkModelSelection, parseModelSelection, readModelSelection, readConversationModelSelection, recommendedModel, resolveModelSelection, saveModelSelection, saveConversationModelSelection, parseModelFallbacks, readModelFallbacks, directFast, fastChat, offersFast, turnSpeed, modelReasoning, parseRestrictedModel, readRestrictedModel, privateReplyModel } from "./model-settings.js";
+import { automaticProvider, checkModelSelection, parseModelSelection, readModelSelection, readConversationModelSelection, recommendedModel, resolveModelSelection, saveModelSelection, saveConversationModelSelection, parseModelFallbacks, readModelFallbacks, directFast, fastChat, offersFast, turnSpeed, modelReasoning, parseRestrictedModel, readRestrictedModel, privateReplyModel, readChatDefault, saveChatDefault, inheritedModelSelection } from "./model-settings.js";
 import { connectProvider, disconnectProvider, providerInfo, providerSummaries } from "./providers.js";
 import { deleteEmployee } from "./employee-delete.js";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
@@ -11,6 +11,7 @@ import { Store } from "./store.js";
 import { TelegramAdapter } from "./telegram.js";
 import { CodexAccountService } from "./account.js";
 import { safeURL } from "./interactions.js";
+import { manageReaders, sharingEnabled } from "./shared-access.js";
 import { MobileAccess } from "./mobile.js";
 import { MAX_FILE_BYTES } from "./files.js";
 import {randomBytes} from "node:crypto";
@@ -108,6 +109,7 @@ export class HttpApi {
     }
     this.web = new WebAccess(store);
     this.mobile = new MobileAccess(store, (request, response, owner) => { void this.handle(request, response, true, owner); }, {
+      registry: () => this.messages.appUpdater?.registry() ?? {},
       directory: options.mobileDirectory, port: options.mobilePort,
       hostname:process.env.OPENSTRUDEL_PUBLIC_HOST ?? process.env.RAILWAY_TCP_PROXY_DOMAIN,
       advertisedPort:process.env.OPENSTRUDEL_PUBLIC_PORT || process.env.RAILWAY_TCP_PROXY_PORT ? Number(process.env.OPENSTRUDEL_PUBLIC_PORT ?? process.env.RAILWAY_TCP_PROXY_PORT) : undefined,
@@ -203,6 +205,9 @@ export class HttpApi {
       response.setHeader("content-type", "application/json; charset=utf-8");
       response.setHeader("cache-control", "no-store");
       const path = new URL(request.url ?? "/", "http://localhost").pathname;
+      if (path === "/wai-tokens.css") { await this.asset(response, "wai-tokens.css", "text/css; charset=utf-8"); return; }
+      if (/^\/fonts\/Onest-(latin|latin-ext|cyrillic|cyrillic-ext|math|symbols|vietnamese)\.woff2$/.test(path)) { await this.asset(response, path.slice(1), "font/woff2"); return; }
+      if (path === "/fonts/Onest-Variable.ttf") { await this.asset(response, "fonts/Onest-Variable.ttf", "font/ttf"); return; }
       if (!DAILY_METRICS_PATHS.includes(path)) { this.send(response, 404, { error: "not_found" }); return; }
       try {
         const origin = dailyMetricsConfig(this.store).publicOrigin;
@@ -322,7 +327,7 @@ export class HttpApi {
       return;
     }
     if (request.method === "GET" && path === "/manifest.webmanifest") {
-      this.send(response, 200, { name: "OpenStrudel", short_name: "OpenStrudel", start_url: "/", display: "standalone", background_color: "#242424", theme_color: "#242424", icons: [{ src: "/strudel-cream.png", sizes: "512x512", type: "image/png", purpose: "any maskable" }] });
+      this.send(response, 200, { name: "OpenStrudel", short_name: "OpenStrudel", start_url: "/", display: "standalone", background_color: "#ffffff", theme_color: "#ffffff", icons: [{ src: "/strudel-cream.png", sizes: "512x512", type: "image/png", purpose: "any maskable" }] });
       return;
     }
     if (request.method === "GET" && path === "/favicon.ico") { response.writeHead(204).end(); return; }
@@ -332,8 +337,11 @@ export class HttpApi {
     if (request.method === "GET" && ["/strudel-cream.png", "/strudel-graphite.png"].includes(path)) { await this.asset(response, path.slice(1), "image/png"); return; }
     if (request.method === "GET" && path === "/agent-characters.js") { await this.asset(response, "agent-characters.js", "text/javascript; charset=utf-8"); return; }
     if (request.method === "GET" && path === "/markdown.js") { await this.asset(response, "markdown.js", "text/javascript; charset=utf-8"); return; }
-    if (request.method === "GET" && path === "/bauspiel-tokens.css") { await this.asset(response, "bauspiel-tokens.css", "text/css; charset=utf-8"); return; }
-    if (request.method === "GET" && /^\/fonts\/GeologicaBauspiel-(Bold|ExtraBold)\.woff2$/.test(path)) { await this.asset(response, path.slice(1), "font/woff2"); return; }
+    if (request.method === "GET" && (path === "/wai-tokens.css" || path === "/bauspiel-tokens.css")) { await this.asset(response, "wai-tokens.css", "text/css; charset=utf-8"); return; }
+    if (request.method === "GET" && path === "/wai-glow.css") { await this.asset(response, "wai-glow.css", "text/css; charset=utf-8"); return; }
+    if (request.method === "GET" && /^\/fonts\/Onest-(latin|latin-ext|cyrillic|cyrillic-ext|math|symbols|vietnamese)\.woff2$/.test(path)) { await this.asset(response, path.slice(1), "font/woff2"); return; }
+    if (request.method === "GET" && path === "/fonts/Onest-Variable.ttf") { await this.asset(response, "fonts/Onest-Variable.ttf", "font/ttf"); return; }
+    if (request.method === "GET" && /^\/lenses\/openstrudel(-bare|-reverse)?\.svg$/.test(path)) { await this.asset(response, path.slice(1), "image/svg+xml; charset=utf-8"); return; }
     if (request.method === "GET" && /^\/characters\/(main|coil|fold|knot|curl|wave|pillow)\.png$/.test(path)) { await this.asset(response, path.slice(1), "image/png"); return; }
     if (DAILY_METRICS_PATHS.includes(path)) { await this.handleDailyMetrics(request, response, path); return; }
     let counted = false;
@@ -407,6 +415,8 @@ export class HttpApi {
         return;
       }
       const localExecution = request.headers["x-openstrudel-executor"] === this.executorKey && ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(request.socket.remoteAddress ?? "");
+      const projectDevice = paired && !webSession && !localExecution && owner
+        ? this.mobile.projectIdentity(request.headers.authorization?.replace(/^Bearer /, "") ?? "") : undefined;
       const canManageAccount = localExecution ? request.headers["x-openstrudel-owner"] === "1" : webSession ? webSession.owner : !paired || owner;
       if (path.startsWith("/v1/extensions") && request.method !== "GET" && !canManageAccount) throw new HomeError("Расширения подключает владелец устройства.",403);
       if (path.startsWith("/v1/connections/") && request.method !== "GET" && !canManageAccount) throw new HomeError("Сервисы подключает владелец устройства.",403);
@@ -507,7 +517,7 @@ export class HttpApi {
           channel: "api" as const,
           byOwner: true,
           access: true,
-          ...(typeof body.deviceId === "string" ? { deviceId: body.deviceId } : {}),
+          deviceId: projectDevice,
         };
         const proposal = this.messages.appUpdater.propose(turn, {
           appId: projectPropose[1]!,
@@ -529,7 +539,7 @@ export class HttpApi {
         const body = await this.body(request, 64 * 1024);
         const existing = this.messages.appUpdater.getProposal(proposalDecide[1]!);
         if (!existing) throw new HomeError("План не найден.", 404);
-        const turn = { conversationId: existing.conversationId, messageId: `ui_${Date.now()}`, channel: "api" as const, byOwner: true, access: true };
+        const turn = { conversationId: existing.conversationId, messageId: `ui_${Date.now()}`, channel: "api" as const, byOwner: true, access: true, deviceId: projectDevice };
         if (body.action === "edit") {
           const updated = this.messages.appUpdater.propose(turn, {
             appId: existing.appId,
@@ -559,7 +569,7 @@ export class HttpApi {
         if (!canManageAccount) throw new HomeError("Управлять выкаткой может владелец устройства.", 403);
         if (!this.messages.appUpdater) throw new HomeError("Project updater unavailable.", 503);
         const body = await this.body(request, 32 * 1024);
-        const turn = { conversationId: "*", messageId: `ui_${Date.now()}`, channel: "api" as const, byOwner: true, access: true };
+        const turn = { conversationId: "*", messageId: `ui_${Date.now()}`, channel: "api" as const, byOwner: true, access: true, deviceId: projectDevice };
         const run = projectRunAction[2] === "ship"
           ? await this.messages.appUpdater.shipJob(turn, projectRunAction[1]!)
           : await this.messages.appUpdater.rollbackJob(turn, projectRunAction[1]!, typeof body.reason === "string" ? body.reason : undefined);
@@ -663,8 +673,12 @@ export class HttpApi {
         if (!engine?.models) throw new HomeError("Обновите OpenStrudel на устройстве сотрудника, чтобы выбирать модель.",501);
         const models = (await engine.models(url.searchParams.get("refresh") === "true")).filter(model => !conversationId || !this.messages.isGroupChat(conversationId) || providerInfo(model.provider ?? "chatgpt")?.engine !== "acp");
         const automatic = automaticProvider(this.store);
-        if (request.method === "POST") {
-          const input = await this.body(request), selection = parseModelSelection(input,Boolean(agent));
+        const input = request.method === "POST" ? await this.body(request) : undefined;
+        if (input?.chatDefault !== undefined) {
+          if (agent || Object.keys(input).length !== 1) throw new HomeError('Выберите модель для всех чатов отдельно в настройках устройства.');
+          saveChatDefault(this.store,input.chatDefault,models);
+        } else if (input) {
+          const selection = parseModelSelection(input,Boolean(agent));
           if (input.fallbacks !== undefined && agent) throw new HomeError('Порядок резервов задаётся в настройках устройства.');
           if (input.directFast !== undefined && (agent || typeof input.directFast !== 'boolean')) throw new HomeError('Скорость личных чатов задаётся в настройках устройства.');
           if (input.restricted !== undefined && agent) throw new HomeError('Модель чатов с ограниченным доступом задаётся в настройках устройства.');
@@ -681,8 +695,7 @@ export class HttpApi {
           }
           const fallbacks = input.fallbacks === undefined ? undefined : parseModelFallbacks(input.fallbacks,selection.model ? selection : {...selection,provider:automatic,model:recommendedModel(models.filter(m=>m.provider === automatic)).id},this.store,models);
           if (agent) assertAgentWritable(this.store,agent);
-          // A chat inherits its employee; an employee inherits the device.
-          checkModelSelection(this.store,agent && !selection.model ? resolveModelSelection(this.store,conversationId ? agent : undefined,models) : selection,models);
+          checkModelSelection(this.store,agent && !selection.model ? inheritedModelSelection(this.store,agent,models,conversationId) : selection,models);
           if (conversationId) saveConversationModelSelection(this.store,conversationId,selection);
           else saveModelSelection(this.store,selection,agent);
           if (fallbacks) this.store.setSetting('models.fallbacks',JSON.stringify(fallbacks));
@@ -696,8 +709,9 @@ export class HttpApi {
         const effective = resolveModelSelection(this.store,agent,models,conversationId);
         if (conversationId && fastChat(this.store,agent!,conversationId,context.startsWith("group-")))
           effective.serviceTier = turnSpeed(offersFast(models.find(m => m.id === effective.model && (m.provider ?? "chatgpt") === effective.provider)),effective.serviceTier);
-        this.send(response,200,{models,...(agent === 'main' && !conversationId ? {privateReplies:privateReplyModel(this.store)} : {}),fallbacks:readModelFallbacks(this.store),directFast:directFast(this.store),restricted:readRestrictedModel(this.store),providers:providerSummaries(this.store).filter(p=>p.connected),recommended:{...recommendedModel(models.filter(m=>m.provider === automatic)),provider:automatic},
-          selection:conversationId ? readConversationModelSelection(this.store,conversationId) : readModelSelection(this.store,agent),defaults:resolveModelSelection(this.store,conversationId ? agent : undefined,models),effective,canManage:canManageAccount}); return;
+        const chatDefault = readChatDefault(this.store);
+        this.send(response,200,{models,chatDefault,...(agent === 'main' && !conversationId ? {privateReplies:privateReplyModel(this.store)} : {}),fallbacks:readModelFallbacks(this.store),directFast:directFast(this.store),restricted:readRestrictedModel(this.store),providers:providerSummaries(this.store).filter(p=>p.connected),recommended:{...recommendedModel(models.filter(m=>m.provider === automatic)),provider:automatic},
+          selection:conversationId ? readConversationModelSelection(this.store,conversationId) : readModelSelection(this.store,agent),defaults:inheritedModelSelection(this.store,agent,models,conversationId),effective,canManage:canManageAccount}); return;
       }
       if (path === "/v1/settings/speech" && ["GET", "POST"].includes(request.method ?? "")) {
         const settings = request.method === "POST" ? await saveSpeechSettings(this.store, await this.body(request)) : speechSettings(this.store);
@@ -810,6 +824,12 @@ export class HttpApi {
         if ((paired && !owner) || (!paired && !["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(address ?? ""))) {
           this.send(response, 403, { error: "Откройте настройки на Mac" }); return;
         }
+        const member = path.match(/^\/v1\/mobile\/members\/([a-f0-9]{32})$/);
+        if ((path === "/v1/mobile/members" && (request.method === "GET" || request.method === "POST")) || (member && request.method === "DELETE")) {
+          if (!canManageAccount) throw new HomeError("Only an owner can share access.", 403);
+          const input = request.method === "POST" ? await this.body(request, 32_768) : undefined;
+          this.send(response, 200, manageReaders(this.store, this.messages.appUpdater?.registry() ?? {}, input, member?.[1])); return;
+        }
         if (request.method === "POST" && path === "/v1/mobile/pairing") {
           const body=await this.body(request);
           this.send(response, 201, await this.mobile.invite(body.owner === true, typeof body.label === "string" ? body.label : undefined)); return;
@@ -819,7 +839,7 @@ export class HttpApi {
           this.mobile.cancelInvite(invitation[1]); this.send(response, 200, { ok: true }); return;
         }
         if (request.method === "GET" && path === "/v1/mobile") {
-          this.send(response, 200, {...this.mobile.status(currentClient), timezoneVersion:1, timezone:this.store.getSetting('owner.timezone')}); return;
+          this.send(response, 200, {...this.mobile.status(currentClient), sharingVersion:sharingEnabled() ? 1 : undefined, timezoneVersion:1, timezone:this.store.getSetting('owner.timezone')}); return;
         }
         if (request.method === "DELETE" && path === "/v1/mobile") {
           // A remote owner's own credential is one of these, as on servers set up from the app.
@@ -1247,7 +1267,7 @@ export class HttpApi {
           attachments: body.attachments as string[] | undefined,
           replyToId: body.replyToId == null ? undefined : String(body.replyToId),
           byOwner: canManageAccount,
-          deviceId: paired && !webSession && !localExecution && owner ? digest(request.headers.authorization?.replace(/^Bearer /, "") ?? "").slice(0, 20) : undefined,
+          deviceId: projectDevice,
           context,
           outputSchema,
           reasoningEffort,
@@ -1291,7 +1311,8 @@ export class HttpApi {
       effectiveModel.serviceTier = turnSpeed(["chatgpt","openai"].includes(effectiveModel.provider ?? ""),effectiveModel.serviceTier);
     // The app opens the News reader for a chat with stories and reloads it only when this changes.
     const news = newsStamp(this.store, conversation.id);
-    return {...conversation,effectiveModel,...news ? { news } : {}};
+    const selection = readConversationModelSelection(this.store,conversation.id);
+    return {...conversation,modelSelection:selection.model ? selection : undefined,effectiveModel,...news ? { news } : {}};
   }
 
   private employeeTimeline(conversation: import("./types.js").Conversation, query: URLSearchParams) {

@@ -32,6 +32,7 @@ export function deleteEmployee(store: Store, profileId: string) {
         if (tables.has(table)) db.prepare(`DELETE FROM ${table} WHERE ${table === "conversations" ? "id" : "conversation_id"}=?`).run(chat.id);
       }
       store.deleteSetting("conversation.context." + chat.id);
+      store.deleteSetting("models.chat." + chat.id);
     }
     db.prepare("DELETE FROM employee_profiles WHERE id=?").run(profileId);
     for (const key of ["employee.context.", "agent.accounts."]) store.deleteSetting(key + profileId);

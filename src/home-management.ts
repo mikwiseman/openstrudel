@@ -6,7 +6,7 @@ import { assertAgentWritable } from "./agent-move.js";
 import { assertManagement, type TelegramToolContext } from "./telegram-tools.js";
 import { providerInfo } from "./providers.js";
 import { METRICS, recordDailyMetrics } from "./daily-metrics.js";
-import { checkModelSelection, parseModelSelection, readConversationModelSelection, readModelSelection, resolveModelSelection, saveConversationModelSelection, saveModelSelection } from "./model-settings.js";
+import { checkModelSelection, inheritedModelSelection, parseModelSelection, readConversationModelSelection, readModelSelection, resolveModelSelection, saveConversationModelSelection, saveModelSelection } from "./model-settings.js";
 
 export function assertManagedEmployee(store: Store, id: string): void {
   if (id !== "main" && !store.getProfile(id)) throw new Error("Сотрудник не найден.");
@@ -104,7 +104,7 @@ export function homeManagementTools(store: Store, engine: CodexEngine, context: 
     if (agent !== undefined) assertManagedEmployee(store,agent);
     if (name === "save_model_settings") {
       const selection = parseModelSelection(args,Boolean(agent));
-      checkModelSelection(store,agent && !selection.model ? resolveModelSelection(store,conversationId ? agent : undefined,models) : selection,models);
+      checkModelSelection(store,agent && !selection.model ? inheritedModelSelection(store,agent,models,conversationId) : selection,models);
       if (conversationId) saveConversationModelSelection(store,conversationId,selection);
       else saveModelSelection(store,selection,agent);
     }

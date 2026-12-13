@@ -36,18 +36,18 @@ struct ContextChip: View {
     let context: ChatContext
     let remove: () -> Void
     var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: context.symbol).imageScale(.small).foregroundStyle(context.type == .project ? Bauspiel.Palette.blue : Bauspiel.Palette.grey)
-            Text(context.label).bauspiel(Bauspiel.Typography.smallLabel).foregroundStyle(Bauspiel.Palette.ink).lineLimit(1)
+        HStack(spacing: 7) {
+            Image(systemName: context.symbol).imageScale(.small)
+                .foregroundStyle(context.type == .project ? WAI.Palette.ink : WAI.Palette.ink2)
+            Text(context.label).wai(WAI.Typography.chip).foregroundStyle(WAI.Palette.ink).lineLimit(1)
             Button(action: remove) {
-                Image(systemName: "xmark").font(.caption.weight(.bold)).frame(minWidth: 28, minHeight: 28).contentShape(Rectangle())
+                Image(systemName: "xmark").font(.caption2.weight(.semibold)).frame(minWidth: 26, minHeight: 26).contentShape(Circle())
             }
-            .buttonStyle(.plain).foregroundStyle(Bauspiel.Palette.grey)
+            .buttonStyle(.plain).foregroundStyle(WAI.Palette.ink3)
             .accessibilityLabel(L("Убрать контекст")).accessibilityIdentifier("removeDraftContext")
         }
-        .padding(.leading, 10).padding(.trailing, 4).padding(.vertical, 3)
-        .background(Bauspiel.Palette.soft, in: RoundedRectangle(cornerRadius: Bauspiel.Radius.block, style: .continuous))
-        .bauspielContrastEdge(RoundedRectangle(cornerRadius: Bauspiel.Radius.block, style: .continuous))
+        .padding(.leading, 12).padding(.trailing, 4).padding(.vertical, 3)
+        .background(WAI.Palette.paper, in: Capsule())
         .accessibilityElement(children: .contain)
         .accessibilityLabel(context.label)
         .accessibilityIdentifier("draftContext")
@@ -92,14 +92,15 @@ struct Composer: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Radius.composer, style: .continuous)
         composerContents
-        .background(Bauspiel.Palette.page, in: shape)
+        .background(WAI.Palette.canvas, in: shape)
         .overlay {
             shape.strokeBorder(
-                dropTargeted || focused ? Bauspiel.Palette.ink : Bauspiel.Palette.edge,
-                lineWidth: dropTargeted || focused ? 2 : Bauspiel.Line.capsuleEdge
+                dropTargeted || focused ? WAI.Palette.ink : WAI.Palette.ring,
+                lineWidth: dropTargeted || focused ? 1.5 : 1
             )
             .allowsHitTesting(false)
         }
+        .waiShadow(WAI.Shadows.control)
         .onDrop(of: [.fileURL, .image], isTargeted: $dropTargeted) { providers in
             guard voice.phase == .idle else { return false }
             importProviders(providers); return true
@@ -292,13 +293,13 @@ struct Composer: View {
             }
         } label: {
             HStack(spacing: 5) {
-                Image(systemName: "shippingbox.fill").font(.system(size: 11, weight: .bold))
+                Image(systemName: "shippingbox.fill").font(.system(size: 11, weight: .medium))
                 Text(L("Проект"))
             }
-            .bauspiel(Bauspiel.Typography.smallLabel)
-            .foregroundStyle(Bauspiel.Palette.grey)
-            .padding(.horizontal, 8).padding(.vertical, 4)
-            .background(Bauspiel.Palette.soft, in: RoundedRectangle(cornerRadius: Bauspiel.Radius.block, style: .continuous))
+            .wai(WAI.Typography.chip)
+            .foregroundStyle(WAI.Palette.ink2)
+            .padding(.horizontal, 10).padding(.vertical, 4)
+            .background(WAI.Palette.paper, in: Capsule())
         }
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
         .accessibilityLabel(L("Выбрать проект"))
@@ -384,9 +385,11 @@ struct Composer: View {
                     focused = true
                     Task { await startDictation() }
                 } label: {
-                    Image(systemName: "mic.fill").font(ComposerMetrics.glyph)
-                        .foregroundStyle(Bauspiel.Palette.red)
-                        .frame(width: controlTarget, height: controlTarget).contentShape(Rectangle())
+                    Image(systemName: "mic.fill").font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(WAI.Palette.red)
+                        .frame(width: ComposerMetrics.send, height: ComposerMetrics.send)
+                        .background(WAI.Palette.paper, in: Circle())
+                        .frame(width: controlTarget, height: controlTarget).contentShape(Circle())
                 }
                     .buttonStyle(.borderless).accessibilityLabel(L("Голосовой ввод")).accessibilityIdentifier("voiceInput")
                 // The ink circle arrives with something to send, or with an answer to stop.
@@ -425,7 +428,7 @@ struct Composer: View {
         voice.useRecognizer { file in
             if client.health?.speechVersion == 1 {
                 let settings: SpeechSettings = try await client.management("/v1/settings/speech" + query)
-                if settings.provider == "elevenlabs" { return try await client.transcribeRecording(file, query: query) }
+                if settings.usesHomeDictation { return try await client.transcribeRecording(file, query: query) }
             }
             return try await ParakeetTranscriber.shared.transcribe(file: file)
         }
@@ -437,9 +440,9 @@ struct Composer: View {
             if client.health?.speechVersion == 1 {
                 let settings: SpeechSettings = try await client.management("/v1/settings/speech" + query)
                 guard context == contextID else { return }
-                if settings.provider == "elevenlabs" {
-                    guard settings.connected else { showDictation = true; return }
-                    voice.useRecognizer({ file in try await client.transcribeRecording(file, query: query) }, detail: L("Распознаём в ElevenLabs…"))
+                if settings.usesHomeDictation {
+                    guard settings.canDictate else { showDictation = true; return }
+                    voice.useRecognizer({ file in try await client.transcribeRecording(file, query: query) }, detail: settings.recordingStatus)
                     voice.start(); return
                 }
             }
@@ -491,24 +494,24 @@ struct Composer: View {
 
 }
 
-/// Crisp Bauspiel ink square block for sending or stopping.
+/// Circular WAI ink pill button for sending or stopping.
 private struct SendButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
-        let shape = RoundedRectangle(cornerRadius: Bauspiel.Radius.block, style: .continuous)
         configuration.label
-            .foregroundStyle(isEnabled ? Bauspiel.Palette.onInk : Bauspiel.Palette.grey)
+            .foregroundStyle(isEnabled ? WAI.Palette.onDark : WAI.Palette.ink3)
             .frame(width: ComposerMetrics.send, height: ComposerMetrics.send)
-            .background(fill(pressed: configuration.isPressed), in: shape)
+            .background(fill(pressed: configuration.isPressed), in: Circle())
+            .waiShadow(isEnabled ? WAI.Shadows.control : WAI.Shadow(opacity: 0, radius: 0, y: 0))
             .frame(width: controlTarget, height: controlTarget)
-            .contentShape(Rectangle())
-            .modifier(BauspielFlatPress(pressed: configuration.isPressed && isEnabled))
+            .contentShape(Circle())
+            .modifier(WAIPressMotion(pressed: configuration.isPressed && isEnabled))
     }
 
     private func fill(pressed: Bool) -> Color {
-        guard isEnabled else { return Bauspiel.Palette.soft }
-        return pressed ? Bauspiel.Palette.ink3 : Bauspiel.Palette.ink
+        guard isEnabled else { return WAI.Palette.paper }
+        return pressed ? WAI.Palette.dark2 : WAI.Palette.ink
     }
 }
 
@@ -543,14 +546,14 @@ private struct VoiceRecordingRow: View {
             if voice.phase == .recording {
                 waveform
                 Text(String(format: "%d:%02d", voice.seconds / 60, voice.seconds % 60))
-                    .bauspiel(Bauspiel.Typography.timer).foregroundStyle(Bauspiel.Palette.red)
+                    .wai(WAI.Typography.timer).foregroundStyle(WAI.Palette.red)
                 HStack(spacing: 0) {
                     Button { voice.finish(send: false) } label: {
-                        Image(systemName: "stop.fill").font(.system(size: 13, weight: .bold))
-                            .foregroundStyle(Bauspiel.Palette.page)
+                        Image(systemName: "stop.fill").font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Color.white)
                             .frame(width: ComposerMetrics.send, height: ComposerMetrics.send)
-                            .background(Bauspiel.Palette.red, in: RoundedRectangle(cornerRadius: Bauspiel.Radius.block, style: .continuous))
-                            .frame(width: controlTarget, height: controlTarget).contentShape(Rectangle())
+                            .background(WAI.Palette.red, in: Circle())
+                            .frame(width: controlTarget, height: controlTarget).contentShape(Circle())
                     }
                         .buttonStyle(.borderless).accessibilityLabel(L("Остановить и проверить текст"))
                     Button { voice.finish(send: true) } label: { Image(systemName: "arrow.up").font(.system(size: 13, weight: .bold)) }
@@ -583,7 +586,7 @@ private struct VoiceRecordingRow: View {
                 let level = sampleIndex < 0 ? 0 : samples[sampleIndex]
                 let height = max(3, level * size.height)
                 let rect = CGRect(x: CGFloat(index) * size.width / CGFloat(count), y: (size.height - height) / 2, width: 3, height: height)
-                context.fill(Path(roundedRect: rect, cornerRadius: Bauspiel.Radius.small), with: .color(Bauspiel.Palette.red))
+                context.fill(Path(roundedRect: rect, cornerRadius: 1.5), with: .color(WAI.Palette.red))
             }
         }
         // As tall as the send circle.

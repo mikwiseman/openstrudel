@@ -13,9 +13,9 @@ enum NewsType {
     static var quiet: Font { ReaderLine.font }
     /// The small name over a group of stories.
     static var head: Font { ReaderLine.font.weight(.semibold) }
-    /// The day at the top of a desk's page: Geologica Bauspiel Bold.
+    /// The day at the top of a desk's page: Onest Display.
     static var dayTitle: Font {
-        Bauspiel.Typography.display.font()
+        WAI.Typography.display.font()
     }
 }
 
@@ -102,48 +102,41 @@ struct QuietLine: View {
     }
 }
 
-/// Dedicated Bauspiel Editorial Take & Reality Check block: flat warm plane with a 3 pt Blue leading bar
-/// separating the desk's cross-source opinion & BS-check cleanly from the factual news above.
-struct BauspielTakeCard: View {
+/// WAI Editorial Take & Reality Check block: soft pink WAI surface (`adultTint`) with `adultInk` eyebrow.
+struct WAITakeCard: View {
     let text: String
-    var surface: Color = Bauspiel.Palette.soft
     var limit: Int? = nil
     var compact = false
 
     var body: some View {
         let ru = Locale.preferredLanguages.first?.hasPrefix("ru") == true
-        HStack(alignment: .top, spacing: 10) {
-            RoundedRectangle(cornerRadius: 1.5, style: .continuous)
-                .fill(Bauspiel.Palette.blue)
-                .frame(width: 3)
-            VStack(alignment: .leading, spacing: compact ? 3 : 4) {
-                Text(ru ? "ВЗГЛЯД · ПРОВЕРКА ФАКТОВ" : "TAKE · REALITY CHECK")
-                    .bauspiel(Bauspiel.Typography.smallLabel)
-                    .foregroundStyle(Bauspiel.Palette.blue)
-                Text(text)
-                    .bauspiel(compact ? Bauspiel.Typography.meta : Bauspiel.Typography.note)
-                    .foregroundStyle(Bauspiel.Palette.ink)
-                    .lineLimit(limit)
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+        VStack(alignment: .leading, spacing: compact ? 4 : 5) {
+            Text(ru ? "ВЗГЛЯД · ПРОВЕРКА ФАКТОВ" : "TAKE · REALITY CHECK")
+                .wai(WAI.Typography.eyebrow)
+                .foregroundStyle(WAI.Palette.adultInk)
+            Text(text)
+                .wai(compact ? WAI.Typography.caption : WAI.Typography.small)
+                .foregroundStyle(WAI.Palette.ink)
+                .lineLimit(limit)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(.horizontal, compact ? 10 : 12)
-        .padding(.vertical, compact ? 8 : 10)
-        .background(surface, in: RoundedRectangle(cornerRadius: Bauspiel.Radius.block, style: .continuous))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, compact ? 12 : 14)
+        .padding(.vertical, compact ? 10 : 12)
+        .background(WAI.Palette.adultTint, in: RoundedRectangle(cornerRadius: WAI.Radius.m, style: .continuous))
         .fixedSize(horizontal: false, vertical: true)
     }
 }
 
-/// The desk's own conclusion & BS-check, set in a crisp Bauspiel Take card.
+/// The desk's own conclusion & BS-check, set in a WAI Take card.
 struct ViewLine: View {
     let text: String
     var limit: Int? = nil
     @Environment(\.newsWords) private var words
 
     var body: some View {
-        BauspielTakeCard(text: text, surface: Bauspiel.Palette.soft, limit: limit)
+        WAITakeCard(text: text, limit: limit)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(words("Наш взгляд") + ": " + text)
     }
@@ -191,9 +184,9 @@ struct SourceCapsule: View {
             if let symbol { Image(systemName: symbol).imageScale(.small).foregroundStyle(AppTheme.secondaryText) }
             Text(title).lineLimit(1)
         }
-        .font(Bauspiel.Typography.smallLabel.font()).foregroundStyle(Bauspiel.Palette.ink)
+        .font(WAI.Typography.chip.font()).foregroundStyle(WAI.Palette.ink)
         .padding(.horizontal, 12).padding(.vertical, 6)
-        .background(Bauspiel.Palette.soft, in: RoundedRectangle(cornerRadius: Bauspiel.Radius.block, style: .continuous))
+        .background(WAI.Palette.paper, in: Capsule())
     }
 }
 
@@ -218,7 +211,7 @@ private struct NewsPicture: View {
             if let image {
                 Image(decorative: image, scale: 1).resizable()
                     .aspectRatio(CGFloat(image.width) / CGFloat(max(image.height, 1)), contentMode: .fit)
-                    .clipShape(.rect(cornerRadius: Bauspiel.Radius.large, style: .continuous))
+                    .clipShape(.rect(cornerRadius: WAI.Radius.m, style: .continuous))
                     .tileShadow()
                     .frame(maxHeight: maxHeight)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -229,8 +222,8 @@ private struct NewsPicture: View {
                     .accessibilityIdentifier("newsPicture")
                 if let caption, !caption.isEmpty {
                     Text(caption)
-                        .bauspiel(Bauspiel.Typography.meta)
-                        .foregroundStyle(Bauspiel.Palette.grey)
+                        .wai(WAI.Typography.caption)
+                        .foregroundStyle(WAI.Palette.ink3)
                         .lineLimit(2)
                 }
             }
@@ -264,19 +257,19 @@ private struct NewsVisualGallery: View {
                                     Image(decorative: cg, scale: 1).resizable()
                                         .aspectRatio(CGFloat(cg.width) / CGFloat(max(cg.height, 1)), contentMode: .fit)
                                         .frame(maxHeight: maxHeight)
-                                        .clipShape(.rect(cornerRadius: Bauspiel.Radius.large, style: .continuous))
+                                        .clipShape(.rect(cornerRadius: WAI.Radius.m, style: .continuous))
                                         .tileShadow()
                                     Text("\(idx + 1) / \(slides.count)")
-                                        .font(.caption2.weight(.semibold)).monospacedDigit()
-                                        .foregroundStyle(Color(red: 0.97, green: 0.96, blue: 0.93))
+                                        .wai(WAI.Typography.micro)
+                                        .foregroundStyle(Color(red: 240/255, green: 240/255, blue: 240/255))
                                         .padding(.horizontal, 8).padding(.vertical, 3)
-                                        .background(Color.black.opacity(0.68), in: Capsule())
+                                        .background(Color(red: 25/255, green: 25/255, blue: 25/255).opacity(0.72), in: Capsule())
                                         .padding(10)
                                 }
                                 if let cap = slide.caption, !cap.isEmpty {
                                     Text(cap)
-                                        .bauspiel(Bauspiel.Typography.meta)
-                                        .foregroundStyle(Bauspiel.Palette.grey)
+                                        .wai(WAI.Typography.caption)
+                                        .foregroundStyle(WAI.Palette.ink3)
                                         .lineLimit(2)
                                         .frame(maxWidth: 340, alignment: .leading)
                                 }
@@ -765,7 +758,7 @@ private struct NewsLeadStory: View {
         Button(action: open) {
             VStack(alignment: .leading, spacing: 0) {
                 Tile(label: (developed ? "↻ " : "") + newsLine(story, locale: words.language.locale), skin: shown.map { .picture($0) } ?? .paper(tint),
-                     side: .infinity, height: inWords ? nil : NewsLayout.lead, grows: inWords, radius: Bauspiel.Radius.large) {
+                     side: .infinity, height: inWords ? nil : NewsLayout.lead, grows: inWords, radius: WAI.Radius.xl) {
                     if let figure {
                         VStack(alignment: .leading, spacing: 0) {
                             Text(figure.value).font(.system(size: NewsLayout.leadFigure, weight: .semibold)).tracking(-2).monospacedDigit()
@@ -837,7 +830,7 @@ struct NewsRow: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if let shown {
                     Image(decorative: shown, scale: 1).resizable().scaledToFill()
-                        .frame(width: 72, height: 72).clipShape(.rect(cornerRadius: Bauspiel.Radius.large, style: .continuous))
+                        .frame(width: 72, height: 72).clipShape(.rect(cornerRadius: WAI.Radius.m, style: .continuous))
                         .padding(.top, 4).transition(.opacity)
                 }
             }
@@ -877,7 +870,7 @@ private struct NewsAnalysisShelf: View {
 
     private func card(_ item: NewsDesk.Item) -> some View {
         Button { open(item.id) } label: {
-            Tile(label: item.story.section, skin: .ink, side: .infinity, height: 164, radius: Bauspiel.Radius.large) {
+            Tile(label: item.story.section, skin: .ink, side: .infinity, height: 164, radius: WAI.Radius.xl) {
                 Spacer(minLength: 8)
                 FittedTitle(text: item.story.title, sizes: [21, 19.5, 18, 16.5, 15, 14], lines: 4, most: 5, tracking: -0.2)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -1047,7 +1040,7 @@ struct NewsDock: View {
                         .frame(width: AskCapsule.height, height: AskCapsule.height)
                 }
             }
-            .contentShape(RoundedRectangle(cornerRadius: Bauspiel.Radius.large, style: .continuous))
+            .contentShape(Capsule())
             .dockGlass()
         }
         .buttonStyle(TilePressStyle())
@@ -1062,10 +1055,11 @@ struct NewsDock: View {
                 Image(systemName: "square.and.pencil").font(.system(size: AskCapsule.height * 0.33, weight: .medium))
                 Text(post).font(AppTypography.reading.weight(.medium)).lineLimit(1)
             }
-            .foregroundStyle(Bauspiel.Palette.onInk)
+            .foregroundStyle(WAI.Palette.onDark)
             .padding(.horizontal, 20).frame(minHeight: AskCapsule.height)
-            .background(Bauspiel.Palette.ink, in: RoundedRectangle(cornerRadius: Bauspiel.Radius.large, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: Bauspiel.Radius.large, style: .continuous))
+            .background(WAI.Palette.ink, in: Capsule())
+            .waiShadow(WAI.Shadows.control)
+            .contentShape(Capsule())
             // The action keeps its whole name.
             .fixedSize()
         }
@@ -1126,24 +1120,19 @@ private struct NewsArticle: View {
                 if let view = story.view { ViewLine(text: view).padding(.top, 14) }
                 if let check = story.check, !check.isEmpty {
                     let ru = Locale.preferredLanguages.first?.hasPrefix("ru") == true
-                    HStack(alignment: .top, spacing: 10) {
-                        RoundedRectangle(cornerRadius: 1.5, style: .continuous)
-                            .fill(Bauspiel.Palette.yellow)
-                            .frame(width: 3)
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(ru ? "ОТКРЫТЫЙ ВОПРОС" : "OPEN QUESTION")
-                                .bauspiel(Bauspiel.Typography.smallLabel)
-                                .foregroundStyle(Bauspiel.Palette.grey)
-                            Text(check)
-                                .bauspiel(Bauspiel.Typography.note)
-                                .foregroundStyle(Bauspiel.Palette.ink)
-                                .multilineTextAlignment(.leading)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(ru ? "ОТКРЫТЫЙ ВОПРОС" : "OPEN QUESTION")
+                            .wai(WAI.Typography.eyebrow)
+                            .foregroundStyle(WAI.Palette.schoolInk)
+                        Text(check)
+                            .wai(WAI.Typography.small)
+                            .foregroundStyle(WAI.Palette.ink)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                    .padding(.horizontal, 12).padding(.vertical, 10)
-                    .background(Bauspiel.Palette.soft, in: RoundedRectangle(cornerRadius: Bauspiel.Radius.block, style: .continuous))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 14).padding(.vertical, 12)
+                    .background(WAI.Palette.schoolTint, in: RoundedRectangle(cornerRadius: WAI.Radius.m, style: .continuous))
                     .padding(.top, 10)
                 }
                 if let numbers = story.numbers, !numbers.isEmpty { NewsNumbers(numbers: numbers).padding(.top, 22) }
@@ -1352,7 +1341,7 @@ struct NewsNumbers: View {
             HStack(alignment: .top, spacing: TileMetrics.gap) {
                 ForEach(Array(numbers.enumerated()), id: \.offset) { index, number in
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(number.value).font(.custom(Bauspiel.Typography.labelFace, size: TileMetrics.side * 0.21)).tracking(-0.8).monospacedDigit()
+                        Text(number.value).font(WAI.Typography.font(TileMetrics.side * 0.23, weight: .regular)).tracking(-1.0).monospacedDigit()
                             .lineLimit(1).minimumScaleFactor(0.5)
                         Text(number.label).font(AppTypography.meta).opacity(0.72).lineLimit(4).multilineTextAlignment(.leading)
                             .fixedSize(horizontal: false, vertical: true)

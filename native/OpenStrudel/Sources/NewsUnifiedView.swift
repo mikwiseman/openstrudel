@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Unified AI News & Startups magazine feed across all connected Homes.
-/// Combines real-time radar stories and morning editions into one scannable Bauspiel stream
+/// Combines real-time radar stories and morning editions into one scannable WAI stream
 /// with category filters, hero images/figures, key numbers, founder takeaways, and 1-tap discuss/post.
 struct UnifiedNewsView: View {
     enum Category: String, CaseIterable, Identifiable {
@@ -64,7 +64,6 @@ struct UnifiedNewsView: View {
         let source: HomeClient
         let feed: NewsFeed
         let host: String?
-        let rank: Int
         let sortDate: Date
     }
 
@@ -85,57 +84,37 @@ struct UnifiedNewsView: View {
         }
     }
 
-    /// Deduplicated unified stream across all News desks (AI News + Startups together),
-    /// ordered by today's lead/edition rank first, then newest developments.
-    private var entries: [Entry] {
-        var byID: [String: Entry] = [:]
+    @State private var entries: [Entry] = []
+    @State private var top: [String] = []
+    @State private var categories: [Category: Set<String>] = [:]
+
+    // A Home updates presence and job counters often. Only rebuild the index when the stories themselves change.
+    private var revisions: [String] {
+        desks.map { $0.member.route.id + ":" + String($0.feed.contentRevision) }
+    }
+
+    private func indexStories() {
+        var unique: [String: Entry] = [:]
         for desk in desks {
             let host = URL(string: desk.source.normalizedBaseURL)?.host
-            let front = desk.feed.latest.front(read: desk.feed.read)
-            let ranked = front.stories
-            for (idx, item) in ranked.enumerated() {
+            for item in desk.feed.latest.items {
                 let date = item.newest.sentAt ?? item.latest.sentAt ?? .distantPast
-                let candidate = Entry(
-                    id: item.id,
-                    item: item,
-                    route: desk.member.route,
-                    deskName: desk.member.profile.name,
-                    source: desk.source,
-                    feed: desk.feed,
-                    host: host,
-                    rank: idx,
-                    sortDate: date
-                )
-                if let existing = byID[item.id] {
-                    if candidate.sortDate > existing.sortDate { byID[item.id] = candidate }
-                } else {
-                    byID[item.id] = candidate
-                }
-            }
-            // Also include any recent stories from the desk not already in front
-            for item in desk.feed.latest.items where byID[item.id] == nil {
-                let date = item.newest.sentAt ?? item.latest.sentAt ?? .distantPast
-                byID[item.id] = Entry(
-                    id: item.id,
-                    item: item,
-                    route: desk.member.route,
-                    deskName: desk.member.profile.name,
-                    source: desk.source,
-                    feed: desk.feed,
-                    host: host,
-                    rank: 1000,
-                    sortDate: date
-                )
+                if let previous = unique[item.id], previous.sortDate >= date { continue }
+                unique[item.id] = Entry(id: item.id, item: item, route: desk.member.route, deskName: desk.member.profile.name,
+                                        source: desk.source, feed: desk.feed, host: host, sortDate: date)
             }
         }
-        return byID.values.sorted { a, b in
-            let aUnseen = a.item.isUnseen(a.feed.read), bUnseen = b.item.isUnseen(b.feed.read)
-            if a.rank < 1000 || b.rank < 1000 {
-                if a.rank != b.rank { return a.rank < b.rank }
-            }
-            if aUnseen != bUnseen { return aUnseen }
-            return a.sortDate > b.sortDate
+        let sorted = unique.values.sorted { a, b in
+            a.sortDate == b.sortDate ? a.id < b.id : a.sortDate > b.sortDate
         }
+        let picks = NewsDesk.highlights(sorted.map(\.item)).map(\.id)
+        var groups: [Category: Set<String>] = [.top: Set(picks)]
+        for cat in Category.allCases where cat != .all && cat != .top {
+            groups[cat] = Set(sorted.filter { cat.matches($0.item) }.map(\.id))
+        }
+        entries = sorted
+        categories = groups
+        top = picks
     }
 
     private struct FeedSnapshot {
@@ -156,13 +135,14 @@ struct UnifiedNewsView: View {
         }
         var counts: [Category: Int] = [.all: searched.count]
         for cat in Category.allCases where cat != .all {
-            var n = 0
-            for e in searched where cat.matches(e.item) { n += 1 }
-            counts[cat] = n
+            let matches = categories[cat] ?? []
+            counts[cat] = q.isEmpty ? matches.count : searched.filter { matches.contains($0.id) }.count
         }
         let available = Category.allCases.filter { $0 == .all || (counts[$0] ?? 0) > 0 }
-        let activeCategory = available.contains(category) ? category : .all
-        let filtered = activeCategory == .all ? searched : searched.filter { activeCategory.matches($0.item) }
+        let selected = categories[category] ?? []
+        let filtered = category == .all ? searched : category == .top
+            ? top.compactMap { id in searched.first { $0.id == id } }
+            : searched.filter { selected.contains($0.id) }
         let unseen = all.reduce(0) { $0 + ($1.item.isUnseen($1.feed.read) ? 1 : 0) }
         return FeedSnapshot(totalCount: all.count, unseenCount: unseen, availableCategories: available, counts: counts, filtered: filtered)
     }
@@ -207,7 +187,8 @@ struct UnifiedNewsView: View {
             .padding(.bottom, 32)
             .frame(maxWidth: .infinity)
         }
-        .background(Bauspiel.Palette.page)
+        .background(WAI.Palette.canvas)
+        .onChange(of: revisions, initial: true) { _, _ in indexStories() }
         .scrollIndicators(.hidden)
         #if os(iOS)
         .refreshable { await refreshAll() }
@@ -223,36 +204,36 @@ struct UnifiedNewsView: View {
             VStack(alignment: .leading, spacing: 2) {
                 if !embedded {
                     Text(L("Новости"))
-                        .bauspiel(Bauspiel.Typography.display)
-                        .foregroundStyle(Bauspiel.Palette.ink)
+                        .wai(WAI.Typography.display)
+                        .foregroundStyle(WAI.Palette.ink)
                         .accessibilityAddTraits(.isHeader)
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     TimelineView(.everyMinute) { timeline in
                         Text(HomePage.day(timeline.date))
-                            .bauspiel(Bauspiel.Typography.meta)
-                            .foregroundStyle(Bauspiel.Palette.grey)
+                            .wai(WAI.Typography.caption)
+                            .foregroundStyle(WAI.Palette.ink3)
                             .lineLimit(1)
                     }
                     if unseenCount > 0 {
                         Text(L("Новых: \(unseenCount)"))
-                            .bauspiel(Bauspiel.Typography.smallLabel)
-                            .foregroundStyle(Bauspiel.Palette.blue)
+                            .wai(WAI.Typography.chip)
+                            .foregroundStyle(WAI.Palette.adultInk)
                     } else if totalCount > 0 {
                         Text("\(totalCount) " + (L10n.shared.language == .russian ? "историй" : "stories"))
-                            .bauspiel(Bauspiel.Typography.meta)
-                            .foregroundStyle(Bauspiel.Palette.grey)
+                            .wai(WAI.Typography.caption)
+                            .foregroundStyle(WAI.Palette.ink3)
                     }
                 }
             }
             Spacer(minLength: 8)
-            if let primaryDesk = desks.first {
+            if let primaryDesk = desks.first, primaryDesk.feed.edition != nil {
                 Button {
                     openDesk(primaryDesk.member.route)
                 } label: {
                     Text(L("Выпуск"))
                 }
-                .buttonStyle(.bauspielSoft)
+                .buttonStyle(.waiQuietCompact)
                 .accessibilityIdentifier("openNewsEdition")
             }
             Button {
@@ -262,10 +243,10 @@ struct UnifiedNewsView: View {
                     ProgressView().controlSize(.small)
                 } else {
                     Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 14, weight: .bold))
+                        .font(.system(size: 14, weight: .medium))
                 }
             }
-            .buttonStyle(.bauspielIconBlock)
+            .buttonStyle(.waiIcon)
             .accessibilityLabel(L("Обновить новости"))
             .accessibilityIdentifier("refreshNews")
         }
@@ -275,26 +256,27 @@ struct UnifiedNewsView: View {
         let ru = L10n.shared.language == .russian
         return HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Bauspiel.Palette.grey)
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(WAI.Palette.ink3)
             TextField(ru ? "Поиск по новостям, стартапам и темам…" : "Search news, startups, topics…", text: $query)
                 .textFieldStyle(.plain)
-                .bauspiel(Bauspiel.Typography.body)
-                .foregroundStyle(Bauspiel.Palette.ink)
+                .wai(WAI.Typography.body)
+                .foregroundStyle(WAI.Palette.ink)
             if !query.isEmpty {
                 Button {
                     query = ""
                 } label: {
                     Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 13))
-                        .foregroundStyle(Bauspiel.Palette.grey)
+                        .font(.system(size: 14))
+                        .foregroundStyle(WAI.Palette.ink3)
                 }
                 .buttonStyle(.plain)
             }
         }
-        .padding(.horizontal, 12)
-        .frame(minHeight: 36)
-        .background(Bauspiel.Palette.soft, in: RoundedRectangle(cornerRadius: Bauspiel.Radius.block, style: .continuous))
+        .padding(.horizontal, 16)
+        .frame(minHeight: 42)
+        .background(WAI.Palette.canvas, in: Capsule())
+        .waiRing(Capsule())
         .accessibilityIdentifier("newsSearchField")
     }
 
@@ -305,25 +287,24 @@ struct UnifiedNewsView: View {
                     let selected = category == cat
                     let count = counts[cat] ?? 0
                     Button {
-                        withAnimation(Bauspiel.Motion.slide) { category = cat }
+                        withAnimation(WAI.Motion.dur1) { category = cat }
                     } label: {
                         HStack(spacing: 5) {
                             Text(cat.title)
-                                .bauspiel(Bauspiel.Typography.smallLabel)
+                                .wai(WAI.Typography.chip)
                             if count > 0 {
                                 Text("\(count)")
-                                    .bauspiel(Bauspiel.Typography.meta)
-                                    .opacity(0.68)
+                                    .wai(WAI.Typography.caption)
+                                    .opacity(0.66)
                             }
                         }
-                        .foregroundStyle(selected ? Bauspiel.Palette.onInk : Bauspiel.Palette.ink)
-                        .padding(.horizontal, 12)
+                        .foregroundStyle(selected ? WAI.Palette.onDark : WAI.Palette.ink2)
+                        .padding(.horizontal, 14)
                         .frame(minHeight: 34)
                         .background(
-                            selected ? Bauspiel.Palette.ink : Bauspiel.Palette.soft,
-                            in: RoundedRectangle(cornerRadius: Bauspiel.Radius.block, style: .continuous)
+                            selected ? WAI.Palette.ink : WAI.Palette.paper,
+                            in: Capsule()
                         )
-                        .bauspielContrastEdge(RoundedRectangle(cornerRadius: Bauspiel.Radius.block, style: .continuous), shown: !selected)
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(selected ? .isSelected : [])
@@ -335,25 +316,35 @@ struct UnifiedNewsView: View {
     }
 
     private var emptyState: some View {
-        let offline = library.visibleClients.allSatisfy { $0.homeUnreachable || $0.health == nil }
-        return BauspielSurface(radius: Bauspiel.Radius.large) {
+        let signIn = library.visibleClients.first { $0.connectionNeedsPairing && !$0.connectionNeedsUnlock }
+        let locked = library.visibleClients.first(where: \.connectionNeedsUnlock)
+        let loading = refreshing || library.visibleClients.contains { $0.isConnecting || $0.isLoading } || desks.contains { $0.feed.refreshing }
+        let filtered = !query.isEmpty || category != .all
+        let offline = library.visibleClients.allSatisfy(\.homeUnreachable)
+        return WAICard {
             VStack(alignment: .leading, spacing: 10) {
-                Text(offline ? L("Нет связи с устройством") : desks.isEmpty ? L("Лента новостей готовится") : L("Пока нет свежих историй"))
-                    .bauspiel(Bauspiel.Typography.heading)
-                    .foregroundStyle(Bauspiel.Palette.ink)
-                Text(offline
-                     ? L("Как только OpenStrudel подключится к Home, здесь появятся свежие новости и запуски стартапов.")
-                     : L("Единая лента событий, запусков и раундов обновляется каждый час и каждое утро."))
-                    .bauspiel(Bauspiel.Typography.note)
-                    .foregroundStyle(Bauspiel.Palette.grey)
-                    .fixedSize(horizontal: false, vertical: true)
-                Button(L("Обновить")) {
-                    Task { await refreshAll() }
+                if filtered {
+                    Text(L("No matching stories")).wai(WAI.Typography.h3)
+                    Button(L("Clear filters")) { query = ""; category = .all }.buttonStyle(.waiPrimaryCompact)
+                } else if let signIn {
+                    Text(signIn.displayName).wai(WAI.Typography.h3)
+                    Text(L("Sign in to read the latest stories.")).wai(WAI.Typography.body)
+                    #if os(iOS)
+                    Button(L("Sign in")) { library.showingEmailSignIn = true }.buttonStyle(.waiPrimaryCompact)
+                    #endif
+                } else if let locked {
+                    Text(locked.displayName).wai(WAI.Typography.h3)
+                    SavedConnectionUnlockButton(client: locked)
+                } else if loading {
+                    ProgressView(L("Updating news…"))
+                } else {
+                    Text(offline ? L("Нет связи с устройством") : desks.isEmpty ? L("Лента новостей готовится") : L("Пока нет свежих историй"))
+                        .wai(WAI.Typography.h3)
+                    if offline { Text(L("Проверьте сеть или нажмите «Повторить»")).wai(WAI.Typography.body) }
+                    Button(L("Обновить")) { Task { await refreshAll() } }.buttonStyle(.waiPrimaryCompact)
                 }
-                .buttonStyle(.bauspielInk)
-                .padding(.top, 4)
             }
-            .padding(18)
+            .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .accessibilityIdentifier("newsEmptyState")
@@ -367,9 +358,11 @@ struct UnifiedNewsView: View {
     private func refreshAll() async {
         refreshing = true
         defer { refreshing = false }
-        for desk in desks {
-            await desk.feed.poll()
+        for home in library.visibleClients where home.isConfigured && !home.connectionNeedsPairing && (home.homeUnreachable || home.health == nil) {
+            await home.load(quiet: true)
         }
+        for desk in desks { await desk.feed.refresh() }
+        indexStories()
     }
 }
 
@@ -389,8 +382,8 @@ private struct UnifiedLeadCard: View {
         let leadSlide = slides.first
         let shown = StoryPictures.covers((leadSlide.flatMap { pictures[$0.url] ?? StoryPictures.cached($0.url) }))
         let unseen = entry.item.isUnseen(entry.feed.read)
-        BauspielSurface(radius: Bauspiel.Radius.large) {
-            VStack(alignment: .leading, spacing: 12) {
+        WAICard(radius: WAI.Radius.xl) {
+            VStack(alignment: .leading, spacing: 14) {
                 Button(action: open) {
                     VStack(alignment: .leading, spacing: 12) {
                         if slides.count > 1 {
@@ -398,23 +391,24 @@ private struct UnifiedLeadCard: View {
                                 HStack(alignment: .top, spacing: 10) {
                                     ForEach(Array(slides.enumerated()), id: \.element.url) { idx, slide in
                                         if let cg = pictures[slide.url] ?? StoryPictures.cached(slide.url) {
-                                            VStack(alignment: .leading, spacing: 5) {
+                                            VStack(alignment: .leading, spacing: 6) {
                                                 ZStack(alignment: .topTrailing) {
                                                     Image(decorative: cg, scale: 1).resizable().scaledToFit()
                                                         .frame(width: 300, height: 200)
-                                                        .background(Bauspiel.Palette.page)
-                                                        .clipShape(RoundedRectangle(cornerRadius: Bauspiel.Radius.block, style: .continuous))
+                                                        .background(WAI.Palette.paper)
+                                                        .clipShape(RoundedRectangle(cornerRadius: WAI.Radius.m, style: .continuous))
+                                                        .waiRing(RoundedRectangle(cornerRadius: WAI.Radius.m, style: .continuous), soft: true)
                                                     Text("\(idx + 1)/\(slides.count)")
-                                                        .font(.caption2.weight(.semibold)).monospacedDigit()
-                                                        .foregroundStyle(Color(red: 0.97, green: 0.96, blue: 0.93))
-                                                        .padding(.horizontal, 7).padding(.vertical, 2)
-                                                        .background(Color.black.opacity(0.68), in: Capsule())
+                                                        .wai(WAI.Typography.micro)
+                                                        .foregroundStyle(Color(red: 240/255, green: 240/255, blue: 240/255))
+                                                        .padding(.horizontal, 8).padding(.vertical, 3)
+                                                        .background(Color(red: 25/255, green: 25/255, blue: 25/255).opacity(0.72), in: Capsule())
                                                         .padding(8)
                                                 }
                                                 if let cap = slide.caption, !cap.isEmpty {
                                                     Text(cap)
-                                                        .bauspiel(Bauspiel.Typography.meta)
-                                                        .foregroundStyle(Bauspiel.Palette.grey)
+                                                        .wai(WAI.Typography.caption)
+                                                        .foregroundStyle(WAI.Palette.ink3)
                                                         .lineLimit(2)
                                                         .frame(width: 300, alignment: .leading)
                                                 }
@@ -428,61 +422,62 @@ private struct UnifiedLeadCard: View {
                             .scrollIndicators(.hidden)
                         } else if let shown {
                             Color.clear.aspectRatio(3 / 2, contentMode: .fit)
-                                .background(Bauspiel.Palette.page)
+                                .background(WAI.Palette.paper)
                                 .overlay { Image(decorative: shown, scale: 1).resizable().scaledToFit() }
-                                .clipShape(RoundedRectangle(cornerRadius: Bauspiel.Radius.block, style: .continuous))
+                                .clipShape(RoundedRectangle(cornerRadius: WAI.Radius.m, style: .continuous))
+                                .waiRing(RoundedRectangle(cornerRadius: WAI.Radius.m, style: .continuous), soft: true)
                         } else if let hero = story.numbers?.first {
                             HStack(alignment: .firstTextBaseline, spacing: 10) {
                                 Text(hero.value)
-                                    .font(.custom(Bauspiel.Typography.labelFace, size: 36))
-                                    .tracking(-1.2)
+                                    .font(WAI.Typography.font(36, weight: .regular))
+                                    .tracking(-1.4)
                                     .monospacedDigit()
-                                    .foregroundStyle(Bauspiel.Palette.ink)
+                                    .foregroundStyle(WAI.Palette.ink)
                                     .lineLimit(1)
                                     .minimumScaleFactor(0.6)
                                 Text(hero.label)
-                                    .bauspiel(Bauspiel.Typography.meta)
-                                    .foregroundStyle(Bauspiel.Palette.grey)
+                                    .wai(WAI.Typography.caption)
+                                    .foregroundStyle(WAI.Palette.ink2)
                                     .lineLimit(2)
                                 Spacer(minLength: 0)
                             }
-                            .padding(12)
-                            .background(Bauspiel.Palette.page, in: RoundedRectangle(cornerRadius: Bauspiel.Radius.block, style: .continuous))
+                            .padding(14)
+                            .background(WAI.Palette.paper, in: RoundedRectangle(cornerRadius: WAI.Radius.m, style: .continuous))
                         }
 
                         HStack(spacing: 6) {
                             if unseen {
-                                Circle().fill(Bauspiel.Palette.blue).frame(width: 7, height: 7)
+                                Circle().fill(WAI.Palette.adult).frame(width: 7, height: 7)
                             }
                             Text(newsLine(story, locale: entry.feed.words.language.locale))
-                                .bauspiel(Bauspiel.Typography.smallLabel)
-                                .foregroundStyle(Bauspiel.Palette.grey)
+                                .wai(WAI.Typography.chip)
+                                .foregroundStyle(WAI.Palette.ink3)
                             if entry.item.isPrimaryVerified {
                                 Image(systemName: "checkmark.seal.fill")
                                     .font(.system(size: 11))
-                                    .foregroundStyle(Bauspiel.Palette.green)
+                                    .foregroundStyle(WAI.Palette.green)
                                     .accessibilityLabel(L("Первоисточник проверен"))
                             }
                             Spacer(minLength: 4)
                             if let domain = story.domains.first {
                                 Text(domain)
-                                    .bauspiel(Bauspiel.Typography.meta)
-                                    .foregroundStyle(Bauspiel.Palette.grey)
+                                    .wai(WAI.Typography.caption)
+                                    .foregroundStyle(WAI.Palette.ink3)
                                     .lineLimit(1)
                             }
                         }
 
                         Text(story.title)
-                            .font(NewsType.headline(23, .title2, weight: .semibold))
-                            .tracking(-0.3)
-                            .foregroundStyle(Bauspiel.Palette.ink)
+                            .font(NewsType.headline(23, .title2, weight: .medium))
+                            .tracking(-0.5)
+                            .foregroundStyle(WAI.Palette.ink)
                             .multilineTextAlignment(.leading)
                             .fixedSize(horizontal: false, vertical: true)
 
                         if !story.summary.isEmpty {
                             Text(story.summary)
-                                .bauspiel(Bauspiel.Typography.body)
-                                .foregroundStyle(Bauspiel.Palette.ink2)
+                                .wai(WAI.Typography.body)
+                                .foregroundStyle(WAI.Palette.ink2)
                                 .lineLimit(4)
                                 .multilineTextAlignment(.leading)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -494,17 +489,17 @@ private struct UnifiedLeadCard: View {
                                     ForEach(Array(numbers.prefix(3).enumerated()), id: \.offset) { _, num in
                                         HStack(spacing: 5) {
                                             Text(num.value)
-                                                .bauspiel(Bauspiel.Typography.smallLabel)
-                                                .foregroundStyle(Bauspiel.Palette.ink)
+                                                .wai(WAI.Typography.chip)
+                                                .foregroundStyle(WAI.Palette.ink)
                                                 .monospacedDigit()
                                             Text(num.label)
-                                                .bauspiel(Bauspiel.Typography.meta)
-                                                .foregroundStyle(Bauspiel.Palette.grey)
+                                                .wai(WAI.Typography.caption)
+                                                .foregroundStyle(WAI.Palette.ink2)
                                                 .lineLimit(1)
                                         }
-                                        .padding(.horizontal, 8)
-                                        .padding(.vertical, 4)
-                                        .background(Bauspiel.Palette.page, in: RoundedRectangle(cornerRadius: Bauspiel.Radius.block, style: .continuous))
+                                        .padding(.horizontal, 12)
+                                        .padding(.vertical, 6)
+                                        .background(WAI.Palette.paper, in: Capsule())
                                     }
                                 }
                             }
@@ -512,7 +507,7 @@ private struct UnifiedLeadCard: View {
                         }
 
                         if let view = story.view, !view.isEmpty {
-                            BauspielTakeCard(text: view, surface: Bauspiel.Palette.page, limit: 4)
+                            WAITakeCard(text: view, limit: 4)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -524,21 +519,21 @@ private struct UnifiedLeadCard: View {
                     if !entry.item.matchedProjects.isEmpty {
                         ForEach(entry.item.matchedProjects.prefix(2), id: \.self) { proj in
                             Text(proj)
-                                .bauspiel(Bauspiel.Typography.smallLabel)
-                                .foregroundStyle(Bauspiel.Palette.blue)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 3)
-                                .background(Bauspiel.Palette.page, in: RoundedRectangle(cornerRadius: Bauspiel.Radius.block, style: .continuous))
+                                .wai(WAI.Typography.chip)
+                                .foregroundStyle(WAI.Palette.devInk)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 4)
+                                .background(WAI.Palette.devTint, in: Capsule())
                         }
                     }
                     Spacer(minLength: 4)
                     Button(L("Обсудить")) { discuss() }
-                        .buttonStyle(.bauspielQuiet)
+                        .buttonStyle(.waiQuietCompact)
                     Button(L("Читать")) { open() }
-                        .buttonStyle(.bauspielInk)
+                        .buttonStyle(.waiPrimaryCompact)
                 }
             }
-            .padding(16)
+            .padding(20)
         }
         .task(id: slides.map(\.url)) {
             for slide in slides where pictures[slide.url] == nil {
@@ -565,28 +560,28 @@ private struct UnifiedStoryRow: View {
         let shown = StoryPictures.covers(picture ?? StoryPictures.cached(story.image))
         let unseen = entry.item.isUnseen(entry.feed.read)
         Button(action: open) {
-            BauspielSurface(radius: Bauspiel.Radius.large) {
-                VStack(alignment: .leading, spacing: 8) {
+            WAICard(radius: WAI.Radius.xl) {
+                VStack(alignment: .leading, spacing: 10) {
                     HStack(alignment: .top, spacing: 12) {
                         VStack(alignment: .leading, spacing: 6) {
                             HStack(spacing: 6) {
                                 if unseen {
-                                    Circle().fill(Bauspiel.Palette.blue).frame(width: 6, height: 6)
+                                    Circle().fill(WAI.Palette.adult).frame(width: 6, height: 6)
                                 }
                                 Text(newsLine(story, locale: entry.feed.words.language.locale))
-                                    .bauspiel(Bauspiel.Typography.meta)
-                                    .foregroundStyle(Bauspiel.Palette.grey)
+                                    .wai(WAI.Typography.caption)
+                                    .foregroundStyle(WAI.Palette.ink3)
                                     .lineLimit(1)
                                 if let domain = story.domains.first {
                                     Text("· " + domain)
-                                        .bauspiel(Bauspiel.Typography.meta)
-                                        .foregroundStyle(Bauspiel.Palette.grey)
+                                        .wai(WAI.Typography.caption)
+                                        .foregroundStyle(WAI.Palette.ink3)
                                         .lineLimit(1)
                                 }
                             }
                             Text(story.title)
-                                .font(NewsType.headline(18, .headline, weight: .semibold))
-                                .foregroundStyle(Bauspiel.Palette.ink)
+                                .font(NewsType.headline(18, .headline, weight: .medium))
+                                .foregroundStyle(WAI.Palette.ink)
                                 .multilineTextAlignment(.leading)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
@@ -596,50 +591,50 @@ private struct UnifiedStoryRow: View {
                                 Image(decorative: shown, scale: 1)
                                     .resizable()
                                     .scaledToFill()
-                                    .frame(width: 76, height: 76)
-                                    .clipShape(RoundedRectangle(cornerRadius: Bauspiel.Radius.block, style: .continuous))
+                                    .frame(width: 78, height: 78)
+                                    .clipShape(RoundedRectangle(cornerRadius: WAI.Radius.m, style: .continuous))
                                 if story.allImages.count > 1 {
                                     Text("\(story.allImages.count)")
-                                        .font(.caption2.weight(.bold)).monospacedDigit()
-                                        .foregroundStyle(Color(red: 0.97, green: 0.96, blue: 0.93))
-                                        .padding(.horizontal, 5).padding(.vertical, 1)
-                                        .background(Color.black.opacity(0.72), in: Capsule())
-                                        .padding(4)
+                                        .wai(WAI.Typography.micro)
+                                        .foregroundStyle(Color(red: 240/255, green: 240/255, blue: 240/255))
+                                        .padding(.horizontal, 6).padding(.vertical, 2)
+                                        .background(Color(red: 25/255, green: 25/255, blue: 25/255).opacity(0.74), in: Capsule())
+                                        .padding(5)
                                 }
                             }
                         } else if let figure = story.numbers?.first {
                             VStack(alignment: .trailing, spacing: 2) {
                                 Text(figure.value)
-                                    .font(.custom(Bauspiel.Typography.labelFace, size: 17))
+                                    .font(WAI.Typography.font(17, weight: .medium))
                                     .monospacedDigit()
-                                    .foregroundStyle(Bauspiel.Palette.ink)
+                                    .foregroundStyle(WAI.Palette.ink)
                                     .lineLimit(1)
                                     .minimumScaleFactor(0.6)
                                 Text(figure.label)
-                                    .bauspiel(Bauspiel.Typography.meta)
-                                    .foregroundStyle(Bauspiel.Palette.grey)
+                                    .wai(WAI.Typography.caption)
+                                    .foregroundStyle(WAI.Palette.ink3)
                                     .lineLimit(2)
                                     .multilineTextAlignment(.trailing)
                             }
                             .frame(maxWidth: 96, alignment: .trailing)
-                            .padding(8)
-                            .background(Bauspiel.Palette.page, in: RoundedRectangle(cornerRadius: Bauspiel.Radius.block, style: .continuous))
+                            .padding(10)
+                            .background(WAI.Palette.paper, in: RoundedRectangle(cornerRadius: WAI.Radius.m, style: .continuous))
                         }
                     }
 
                     if !story.summary.isEmpty {
                         Text(story.summary)
-                            .bauspiel(Bauspiel.Typography.note)
-                            .foregroundStyle(Bauspiel.Palette.ink2)
+                            .wai(WAI.Typography.small)
+                            .foregroundStyle(WAI.Palette.ink2)
                             .lineLimit(2)
                             .multilineTextAlignment(.leading)
                     }
 
                     if let view = story.view, !view.isEmpty {
-                        BauspielTakeCard(text: view, surface: Bauspiel.Palette.page, limit: 3, compact: true)
+                        WAITakeCard(text: view, limit: 3, compact: true)
                     }
                 }
-                .padding(14)
+                .padding(18)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
             }

@@ -1,0 +1,21 @@
+name: openstrudel-sign-in
+services:
+  sign-in:
+    image: node:24.22.1-alpine
+    user: "1000:1000"
+    command: ["node", "/srv/server.mjs"]
+    read_only: true
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 96m
+    volumes:
+      - ./server.mjs:/srv/server.mjs:ro
+      - ./sign-in.json:/run/secrets/sign-in.json:ro
+    networks:
+      proxy:
+        aliases: [openstrudel-sign-in]
+networks:
+  proxy:
+    external: true
+    name: telegram-core_default

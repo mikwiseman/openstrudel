@@ -13676,5 +13676,397 @@
     "es": "…",
     "he": "…",
     "ru": "…"
+  },
+  "6-digit code": {
+    "en": "6-digit code",
+    "ru": "Код из 6 цифр",
+    "fr": "Code à 6 chiffres",
+    "es": "Código de 6 dígitos",
+    "he": "קוד בן 6 ספרות"
+  },
+  "Add a person": {
+    "en": "Add a person",
+    "ru": "Добавить человека",
+    "fr": "Ajouter une personne",
+    "es": "Añadir una persona",
+    "he": "הוספת אדם"
+  },
+  "Change email": {
+    "en": "Change email",
+    "ru": "Другой адрес",
+    "fr": "Changer d’adresse",
+    "es": "Cambiar correo",
+    "he": "שינוי כתובת"
+  },
+  "Check your email": {
+    "en": "Check your email",
+    "ru": "Проверьте почту",
+    "fr": "Consultez vos e-mails",
+    "es": "Revisa tu correo",
+    "he": "בדקו את תיבת הדואר"
+  },
+  "Clear filters": {
+    "en": "Clear filters",
+    "ru": "Сбросить фильтры",
+    "fr": "Effacer les filtres",
+    "es": "Borrar filtros",
+    "he": "ניקוי מסננים"
+  },
+  "Connect my device": {
+    "en": "Connect my device",
+    "ru": "Подключить своё устройство",
+    "fr": "Connecter mon appareil",
+    "es": "Conectar mi dispositivo",
+    "he": "חיבור המכשיר שלי"
+  },
+  "Connecting…": {
+    "en": "Connecting…",
+    "ru": "Подключаем…",
+    "fr": "Connexion…",
+    "es": "Conectando…",
+    "he": "מתבצע חיבור…"
+  },
+  "Connection interrupted": {
+    "en": "Connection interrupted",
+    "ru": "Связь прервалась",
+    "fr": "Connexion interrompue",
+    "es": "Conexión interrumpida",
+    "he": "החיבור הופסק"
+  },
+  "Couldn’t connect. Check your internet connection and try again.": {
+    "en": "Couldn’t connect. Check your internet connection and try again.",
+    "ru": "Не удалось подключиться. Проверьте интернет и повторите попытку.",
+    "fr": "Connexion impossible. Vérifiez votre accès à Internet et réessayez.",
+    "es": "No se pudo conectar. Comprueba tu conexión e inténtalo de nuevo.",
+    "he": "לא ניתן להתחבר. בדקו את החיבור לאינטרנט ונסו שוב."
+  },
+  "Couldn’t load access": {
+    "en": "Couldn’t load access",
+    "ru": "Не удалось загрузить список",
+    "fr": "Impossible de charger les accès",
+    "es": "No se pudieron cargar los permisos",
+    "he": "לא ניתן לטעון את ההרשאות"
+  },
+  "Edit access": {
+    "en": "Edit access",
+    "ru": "Изменить доступ",
+    "fr": "Modifier l’accès",
+    "es": "Editar acceso",
+    "he": "עריכת גישה"
+  },
+  "Email address": {
+    "en": "Email address",
+    "ru": "Электронная почта",
+    "fr": "Adresse e-mail",
+    "es": "Correo electrónico",
+    "he": "כתובת דוא״ל"
+  },
+  "Enter the six-digit code sent to {0}.": {
+    "en": "Enter the six-digit code sent to {0}.",
+    "ru": "Введите код из шести цифр из письма на {0}.",
+    "fr": "Entrez le code à six chiffres envoyé à {0}.",
+    "es": "Introduce el código de seis dígitos enviado a {0}.",
+    "he": "הזינו את הקוד בן שש הספרות שנשלח אל {0}."
+  },
+  "Find a project": {
+    "en": "Find a project",
+    "ru": "Найти проект",
+    "fr": "Rechercher un projet",
+    "es": "Buscar un proyecto",
+    "he": "חיפוש פרויקט"
+  },
+  "No matching stories": {
+    "en": "No matching stories",
+    "ru": "Таких новостей нет",
+    "fr": "Aucun article trouvé",
+    "es": "No hay noticias que coincidan",
+    "he": "לא נמצאו כתבות מתאימות"
+  },
+  "No runs yet": {
+    "en": "No runs yet",
+    "ru": "Запусков пока нет",
+    "fr": "Aucune exécution",
+    "es": "Sin ejecuciones",
+    "he": "אין עדיין הרצות"
+  },
+  "People": {
+    "en": "People",
+    "ru": "Люди",
+    "fr": "Personnes",
+    "es": "Personas",
+    "he": "אנשים"
+  },
+  "People sign in with their own email. Only the items you choose here are visible.": {
+    "en": "People sign in with their own email. Only the items you choose here are visible.",
+    "ru": "Каждый входит по своей почте и видит только то, что вы выбрали.",
+    "fr": "Chaque personne se connecte avec son e-mail et ne voit que votre sélection.",
+    "es": "Cada persona entra con su correo y solo ve lo que elijas.",
+    "he": "כל אדם נכנס עם הדוא״ל שלו ורואה רק את מה שבחרתם."
+  },
+  "Project status": {
+    "en": "Project status",
+    "ru": "Статус проектов",
+    "fr": "État des projets",
+    "es": "Estado de proyectos",
+    "he": "מצב פרויקטים"
+  },
+  "Published news": {
+    "en": "Published news",
+    "ru": "Опубликованные новости",
+    "fr": "Articles publiés",
+    "es": "Noticias publicadas",
+    "he": "חדשות שפורסמו"
+  },
+  "Read only. Chats, files, payments and deployment controls stay private.": {
+    "en": "Read only. Chats, files, payments and deployment controls stay private.",
+    "ru": "Только просмотр. Чаты, файлы, платежи и управление релизами останутся закрыты.",
+    "fr": "Lecture seule. Discussions, fichiers, paiements et commandes de déploiement restent privés.",
+    "es": "Solo lectura. Los chats, archivos, pagos y controles de despliegue siguen siendo privados.",
+    "he": "לצפייה בלבד. צ׳אטים, קבצים, תשלומים וניהול פריסות נשארים פרטיים."
+  },
+  "Remove access": {
+    "en": "Remove access",
+    "ru": "Закрыть доступ",
+    "fr": "Retirer l’accès",
+    "es": "Revocar acceso",
+    "he": "הסרת גישה"
+  },
+  "Remove access for {0} on every device?": {
+    "en": "Remove access for {0} on every device?",
+    "ru": "Закрыть доступ для {0} на всех устройствах?",
+    "fr": "Retirer l’accès de {0} sur tous les appareils ?",
+    "es": "¿Revocar el acceso de {0} en todos los dispositivos?",
+    "he": "להסיר את הגישה של {0} בכל המכשירים?"
+  },
+  "Resend in {0}s": {
+    "en": "Resend in {0}s",
+    "ru": "Повторно через {0} с",
+    "fr": "Renvoyer dans {0} s",
+    "es": "Reenviar en {0} s",
+    "he": "שליחה חוזרת בעוד {0} שנ׳"
+  },
+  "Selected • {0}": {
+    "en": "Selected • {0}",
+    "ru": "Выбрано • {0}",
+    "fr": "Sélection • {0}",
+    "es": "Selección • {0}",
+    "he": "נבחרו • {0}"
+  },
+  "Send another code": {
+    "en": "Send another code",
+    "ru": "Отправить новый код",
+    "fr": "Renvoyer un code",
+    "es": "Enviar otro código",
+    "he": "שליחת קוד חדש"
+  },
+  "Send code": {
+    "en": "Send code",
+    "ru": "Получить код",
+    "fr": "Envoyer le code",
+    "es": "Enviar código",
+    "he": "שליחת קוד"
+  },
+  "Sign in": {
+    "en": "Sign in",
+    "ru": "Войти",
+    "fr": "Se connecter",
+    "es": "Iniciar sesión",
+    "he": "כניסה"
+  },
+  "Sign in to read the latest stories.": {
+    "en": "Sign in to read the latest stories.",
+    "ru": "Войдите, чтобы читать свежие новости.",
+    "fr": "Connectez-vous pour lire les derniers articles.",
+    "es": "Inicia sesión para leer las últimas noticias.",
+    "he": "היכנסו לקריאת החדשות האחרונות."
+  },
+  "Sign in to restore your chats and projects.": {
+    "en": "Sign in to restore your chats and projects.",
+    "ru": "Войдите, чтобы вернуть чаты и проекты.",
+    "fr": "Connectez-vous pour retrouver vos discussions et projets.",
+    "es": "Inicia sesión para recuperar tus chats y proyectos.",
+    "he": "היכנסו כדי לשחזר את הצ׳אטים והפרויקטים."
+  },
+  "Sign out": {
+    "en": "Sign out",
+    "ru": "Выйти",
+    "fr": "Se déconnecter",
+    "es": "Cerrar sesión",
+    "he": "יציאה"
+  },
+  "Signed in": {
+    "en": "Signed in",
+    "ru": "Вход выполнен",
+    "fr": "Connecté",
+    "es": "Sesión iniciada",
+    "he": "מחובר"
+  },
+  "That code didn’t work. Check it or request a new one.": {
+    "en": "That code didn’t work. Check it or request a new one.",
+    "ru": "Код не подошёл. Проверьте его или запросите новый.",
+    "fr": "Code refusé. Vérifiez-le ou demandez-en un autre.",
+    "es": "El código no funciona. Revísalo o pide otro.",
+    "he": "הקוד לא התקבל. בדקו אותו או בקשו קוד חדש."
+  },
+  "This iPhone needs a new sign-in. Your chats and projects are safe.": {
+    "en": "This iPhone needs a new sign-in. Your chats and projects are safe.",
+    "ru": "Войдите ещё раз на этом iPhone. Ваши чаты и проекты сохранены.",
+    "fr": "Reconnectez-vous sur cet iPhone. Vos discussions et projets sont conservés.",
+    "es": "Vuelve a iniciar sesión en este iPhone. Tus chats y proyectos están guardados.",
+    "he": "היכנסו שוב ב-iPhone הזה. הצ׳אטים והפרויקטים נשמרו."
+  },
+  "This person already has access. Edit their entry in People.": {
+    "en": "This person already has access. Edit their entry in People.",
+    "ru": "У этого человека уже есть доступ. Измените его в разделе «Люди».",
+    "fr": "Cette personne a déjà accès. Modifiez sa fiche dans Personnes.",
+    "es": "Esta persona ya tiene acceso. Edita su ficha en Personas.",
+    "he": "לאדם זה כבר יש גישה. ערכו את הרשומה שלו באנשים."
+  },
+  "Try again or request a new code. Connected devices stay signed in.": {
+    "en": "Try again or request a new code. Connected devices stay signed in.",
+    "ru": "Попробуйте ещё раз или запросите новый код. Остальные подключения сохранятся.",
+    "fr": "Réessayez ou demandez un nouveau code. Les autres appareils restent connectés.",
+    "es": "Inténtalo de nuevo o pide otro código. Los dispositivos conectados seguirán conectados.",
+    "he": "נסו שוב או בקשו קוד חדש. המכשירים המחוברים יישארו מחוברים."
+  },
+  "Unlock this device": {
+    "en": "Unlock this device",
+    "ru": "Разблокируйте устройство",
+    "fr": "Déverrouillez cet appareil",
+    "es": "Desbloquea este dispositivo",
+    "he": "בטלו את נעילת המכשיר"
+  },
+  "Updating news…": {
+    "en": "Updating news…",
+    "ru": "Загружаем новости…",
+    "fr": "Mise à jour des actualités…",
+    "es": "Actualizando noticias…",
+    "he": "החדשות מתעדכנות…"
+  },
+  "Use a QR code or link": {
+    "en": "Use a QR code or link",
+    "ru": "Войти по QR-коду или ссылке",
+    "fr": "Utiliser un code QR ou un lien",
+    "es": "Usar código QR o enlace",
+    "he": "שימוש בקוד QR או בקישור"
+  },
+  "Use the email connected to your team.": {
+    "en": "Use the email connected to your team.",
+    "ru": "Введите почту, для которой открыт доступ.",
+    "fr": "Utilisez l’adresse e-mail associée à votre équipe.",
+    "es": "Usa el correo asociado a tu equipo.",
+    "he": "השתמשו בדוא״ל המשויך לצוות שלכם."
+  },
+  "Waiting for sign-in": {
+    "en": "Waiting for sign-in",
+    "ru": "Ожидает входа",
+    "fr": "En attente de connexion",
+    "es": "Esperando inicio de sesión",
+    "he": "ממתין לכניסה"
+  },
+  "Welcome back": {
+    "en": "Welcome back",
+    "ru": "С возвращением",
+    "fr": "Bon retour",
+    "es": "Te damos la bienvenida",
+    "he": "ברוכים השבים"
+  },
+  "Transcribing…": {
+    "en": "Transcribing…",
+    "ru": "Распознаём речь…",
+    "fr": "Transcription…",
+    "es": "Transcribiendo…",
+    "he": "מתבצע תמלול…"
+  },
+  "The build server was signed out. Sign in there and try again.": {
+    "en": "The build server was signed out. Sign in there and try again.",
+    "ru": "Сервер сборки вышел из аккаунта. Войдите на сервере и повторите попытку.",
+    "fr": "La session du serveur de compilation a expiré. Reconnectez-vous sur le serveur et réessayez.",
+    "es": "La sesión del servidor de compilación caducó. Vuelve a iniciarla e inténtalo de nuevo.",
+    "he": "השרת יצא מהחשבון. היכנסו בשרת ונסו שוב."
+  },
+  "This account needs project access.": {
+    "en": "This account needs project access.",
+    "ru": "Этому аккаунту нужен доступ к проекту.",
+    "fr": "Ce compte doit avoir accès au projet.",
+    "es": "Esta cuenta necesita acceso al proyecto.",
+    "he": "יש לתת לחשבון גישה לפרויקט."
+  },
+  "The build stopped. Open the log for details.": {
+    "en": "The build stopped. Open the log for details.",
+    "ru": "Сборка остановилась. Подробности в журнале.",
+    "fr": "Compilation interrompue. Consultez le journal.",
+    "es": "La compilación se detuvo. Abre el registro para ver los detalles.",
+    "he": "הבנייה נעצרה. פתחו את היומן לפרטים."
+  },
+  "Build failed": {
+    "en": "Build failed",
+    "ru": "Сборка не удалась",
+    "fr": "Échec de la compilation",
+    "es": "Error de compilación",
+    "he": "הבנייה נכשלה"
+  },
+  "Checking out source": {
+    "en": "Checking out source",
+    "ru": "Загружаем код",
+    "fr": "Récupération du code",
+    "es": "Descargando código",
+    "he": "מורידים קוד"
+  },
+  "Writing code": {
+    "en": "Writing code",
+    "ru": "Пишем код",
+    "fr": "Écriture du code",
+    "es": "Escribiendo código",
+    "he": "כתיבת קוד"
+  },
+  "Running checks": {
+    "en": "Running checks",
+    "ru": "Проверяем",
+    "fr": "Vérification",
+    "es": "Comprobando",
+    "he": "בדיקות"
+  },
+  "Pull request open": {
+    "en": "Pull request open",
+    "ru": "PR открыт",
+    "fr": "Demande de tirage ouverte",
+    "es": "Solicitud de cambios abierta",
+    "he": "בקשת משיכה פתוחה"
+  },
+  "Deploying preview": {
+    "en": "Deploying preview",
+    "ru": "Публикуем превью",
+    "fr": "Déploiement de l’aperçu",
+    "es": "Publicando vista previa",
+    "he": "פריסת תצוגה מקדימה"
+  },
+  "Ready to ship": {
+    "en": "Ready to ship",
+    "ru": "Готово к релизу",
+    "fr": "Prêt à publier",
+    "es": "Listo para publicar",
+    "he": "מוכן לפרסום"
+  },
+  "Deploying": {
+    "en": "Deploying",
+    "ru": "Публикуем",
+    "fr": "Déploiement",
+    "es": "Publicando",
+    "he": "פריסה"
+  },
+  "Build started": {
+    "en": "Build started",
+    "ru": "Сборка запущена",
+    "fr": "Compilation lancée",
+    "es": "Compilación iniciada",
+    "he": "הבנייה התחילה"
+  },
+  "Rolled back": {
+    "en": "Rolled back",
+    "ru": "Возвращена предыдущая версия",
+    "fr": "Version précédente restaurée",
+    "es": "Versión anterior restaurada",
+    "he": "הגרסה הקודמת שוחזרה"
   }
 }

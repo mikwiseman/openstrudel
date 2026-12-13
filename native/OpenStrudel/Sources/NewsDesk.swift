@@ -4,6 +4,20 @@ import Foundation
 /// The stories of one News employee, arranged for reading: each day's morning edition, and what the radar reported that day.
 /// Every story is a run of messages in the employee's chat; a later message with the same story id is its newer version.
 struct NewsDesk {
+    /// Top stays short even after a busy week. An edit does not resurface an old event.
+    static func highlights(_ items: [Item], now: Date = .now) -> [Item] {
+        let eligible = items.compactMap { item -> (Item, Int, Date)? in
+            guard item.weight > 0 || item.story.rank != nil, let date = item.newest.sentAt,
+                  date <= now, now.timeIntervalSince(date) < 86400 else { return nil }
+            return (item, item.weight, date)
+        }
+        return eligible.sorted { a, b in
+            if a.1 != b.1 { return a.1 > b.1 }
+            if a.2 != b.2 { return a.2 > b.2 }
+            return a.0.id < b.0.id
+        }.prefix(5).map { $0.0 }
+    }
+
     struct Item: Identifiable {
         let id: String
         /// Oldest first; the last one is the story as it stands now.
@@ -675,10 +689,11 @@ final class NewsFeed: ObservableObject, Identifiable {
     /// The reader is there too: the window is the active one.
     private var attended = false
     private(set) var conversationID: String?
+    private(set) var contentRevision = 0
     private var messages: [HomeMessage] = []
     private var stamp: String?
     private var askedAt = Date.distantPast
-    private var refreshing = false
+    @Published private(set) var refreshing = false
     private var hasBaseline = false
     private var screens = 0
     private var attentive = true
@@ -742,7 +757,7 @@ final class NewsFeed: ObservableObject, Identifiable {
                         try JSONDecoder().decode(NewsFeedEnvelope.self, from: data)
                     }.value
                     receive(feed.messages, status: feed.status, edition: feed.edition)
-                    keep(data, conversation: envelope.conversation.id)
+                    await keep(data, conversation: envelope.conversation.id)
                 }
                 stamp = envelope.conversation.news
             }
@@ -788,21 +803,22 @@ final class NewsFeed: ObservableObject, Identifiable {
         receive(saved.feed.messages, status: nil, edition: saved.feed.edition)
     }
 
-    private func keep(_ feed: Data, conversation: String) {
+    private func keep(_ feed: Data, conversation: String) async {
         guard let cache else { return }
-        Task.detached(priority: .utility) {
+        await Task.detached(priority: .utility) {
             guard let name = try? JSONEncoder().encode(conversation) else { return }
             var data = Data(#"{"conversation":"#.utf8)
             data.append(name); data.append(Data(#","feed":"#.utf8)); data.append(feed); data.append(Data("}".utf8))
             try? FileManager.default.createDirectory(at: cache.deletingLastPathComponent(), withIntermediateDirectories: true)
             try? data.write(to: cache, options: .atomic)
-        }
+        }.value
     }
 
     func receive(_ messages: [HomeMessage], status: NewsStatus?, edition: NewsEditionTitle? = nil, now: Date = .now) {
         if self.status != status { self.status = status }
         if self.edition != edition { self.edition = edition }
         guard messages != self.messages || !loaded else { return }
+        contentRevision += 1
         defer { if !loaded { loaded = true } }
         self.messages = messages
         let next = NewsDesk(messages)

@@ -27,8 +27,7 @@ struct TeamRowContent: Equatable {
     var waits = false
 }
 
-/// A character on a crisp Bauspiel square-rounded block of its own tone. While its employee works, the
-/// proofing motion and a blue Bauhaus frame say so; out of reach it rests in grey.
+/// A character on a WAI rounded-square tile (11 / 14 / 24 pt). The main assistant wears the OpenStrudel Lenses mark.
 struct ToneAvatar: View {
     @Environment(\.colorScheme) private var scheme
     var appearance: AgentAppearance?
@@ -37,8 +36,15 @@ struct ToneAvatar: View {
     var landings = 0
     var offline = false
 
+    private var cornerRadius: CGFloat {
+        if size >= 80 { return 24 }
+        if size >= 44 { return 14 }
+        if size >= 32 { return 11 }
+        return 8
+    }
+
     private var shape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: size > 36 ? Bauspiel.Radius.large : Bauspiel.Radius.block, style: .continuous)
+        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
     }
 
     var body: some View {
@@ -47,7 +53,7 @@ struct ToneAvatar: View {
             .background(AgentAppearance.tint(appearance, dark: scheme == .dark).opacity(offline ? 0.5 : 1), in: shape)
             .overlay {
                 if working {
-                    shape.strokeBorder(Bauspiel.Palette.blue, lineWidth: size > 44 ? 2.5 : 2)
+                    shape.strokeBorder(WAI.Palette.ink, lineWidth: size > 44 ? 2 : 1.5)
                         .padding(size > 44 ? -3 : -2)
                         .transition(.opacity)
                 }
@@ -172,10 +178,10 @@ struct TeamRow: View {
 
     @ViewBuilder private var mark: some View {
         if content.waits {
-            BauspielSign(kind: .needsYou, size: RowMetrics.dot + 4)
+            WAIStatusSign(kind: .needsYou, size: RowMetrics.dot + 5)
                 .transition(.scale.combined(with: .opacity))
         } else if isNew {
-            BauspielSign(kind: .working, size: RowMetrics.dot)
+            Circle().fill(WAI.Palette.ink).frame(width: RowMetrics.dot, height: RowMetrics.dot)
                 .transition(.scale.combined(with: .opacity))
         }
     }
@@ -196,19 +202,18 @@ struct TeamRow: View {
 enum RowMetrics {
     #if os(macOS)
     static let gap: CGFloat = 11
-    static let dot: CGFloat = 8
-    static let name = Font.custom(Bauspiel.Typography.labelFace, size: 14)
-    static let preview = Font.system(size: 13)
-    static let time = Font.system(size: 12)
+    static let dot: CGFloat = 7
+    static let name = WAI.Typography.rowTitle.font()
+    static let preview = WAI.Typography.caption.font()
+    static let time = WAI.Typography.caption.font()
     static let pin = Font.system(size: 9)
-    /// A face in the line of the long-quiet.
     static let face: CGFloat = 22
     #else
-    static let gap: CGFloat = 14
-    static let dot: CGFloat = 9
-    static let name = Bauspiel.Typography.label.font()
-    static let preview = Bauspiel.Typography.note.font()
-    static let time = Bauspiel.Typography.meta.font()
+    static let gap: CGFloat = 12
+    static let dot: CGFloat = 8
+    static let name = WAI.Typography.rowTitle.font()
+    static let preview = WAI.Typography.small.font()
+    static let time = WAI.Typography.caption.font()
     static let pin = Font.caption2
     static let face: CGFloat = 28
     #endif
@@ -362,40 +367,34 @@ struct TeamFaces: View {
     }
 }
 
-/// The crisp Bauspiel plate every page wears at its top: whose page it is. It opens that employee's details.
+/// The WAI title pill every page wears at its top. Tapping opens that employee's details.
 struct TitleCapsule: View {
     var appearance: AgentAppearance?
-    /// False for a Telegram chat or an archive, which has no character.
     var showsCharacter = true
     let name: String
     var offline = false
     var working = false
     let action: (() -> Void)?
 
-    private var shape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: Bauspiel.Radius.block, style: .continuous)
-    }
-
     var body: some View {
         Button { action?() } label: {
             HStack(spacing: 8) {
                 if showsCharacter { ToneAvatar(appearance: appearance, size: AvatarSize.capsule, working: working, offline: offline) }
-                Text(name).bauspiel(Bauspiel.Typography.label).foregroundStyle(Bauspiel.Palette.ink).lineLimit(1)
+                Text(name).wai(WAI.Typography.rowTitle).foregroundStyle(WAI.Palette.ink).lineLimit(1)
             }
             .padding(.leading, showsCharacter ? 6 : 14).padding(.trailing, 14)
-            .frame(minHeight: 40)
+            .frame(minHeight: 38)
             .frame(maxWidth: 260)
-            .background(Bauspiel.Palette.soft, in: shape)
-            .bauspielContrastEdge(shape)
-            .contentShape(shape)
+            .background(WAI.Palette.paper, in: Capsule())
+            .waiRing(Capsule(), soft: true)
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .disabled(action == nil)
     }
 }
 
-/// The way from a page that is only read to the one composer: a crisp Bauspiel block that opens the chat
-/// with what the page shows attached.
+/// Floating Clonk pill bar from read-only pages into the chat composer with context attached.
 struct AskCapsule: View {
     @Environment(\.zoomNamespace) private var zoom
     let title: String
@@ -404,12 +403,17 @@ struct AskCapsule: View {
     var body: some View {
         let label = Button(action: action) {
             HStack(spacing: 12) {
-                Image(systemName: "plus").font(.system(size: AskCapsule.height * 0.34, weight: .bold)).foregroundStyle(Bauspiel.Palette.ink)
-                Text(title).font(AppTypography.reading).foregroundStyle(Bauspiel.Palette.grey).lineLimit(1)
+                Image(systemName: "plus")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(WAI.Palette.ink)
+                    .frame(width: 34, height: 34)
+                    .background(WAI.Palette.paper, in: Circle())
+                Text(title).font(AppTypography.reading).foregroundStyle(WAI.Palette.ink3).lineLimit(1)
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 16).frame(minHeight: AskCapsule.height)
-            .contentShape(RoundedRectangle(cornerRadius: Bauspiel.Radius.large, style: .continuous))
+            .padding(.leading, 8).padding(.trailing, 18)
+            .frame(minHeight: AskCapsule.height)
+            .contentShape(Capsule())
             .dockGlass()
         }
         .buttonStyle(TilePressStyle())
@@ -435,10 +439,10 @@ struct AskCapsule: View {
 }
 
 extension View {
-    /// Crisp flat Bauspiel dock block (warm paper with a 1.5 pt Bauhaus edge — zero blurry glass).
+    /// Clonk floating pill dock: pure canvas capsule, 1 pt ink ring, soft offset shadow — zero blurry glass.
     func dockGlass() -> some View {
-        let shape = RoundedRectangle(cornerRadius: Bauspiel.Radius.large, style: .continuous)
-        return background(Bauspiel.Palette.page, in: shape)
-            .overlay { shape.strokeBorder(Bauspiel.Palette.edge, lineWidth: Bauspiel.Line.capsuleEdge) }
+        background(WAI.Palette.canvas, in: Capsule())
+            .waiRing(Capsule())
+            .waiShadow(WAI.Shadows.control)
     }
 }

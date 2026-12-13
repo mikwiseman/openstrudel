@@ -654,3 +654,14 @@ extension NewsDeskTests {
         #expect(words.paperTitle(standIn, named: nil, now: Self.now) == "Выпуск за 9 ноября")
     }
 }
+
+extension NewsDeskTests {
+    @Test func topNewsIsAFewRecentPicksAndDoesNotHideTheFullFeed() {
+        let fresh = (1...7).map { report("pick-\($0)", at: "2026-11-10T11:0\($0):00.000Z", telegram: "card") }
+        let desk = NewsDesk(fresh + [report("major", at: "2026-11-10T08:30:00.000Z", telegram: "alert"),
+                                      report("old", at: "2026-11-07T08:30:00.000Z", telegram: "alert"),
+                                      report("routine", at: "2026-11-10T11:45:00.000Z")])
+        #expect(NewsDesk.highlights(desk.items, now: Self.now).map(\.id) == ["major", "pick-7", "pick-6", "pick-5", "pick-4"])
+        #expect(desk.items.count == 10)
+    }
+}

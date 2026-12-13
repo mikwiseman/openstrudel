@@ -471,6 +471,28 @@ describe("multi-image visual stories via Codex image_gen", () => {
 });
 
 describe("daily Telegram cap, digest disable, and compact app feed", () => {
+  it("keeps picks, updates and editions in the app and only delivers distinct major alerts up to the configured ceiling", async () => {
+    const d = desk();
+    try {
+      d.store.setSetting("news.telegramMode", "alerts_only");
+      d.store.setSetting("news.telegramDailyCap", "1");
+      const post = (id: string, telegram: "alert" | "card", change: string | null = null) => d.publish({
+        storyId: id, title: change ?? id, telegram, change,
+        sources: [{ title: "Source", url: "https://example.com/" + id, role: "Primary", publishedAt: null }],
+      });
+      expect((await post("demo", "card")).telegram).toMatchObject({ sent: false });
+      expect(d.calls).toHaveLength(0);
+      expect(d.tools().definitions.map(tool => tool.name)).not.toContain("send_telegram_message");
+      expect((await post("frontier-release", "alert")).telegram).toMatchObject({ sent: true });
+      expect((await post("frontier-release", "alert", "Pricing confirmed")).telegram).toMatchObject({ sent: false });
+      expect((await post("another-release", "alert")).telegram).toMatchObject({ sent: false });
+      const result = await d.tools().call("publish_edition", { edition: "2026-11-10", storyIds: ["demo"], title: null, intro: null, top: 1 });
+      expect(result).toMatchObject({ telegram: { sent: false } });
+      expect(d.calls).toHaveLength(1);
+      expect(newsFeed(d.store, d.conversation.id).messages.map(m => m.story?.id)).toEqual(expect.arrayContaining(["demo", "frontier-release", "another-release"]));
+    } finally { await d.close(); }
+  });
+
   it("enforces the hard daily Telegram cap (default 28), demotes overflow stories to App-only, and resets the next day", async () => {
     const d = desk("2026-11-10T09:00:00Z");
     try {
