@@ -53,7 +53,7 @@ enum NewsPostText {
         for run in text.runs {
             let intent = run.inlinePresentationIntent ?? [], font = run.swiftUI.font?.resolve(in: fonts)
             var look = Look(bold: intent.contains(.stronglyEmphasized) || font.map { weight($0) > plain + 0.1 } == true,
-                            italic: intent.contains(.emphasized) || font?.isItalic == true,
+                            italic: intent.contains(.emphasized) || isItalic(run.swiftUI.font, resolved: font),
                             struck: intent.contains(.strikethrough) || run.swiftUI.strikethroughStyle != nil,
                             code: intent.contains(.code) || font.map { CTFontGetSymbolicTraits($0.ctFont).contains(.traitMonoSpace) } == true)
             look.link = run.link
@@ -61,6 +61,20 @@ enum NewsPostText {
             if let last = result.last, last.look == look { result[result.count - 1].text += piece.text } else { result.append(piece) }
         }
         return result
+    }
+
+    private static func isItalic(_ raw: Font?, resolved: Font.Resolved?) -> Bool {
+        if resolved?.isItalic == true { return true }
+        if let resolved, CTFontGetSymbolicTraits(resolved.ctFont).contains(.traitItalic) || CTFontGetMatrix(resolved.ctFont).c != 0 {
+            return true
+        }
+        guard let raw else { return false }
+        return raw == AppTypography.reading.italic()
+            || raw == AppTypography.reading.bold().italic()
+            || raw == AppTypography.reading.italic().bold()
+            || raw == AppTypography.reading.monospaced().italic()
+            || raw == AppTypography.reading.monospaced().bold().italic()
+            || raw == AppTypography.reading.monospaced().italic().bold()
     }
 
     private static func weight(_ font: Font.Resolved) -> CGFloat {

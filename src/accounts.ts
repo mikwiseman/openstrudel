@@ -318,8 +318,8 @@ export class AccountEngines implements CodexEngine {
     const run: CodexEngine["run"] = async (input, options = {}) => {
       const store = this.accounts.store, chat = options.conversationId ?? conversationId;
       const preferred = options.provider ? { provider:options.provider,model:options.model ?? null,serviceTier:options.serviceTier ?? null,reasoningEffort:options.reasoningEffort }
-        : resolveModelSelection(store,agent,undefined,chat);
-      const followsDevice = followsDeviceModel(store,agent,chat);
+        : resolveModelSelection(store,agent,undefined,chat,!options.scheduled);
+      const followsDevice = followsDeviceModel(store,agent,chat,!options.scheduled);
       const deviceReserves = options.reserves !== false ? readModelFallbacks(store) : [];
       // Quota failover uses device reserves only when the agent/chat follows the device model.
       // Model-capacity failover may also use same-provider reserves (same subscription/billing boundary)

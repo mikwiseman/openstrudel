@@ -211,6 +211,9 @@ struct OpenStrudelRootView: View {
         .task { await library.watchPendingServer() }
         #endif
         #if os(iOS)
+        .onChange(of: library.needsEmailSignIn) { _, needed in
+            if needed { library.showingEmailSignIn = true }
+        }
         .sheet(isPresented: $showSettings) {
             SettingsView().environmentObject(client)
         }
@@ -250,7 +253,9 @@ struct OpenStrudelRootView: View {
         #else
         ZStack {
             HomeBackground()
-            state
+            if library.showingEmailSignIn { EmailSignInView() }
+            else if client.health?.sharedVersion == 1 { SharedHomeView().id(client.id) }
+            else { state }
         }
         #endif
     }

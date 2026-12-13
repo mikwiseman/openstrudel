@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -31,9 +32,9 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.navigation3.runtime.NavKey
 import app.openstrudel.ui.components.*
-import app.openstrudel.ui.theme.Bauspiel
-import app.openstrudel.ui.theme.GeologicaBauspielFamily
-import app.openstrudel.ui.theme.LocalBauspielPalette
+import app.openstrudel.ui.theme.LocalWaiPalette
+import app.openstrudel.ui.theme.OnestFamily
+import app.openstrudel.ui.theme.Wai
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
@@ -49,7 +50,7 @@ fun ProjectsScreen(
     back: () -> Unit,
     open: (NavKey) -> Unit,
 ) {
-    val palette = LocalBauspielPalette.current
+    val palette = LocalWaiPalette.current
     val uriHandler = LocalUriHandler.current
     var filter by remember { mutableStateOf("all") }
 
@@ -90,10 +91,10 @@ fun ProjectsScreen(
                         Icon(Icons.Rounded.Refresh, "Обновить проекты")
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = palette.page),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = palette.canvas),
             )
         },
-        containerColor = palette.page,
+        containerColor = palette.canvas,
     ) { insets ->
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets).testTag("projects-list"),
@@ -103,34 +104,34 @@ fun ProjectsScreen(
             if (pendingProposals.isNotEmpty() || awaitingShip.isNotEmpty()) {
                 item("attention-header") {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        BauspielSign(BauspielSignKind.NeedsYou, size = 15.dp)
+                        WaiStatusSign(WaiSignKind.NeedsYou, size = 15.dp)
                         Text("Ждёт решения", style = MaterialTheme.typography.labelLarge, color = palette.ink)
                     }
                 }
                 items(pendingProposals, key = { "prop:${it.third.id}" }) { (homeId, appName, prop) ->
                     val busy = prop.id in state.busyProjectIds
-                    BauspielCard(stroke = palette.yellowEdge) {
+                    WaiCard(fill = palette.schoolTint, stroke = palette.school.copy(alpha = 0.45f)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            BauspielSign(BauspielSignKind.NeedsYou, size = 14.dp)
+                            WaiStatusSign(WaiSignKind.NeedsYou, size = 14.dp)
                             Text("$appName · v${prop.version}", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                            Text(prop.provider.uppercase(), style = MaterialTheme.typography.labelSmall, color = palette.grey)
+                            Text(prop.provider.uppercase(), style = MaterialTheme.typography.labelSmall, color = palette.schoolInk)
                         }
                         Spacer(Modifier.height(6.dp))
                         Text(prop.goal, style = MaterialTheme.typography.bodyMedium, color = palette.ink)
                         Spacer(Modifier.height(4.dp))
-                        Text("${prop.repo} · ${prop.targets.joinToString(", ")}", style = MaterialTheme.typography.bodySmall, color = palette.grey)
+                        Text("${prop.repo} · ${prop.targets.joinToString(", ")}", style = MaterialTheme.typography.bodySmall, color = palette.ink2)
                         Spacer(Modifier.height(12.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            BauspielInkButton("Одобрить и собрать", onClick = { model.decideProposal(homeId, prop.id, prop.version, "approve") }, enabled = !busy)
-                            BauspielSoftButton("Отменить", onClick = { model.decideProposal(homeId, prop.id, prop.version, "cancel") }, enabled = !busy)
+                            WaiPrimaryButton("Одобрить и собрать", onClick = { model.decideProposal(homeId, prop.id, prop.version, "approve") }, enabled = !busy)
+                            WaiSecondaryButton("Отменить", onClick = { model.decideProposal(homeId, prop.id, prop.version, "cancel") }, enabled = !busy)
                         }
                     }
                 }
                 items(awaitingShip, key = { "ship:${it.third.id}" }) { (homeId, appName, run) ->
                     val busy = run.id in state.busyProjectIds
-                    BauspielCard(stroke = palette.yellowEdge) {
+                    WaiCard(fill = palette.schoolTint, stroke = palette.school.copy(alpha = 0.45f)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            BauspielSign(BauspielSignKind.NeedsYou, size = 14.dp)
+                            WaiStatusSign(WaiSignKind.NeedsYou, size = 14.dp)
                             Text("$appName готов к выкатке", style = MaterialTheme.typography.titleMedium)
                         }
                         run.diffSummary?.let {
@@ -138,11 +139,11 @@ fun ProjectsScreen(
                             Text(it, style = MaterialTheme.typography.bodyMedium, color = palette.ink)
                         }
                         Spacer(Modifier.height(8.dp))
-                        BauspielProgressBlocks(run.progressFraction, BauspielProgressTone.Waiting)
+                        WaiProgressBar(run.progressFraction, WaiProgressTone.Waiting)
                         Spacer(Modifier.height(12.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            BauspielInkButton("Выкатить в прод", onClick = { model.shipProjectRun(homeId, run.id) }, enabled = !busy)
-                            run.previewUrl?.let { url -> BauspielSoftButton("Preview", onClick = { uriHandler.openUri(url) }) }
+                            WaiPrimaryButton("Выкатить в прод", onClick = { model.shipProjectRun(homeId, run.id) }, enabled = !busy)
+                            run.previewUrl?.let { url -> WaiSecondaryButton("Preview", onClick = { uriHandler.openUri(url) }) }
                         }
                     }
                 }
@@ -152,9 +153,9 @@ fun ProjectsScreen(
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(Bauspiel.Radius.block))
-                        .background(palette.soft)
-                        .padding(2.dp),
+                        .clip(CircleShape)
+                        .background(palette.paper)
+                        .padding(3.dp),
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     listOf("all" to "Все", "waiting" to "Ждут", "running" to "В работе").forEach { (id, title) ->
@@ -162,17 +163,17 @@ fun ProjectsScreen(
                         Box(
                             Modifier
                                 .weight(1f)
-                                .heightIn(min = 40.dp)
-                                .clip(RoundedCornerShape(Bauspiel.Radius.small))
-                                .background(if (selected) palette.page else palette.soft)
+                                .heightIn(min = 38.dp)
+                                .clip(CircleShape)
+                                .background(if (selected) palette.canvas else palette.paper)
                                 .clickable { filter = id },
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
                                 title,
-                                fontFamily = GeologicaBauspielFamily,
-                                fontWeight = FontWeight.Bold,
-                                color = if (selected) palette.ink else palette.grey,
+                                fontFamily = OnestFamily,
+                                fontWeight = FontWeight.Medium,
+                                color = if (selected) palette.ink else palette.ink2,
                                 style = MaterialTheme.typography.labelMedium,
                             )
                         }
@@ -182,40 +183,40 @@ fun ProjectsScreen(
 
             if (filtered.isEmpty()) {
                 item("empty") {
-                    BauspielCard {
+                    WaiCard {
                         Text("Проекты пока не подключены", style = MaterialTheme.typography.titleMedium)
                         Spacer(Modifier.height(4.dp))
-                        Text("Подключите GitHub App или проект на вашем OpenStrudel Home — он появится здесь автоматически.", style = MaterialTheme.typography.bodyMedium, color = palette.grey)
+                        Text("Подключите GitHub App или проект на вашем OpenStrudel Home — он появится здесь автоматически.", style = MaterialTheme.typography.bodyMedium, color = palette.ink2)
                     }
                 }
             } else {
                 items(filtered, key = { it.id }) { item ->
                     val project = item.project
-                    BauspielCard(
+                    WaiCard(
                         modifier = Modifier.clickable { open(ProjectDetailRoute(item.homeId, project.id)) }.testTag("project-${project.id}")
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             val sign = when {
-                                project.needsAttention -> BauspielSignKind.NeedsYou
-                                project.isRunning -> BauspielSignKind.Working
-                                project.recentRuns.firstOrNull()?.state == "failed" -> BauspielSignKind.Failed
-                                else -> BauspielSignKind.Done
+                                project.needsAttention -> WaiSignKind.NeedsYou
+                                project.isRunning -> WaiSignKind.Working
+                                project.recentRuns.firstOrNull()?.state == "failed" -> WaiSignKind.Failed
+                                else -> WaiSignKind.Done
                             }
-                            BauspielSign(sign, size = 14.dp)
+                            WaiStatusSign(sign, size = 14.dp)
                             Column(Modifier.weight(1f)) {
                                 Text(project.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(project.repo, style = MaterialTheme.typography.bodySmall, color = palette.grey, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(project.repo, style = MaterialTheme.typography.bodySmall, color = palette.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
-                            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = palette.grey)
+                            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = palette.ink3)
                         }
                         Spacer(Modifier.height(8.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
                             project.targets.take(4).forEach { target ->
                                 Box(
                                     Modifier
-                                        .clip(RoundedCornerShape(Bauspiel.Radius.block))
-                                        .background(palette.page)
-                                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                                        .clip(CircleShape)
+                                        .background(palette.canvas)
+                                        .padding(horizontal = 10.dp, vertical = 4.dp)
                                 ) {
                                     Text(target.badgeLabel, style = MaterialTheme.typography.labelSmall, color = palette.ink)
                                 }
@@ -223,9 +224,9 @@ fun ProjectsScreen(
                         }
                         project.activeRun?.let { run ->
                             Spacer(Modifier.height(10.dp))
-                            Text("${run.localizedState} · ${run.provider.uppercase()}", style = MaterialTheme.typography.labelSmall, color = if (run.isWaitingForShip) palette.ink else palette.blue)
-                            Spacer(Modifier.height(4.dp))
-                            BauspielProgressBlocks(run.progressFraction, if (run.isWaitingForShip) BauspielProgressTone.Waiting else BauspielProgressTone.Working)
+                            Text("${run.localizedState} · ${run.provider.uppercase()}", style = MaterialTheme.typography.labelSmall, color = if (run.isWaitingForShip) palette.schoolInk else palette.blue)
+                            Spacer(Modifier.height(6.dp))
+                            WaiProgressBar(run.progressFraction, if (run.isWaitingForShip) WaiProgressTone.Waiting else WaiProgressTone.Working)
                         }
                     }
                 }
@@ -241,7 +242,7 @@ fun ProjectDetailScreen(
     route: ProjectDetailRoute,
     back: () -> Unit,
 ) {
-    val palette = LocalBauspielPalette.current
+    val palette = LocalWaiPalette.current
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
     val scope = rememberCoroutineScope()
@@ -298,10 +299,10 @@ fun ProjectDetailScreen(
             TopAppBar(
                 title = { Text(project?.name ?: route.appId, style = MaterialTheme.typography.titleLarge) },
                 navigationIcon = { BackButton(back) },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = palette.page),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = palette.canvas),
             )
         },
-        containerColor = palette.page,
+        containerColor = palette.canvas,
     ) { insets ->
         if (project == null) {
             Box(Modifier.fillMaxSize().padding(insets), contentAlignment = Alignment.Center) {
@@ -315,24 +316,24 @@ fun ProjectDetailScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             item("header") {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("${project.repo} · ${project.defaultBranch}", style = MaterialTheme.typography.bodySmall, color = palette.grey)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("${project.repo} · ${project.defaultBranch}", style = MaterialTheme.typography.bodySmall, color = palette.ink2)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        project.devUrl?.let { url -> BauspielSoftButton("Dev Preview", onClick = { uriHandler.openUri(url) }) }
-                        project.prodUrl?.let { url -> BauspielSoftButton("Production", onClick = { uriHandler.openUri(url) }) }
+                        project.devUrl?.let { url -> WaiSecondaryButton("Dev Preview", onClick = { uriHandler.openUri(url) }) }
+                        project.prodUrl?.let { url -> WaiSecondaryButton("Production", onClick = { uriHandler.openUri(url) }) }
                     }
                 }
             }
 
             item("composer") {
-                BauspielCard {
+                WaiCard {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text("Что изменить?", style = MaterialTheme.typography.titleMedium)
                             Text(
                                 if (recording) "Слушаем…" else if (transcribing) "Распознаём…" else "Голосом или текстом",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = if (recording) palette.red else palette.grey,
+                                color = if (recording) palette.red else palette.ink2,
                             )
                         }
                         FilledIconButton(
@@ -341,8 +342,8 @@ fun ProjectDetailScreen(
                                 else if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) startVoice()
                                 else micPerm.launch(Manifest.permission.RECORD_AUDIO)
                             },
-                            shape = RoundedCornerShape(if (recording) Bauspiel.Radius.large else 24.dp),
-                            colors = IconButtonDefaults.filledIconButtonColors(containerColor = palette.red, contentColor = palette.page),
+                            shape = CircleShape,
+                            colors = IconButtonDefaults.filledIconButtonColors(containerColor = palette.red, contentColor = palette.canvas),
                             modifier = Modifier.size(48.dp).testTag("project-voice"),
                         ) {
                             Icon(if (recording) Icons.Rounded.Stop else Icons.Rounded.Mic, "Голосовой ввод")
@@ -355,7 +356,13 @@ fun ProjectDetailScreen(
                         placeholder = { Text("Опишите задачу для проекта") },
                         minLines = 2,
                         maxLines = 6,
-                        shape = RoundedCornerShape(Bauspiel.Radius.block),
+                        shape = RoundedCornerShape(Wai.Radius.m),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = palette.canvas,
+                            unfocusedContainerColor = palette.canvas,
+                            unfocusedBorderColor = palette.ring,
+                            focusedBorderColor = palette.ink,
+                        ),
                         modifier = Modifier.fillMaxWidth().testTag("project-goal"),
                     )
                     if (project.targets.isNotEmpty()) {
@@ -365,14 +372,14 @@ fun ProjectDetailScreen(
                                 val on = target.name in selectedTargets
                                 Box(
                                     Modifier
-                                        .clip(RoundedCornerShape(Bauspiel.Radius.block))
-                                        .background(if (on) palette.ink else palette.page)
+                                        .clip(CircleShape)
+                                        .background(if (on) palette.dark else palette.canvas)
                                         .clickable {
                                             selectedTargets = if (on && selectedTargets.size > 1) selectedTargets - target.name else selectedTargets + target.name
                                         }
                                         .padding(horizontal = 12.dp, vertical = 8.dp)
                                 ) {
-                                    Text("${target.name} · ${target.badgeLabel}", style = MaterialTheme.typography.labelSmall, color = if (on) palette.onInk else palette.ink)
+                                    Text("${target.name} · ${target.badgeLabel}", style = MaterialTheme.typography.labelSmall, color = if (on) palette.onDark else palette.ink)
                                 }
                             }
                         }
@@ -385,19 +392,19 @@ fun ProjectDetailScreen(
                                 Box(
                                     Modifier
                                         .weight(1f)
-                                        .clip(RoundedCornerShape(Bauspiel.Radius.block))
-                                        .background(if (on) palette.ink else palette.page)
+                                        .clip(CircleShape)
+                                        .background(if (on) palette.dark else palette.canvas)
                                         .clickable { provider = p }
                                         .padding(vertical = 8.dp),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    Text(if (p == "claude") "Claude Code" else "Codex", style = MaterialTheme.typography.labelMedium, color = if (on) palette.onInk else palette.ink)
+                                    Text(if (p == "claude") "Claude Code" else "Codex", style = MaterialTheme.typography.labelMedium, color = if (on) palette.onDark else palette.ink)
                                 }
                             }
                         }
                     }
                     Spacer(Modifier.height(12.dp))
-                    BauspielInkButton(
+                    WaiPrimaryButton(
                         text = if (submitting) "Готовим план…" else "Предложить план",
                         enabled = !submitting && goal.isNotBlank(),
                         modifier = Modifier.fillMaxWidth().testTag("project-propose"),
@@ -419,14 +426,14 @@ fun ProjectDetailScreen(
 
             items(project.pendingProposals, key = { "p:${it.id}" }) { prop ->
                 val busy = prop.id in state.busyProjectIds
-                BauspielCard(stroke = palette.yellowEdge) {
+                WaiCard(fill = palette.schoolTint, stroke = palette.school.copy(alpha = 0.45f)) {
                     Text("План v${prop.version} · ${prop.provider.uppercase()}", style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(4.dp))
                     Text(prop.goal, style = MaterialTheme.typography.bodyMedium)
                     Spacer(Modifier.height(10.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        BauspielInkButton("Одобрить и собрать", onClick = { model.decideProposal(route.home, prop.id, prop.version, "approve") }, enabled = !busy)
-                        BauspielSoftButton("Отменить", onClick = { model.decideProposal(route.home, prop.id, prop.version, "cancel") }, enabled = !busy)
+                        WaiPrimaryButton("Одобрить и собрать", onClick = { model.decideProposal(route.home, prop.id, prop.version, "approve") }, enabled = !busy)
+                        WaiSecondaryButton("Отменить", onClick = { model.decideProposal(route.home, prop.id, prop.version, "cancel") }, enabled = !busy)
                     }
                 }
             }
@@ -434,46 +441,46 @@ fun ProjectDetailScreen(
             items(project.recentRuns, key = { "r:${it.id}" }) { run ->
                 val busy = run.id in state.busyProjectIds
                 val tone = when (run.state) {
-                    "awaiting_ship" -> BauspielProgressTone.Waiting
-                    "completed" -> BauspielProgressTone.Done
-                    "failed" -> BauspielProgressTone.Failed
-                    "rolled_back" -> BauspielProgressTone.Idle
-                    else -> BauspielProgressTone.Working
+                    "awaiting_ship" -> WaiProgressTone.Waiting
+                    "completed" -> WaiProgressTone.Done
+                    "failed" -> WaiProgressTone.Failed
+                    "rolled_back" -> WaiProgressTone.Idle
+                    else -> WaiProgressTone.Working
                 }
-                BauspielCard {
+                WaiCard {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        BauspielSign(
+                        WaiStatusSign(
                             when (run.state) {
-                                "awaiting_ship" -> BauspielSignKind.NeedsYou
-                                "completed" -> BauspielSignKind.Done
-                                "failed" -> BauspielSignKind.Failed
-                                else -> BauspielSignKind.Working
+                                "awaiting_ship" -> WaiSignKind.NeedsYou
+                                "completed" -> WaiSignKind.Done
+                                "failed" -> WaiSignKind.Failed
+                                else -> WaiSignKind.Working
                             },
                             size = 13.dp,
                         )
                         Text(run.localizedState, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
-                        Text(run.provider.uppercase(), style = MaterialTheme.typography.labelSmall, color = palette.grey)
+                        Text(run.provider.uppercase(), style = MaterialTheme.typography.labelSmall, color = palette.ink2)
                     }
                     Spacer(Modifier.height(8.dp))
-                    BauspielProgressBlocks(run.progressFraction, tone)
+                    WaiProgressBar(run.progressFraction, tone)
                     if (run.detail.isNotBlank()) {
                         Spacer(Modifier.height(6.dp))
                         Text(run.detail, style = MaterialTheme.typography.bodySmall, color = palette.ink2)
                     }
                     run.diffSummary?.let {
                         Spacer(Modifier.height(4.dp))
-                        Text(it, style = MaterialTheme.typography.bodySmall, color = palette.grey)
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = palette.ink3)
                     }
                     Spacer(Modifier.height(10.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
                         if (run.isWaitingForShip) {
-                            BauspielInkButton("Выкатить в прод", onClick = { model.shipProjectRun(route.home, run.id) }, enabled = !busy)
+                            WaiPrimaryButton("Выкатить в прод", onClick = { model.shipProjectRun(route.home, run.id) }, enabled = !busy)
                         }
-                        run.previewUrl?.let { url -> BauspielSoftButton("Preview", onClick = { uriHandler.openUri(url) }) }
-                        run.prodUrl?.let { url -> BauspielSoftButton("Prod", onClick = { uriHandler.openUri(url) }) }
-                        run.pullUrl?.let { url -> BauspielSoftButton("PR", onClick = { uriHandler.openUri(url) }) }
+                        run.previewUrl?.let { url -> WaiSecondaryButton("Preview", onClick = { uriHandler.openUri(url) }) }
+                        run.prodUrl?.let { url -> WaiSecondaryButton("Prod", onClick = { uriHandler.openUri(url) }) }
+                        run.pullUrl?.let { url -> WaiSecondaryButton("PR", onClick = { uriHandler.openUri(url) }) }
                         if (run.canRollback) {
-                            BauspielQuietButton("Откатить", onClick = { rollbackTarget = run }, enabled = !busy)
+                            WaiQuietButton("Откатить", onClick = { rollbackTarget = run }, enabled = !busy)
                         }
                     }
                 }

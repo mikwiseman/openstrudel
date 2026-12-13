@@ -55,6 +55,7 @@ struct HomeHealth: Decodable {
     var employeeTimelineVersion: Int? = nil
     var employeeRenameKeepsInstructions: Int? = nil
     var deviceRenameVersion: Int? = nil
+    var sharedVersion: Int? = nil
     var colleagueInvitesVersion: Int? = nil
     var ownerInvitesVersion: Int? = nil
     var providers: Int? = nil

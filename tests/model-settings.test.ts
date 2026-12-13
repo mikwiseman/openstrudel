@@ -355,3 +355,46 @@ it('uses the private Wolf default for direct replies and the project default for
   expect(resolveModelSelection(store,'main',undefined,dm)).toEqual(standard);
  } finally {store.close();}
 });
+
+it('sets one chat default for existing and new conversations without changing scheduled turns in those same chats',async()=>{
+ const {OpenStrudelRuntime}=await import('../src/runtime.js');
+ const chat={provider:'chatgpt',model:'gpt-6.3-astra',serviceTier:'priority',reasoningEffort:'xhigh'};
+ const device={provider:'chatgpt',model:'m1',serviceTier:'default',reasoningEffort:'low'};
+ const pinned={provider:'chatgpt',model:'m2',serviceTier:'ultra',reasoningEffort:'medium'};
+ const models=[...catalog,...normalizeModels([{model:chat.model,supportedReasoningEfforts:[{reasoningEffort:'xhigh'}],serviceTiers:[{id:'priority',name:'Fast'}]}],null)];
+ const turns:any[]=[];
+ const runtime=new OpenStrudelRuntime({dbPath:':memory:',startTelegram:false,apiToken:'owner',engine:{models:async()=>models,run:async(_,options)=>{
+  turns.push(options);return {threadId:'same-thread',response:'OK',events:[]};
+ }}});
+ const {store,messages}=runtime,addr=await runtime.api.listen('127.0.0.1',0);
+ const call=(path:string,body?:any)=>fetch(`http://127.0.0.1:${addr.port}${path}`,{method:body?'POST':'GET',headers:{'content-type':'application/json',authorization:'Bearer owner'},body:body&&JSON.stringify(body)});
+ try {
+  const main=store.primaryConversation().id, employee=store.createProfile({name:'News'}), desk=store.profileConversation(employee.id).id;
+  store.linkTelegramChat({chatId:'-42',title:'Group',allowedSenders:['42']});
+  const group=store.getOrCreateConversation({channel:'telegram',externalId:'-42'}).id;
+  saveModelSelection(store,device);
+  store.setSetting('models.main.privateReplies',JSON.stringify(pinned));
+  store.setSetting('models.restricted',JSON.stringify({fast:false,reasoningEffort:'low'}));
+  saveConversationModelSelection(store,desk,pinned);
+  const settings='/v1/settings/models',path='/v1/conversations/'+desk+'/model';
+  expect((await call(settings,{chatDefault:{...chat,serviceTier:'ultra'}})).status).toBe(409);
+  expect((await call(path,{...device,chatDefault:chat})).status).toBe(400);
+  expect((await (await call(settings,{chatDefault:chat})).json())).toMatchObject({selection:device,chatDefault:chat});
+  const next=store.getOrCreateConversation({channel:'telegram',externalId:'42'}).id;
+  for(const id of [main,desk,group,next]){
+   expect((await (await call('/v1/conversations/'+id+'/model')).json())).toMatchObject({defaults:chat,effective:chat,selection:{model:null}});
+   expect(restrictedModelSelection(store,id)).toEqual({...chat,fast:false});
+  }
+  await messages.handle({channel:'api',conversationId:desk,text:'hello'});
+  await messages.handle({channel:'api',conversationId:desk,text:'news task',scheduled:true});
+  await messages.handle({channel:'telegram',externalChatId:'-42',conversationId:group,telegramSenderId:'42',text:'hello'});
+  await messages.handle({channel:'api',conversationId:main,text:'daily task',scheduled:true});
+  expect(turns.map(t=>[t.model,t.reasoningEffort,t.serviceTier,t.scheduled])).toEqual([chat,pinned,chat,device].map((s,i)=>[s.model,s.reasoningEffort,s.serviceTier,i%2===1]));
+  expect((await (await call(path,device)).json()).effective).toEqual(device);
+  expect(resolveModelSelection(store,employee.id,models,desk,false)).toEqual(pinned);
+  expect((await (await call(path,{model:null,serviceTier:null})).json()).effective).toEqual(chat);
+  expect((await (await call(settings,{chatDefault:null})).json()).chatDefault).toBeNull();
+  expect(resolveModelSelection(store,employee.id,models,desk)).toEqual(pinned);
+  expect(resolveModelSelection(store,'main',models,main)).toEqual(pinned);
+ } finally {await runtime.stop();}
+});

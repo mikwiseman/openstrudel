@@ -143,6 +143,32 @@ import Testing
         #expect(!client.isUnlockingConnection)
     }
 
+    @Test func aTransferredPhoneCanRestoreBothSavedHomesInPlace() throws {
+        let suite = "OpenStrudel.transfer-test." + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { for suffix in ["", ".work", ".personal"] { defaults.removePersistentDomain(forName: suite + suffix) } }
+        let clients = try ["work", "personal"].map { id in
+            let saved = try #require(UserDefaults(suiteName: suite + "." + id))
+            saved.set("https://\(id).example:7789", forKey: "openstrudel.homeURL")
+            return HomeClient(defaults: saved, connectionID: id, credentialReader: { _, _ in nil })
+        }
+        defaults.set("personal", forKey: "openstrudel.selectedDevice")
+        let library = DeviceLibrary(defaults: defaults, clients: clients)
+        #expect(library.needsEmailSignIn)
+        #expect(library.active === clients[1])
+        for client in clients {
+            let key = String(repeating: "a", count: 64)
+            let url = try #require(URL(string: "openstrudel://connect?host=\(client.id).example&port=7789&pin=\(key)&key=\(key)"))
+            let pairing = try MacPairing(url: url)
+            #expect(library.connection(for: pairing) === client)
+            #expect(!client.isConfigured)
+            #expect(client.normalizedBaseURL == pairing.baseURL)
+        }
+        let locked = HomeClient(defaults: try #require(UserDefaults(suiteName: suite + ".work")),
+                                connectionID: "work", credentialReader: { _, _ in throw URLError(.userAuthenticationRequired) })
+        #expect(!DeviceLibrary(defaults: defaults, clients: [locked]).needsEmailSignIn)
+    }
+
     @Test func aMissingCredentialStillNeedsANewConnectionLink() async throws {
         let name = "OpenStrudel.missing-credential-test." + UUID().uuidString
         let defaults = try #require(UserDefaults(suiteName: name))

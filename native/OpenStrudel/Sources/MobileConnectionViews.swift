@@ -14,8 +14,14 @@ struct MobilePairingSettings: View {
     @State private var revokeConfirmation = false
     @State private var invitationOwner = true
     @State private var choosingAccess = false
+    @State private var people = false
 
     var body: some View {
+        if client.canShareByEmail {
+            Button { people = true } label: { Label(L("People"), systemImage: "person.2") }
+                .accessibilityIdentifier("managePeople")
+                .sheet(isPresented: $people) { PeopleView().environmentObject(client).modifier(InterfaceLanguage()) }
+        }
         #if os(macOS)
         HStack {
             linkButton
@@ -41,8 +47,8 @@ struct MobilePairingSettings: View {
 
     // Always present: this row also learns whether the device lets this app create links.
     private var linkButton: some View {
-        Button(creating ? L("Готовим ссылку…") : L("Поделиться доступом…")) {
-            choosingAccess = true
+        Button(creating ? L("Готовим ссылку…") : client.canShareByEmail ? L("Connect my device") : L("Поделиться доступом…")) {
+            if client.canShareByEmail { createInvitation(owner: true) } else { choosingAccess = true }
         }
         .accessibilityIdentifier("shareDeviceAccess")
         .disabled(creating || !(client.isLocalConnection || client.canManageConnections))
@@ -295,7 +301,205 @@ private struct MobileQRCodeView: View {
     }
 }
 #if os(iOS)
+private enum EmailSignIn {
+    struct Challenge: Decodable { let challenge: String }
+    struct Ticket: Decodable { let url: URL; let proof: String }
+    struct Access: Decodable { let homes: [Ticket] }
+    private final class NoRedirect: NSObject, URLSessionTaskDelegate {
+        func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                        newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+            completionHandler(nil)
+        }
+    }
+
+    static func post<T: Decodable>(_ path: String, _ body: [String: String]) async throws -> T {
+        var request = URLRequest(url: URL(string: "https://magic.mikwiseman.com/openstrudel-sign-in/" + path)!)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 15
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONEncoder().encode(body)
+        let session = URLSession(configuration: .ephemeral, delegate: NoRedirect(), delegateQueue: nil)
+        defer { session.finishTasksAndInvalidate() }
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse else { throw HomeClientError.invalidResponse }
+        if http.statusCode == 401 { throw HomeClientError.authenticationExpired }
+        guard (200...299).contains(http.statusCode) else { throw HomeClientError.invalidResponse }
+        return try JSONDecoder().decode(T.self, from: data)
+    }
+}
+
+/// One email proves ownership. Each Home still issues and revokes its own device credential.
+struct EmailSignInView: View {
+    @EnvironmentObject private var library: DeviceLibrary
+    @EnvironmentObject private var client: HomeClient
+    @State private var email = ""
+    @State private var code = ""
+    @State private var challenge: String?
+    @State private var retryAt = Date.distantPast
+    @State private var lastRequest: (address: String, challenge: String)?
+    @State private var busy = false
+    @State private var problem: String?
+    @State private var enteringLink = false
+    @State private var invitation: MacPairing?
+    @State private var remaining: [EmailSignIn.Ticket] = []
+    @FocusState private var focused: Bool
+
+    private var address: String { email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+    private var canSubmit: Bool {
+        !busy && (challenge == nil ? address.split(separator: "@").count == 2 && address.contains(".") && !address.contains(" ") && address.count <= 254 : code.count == 6)
+    }
+    private var title: String {
+        if !remaining.isEmpty { return busy ? L("Connecting…") : L("Connection interrupted") }
+        if challenge != nil { return L("Check your email") }
+        return library.visibleClients.contains(where: \.connectionNeedsPairing) ? L("Welcome back") : "OpenStrudel"
+    }
+    private var subtitle: String {
+        if !remaining.isEmpty { return remaining.compactMap { try? MacPairing(url: $0.url).name }.joined(separator: " · ") }
+        if challenge != nil { return L("Enter the six-digit code sent to \(address).") }
+        if library.visibleClients.contains(where: \.connectionNeedsPairing) {
+            return L("This iPhone needs a new sign-in. Your chats and projects are safe.")
+        }
+        return L("Use the email connected to your team.")
+    }
+
+    var body: some View {
+        WelcomePage {
+            WelcomeHeader(title: title)
+            WelcomeText(subtitle).padding(.top, 12)
+            VStack(spacing: 14) {
+                if remaining.isEmpty {
+                    Group {
+                        if challenge == nil {
+                            TextField(L("Email address"), text: $email)
+                                .textContentType(.emailAddress).keyboardType(.emailAddress)
+                                .textInputAutocapitalization(.never).autocorrectionDisabled()
+                                .accessibilityIdentifier("signInEmail")
+                        } else {
+                            TextField(L("6-digit code"), text: $code)
+                                .textContentType(.oneTimeCode).keyboardType(.numberPad)
+                                .multilineTextAlignment(.center).monospacedDigit()
+                                .accessibilityIdentifier("signInCode")
+                                .onChange(of: code) { _, value in
+                                    let digits = String(value.filter { $0.isASCII && $0.isNumber }.prefix(6))
+                                    if value != digits { code = digits; return }
+                                    if digits.count == 6 { submit() }
+                                }
+                        }
+                    }
+                    .focused($focused)
+                    .disabled(busy)
+                    .submitLabel(.continue)
+                    .onSubmit { submit() }
+                    .font(AppTypography.interface)
+                    .padding(.horizontal, 22)
+                    .frame(minHeight: 56)
+                    .background(WAI.Palette.paper, in: Capsule())
+                    .waiRing(Capsule())
+                }
+                if let problem {
+                    Text(problem).font(AppTypography.meta).foregroundStyle(AppTheme.warning)
+                        .multilineTextAlignment(.center).accessibilityIdentifier("signInError")
+                }
+                if busy {
+                    ProgressView().frame(minHeight: 52)
+                } else {
+                    Button(challenge == nil ? L("Send code") : remaining.isEmpty ? L("Sign in") : L("Повторить")) { submit() }
+                        .primaryAction().disabled(!canSubmit && remaining.isEmpty)
+                        .accessibilityIdentifier("signInContinue")
+                    if challenge != nil {
+                        Button(L("Change email")) { reset() }.secondaryAction()
+                        TimelineView(.periodic(from: .now, by: 1)) { tick in
+                            if tick.date >= retryAt {
+                                Button(L("Send another code")) { reset(); submit() }.secondaryAction()
+                            } else if remaining.isEmpty {
+                                let seconds = Int(ceil(retryAt.timeIntervalSince(tick.date)))
+                                Text(L("Resend in \(seconds)s"))
+                                    .wai(WAI.Typography.caption).foregroundStyle(WAI.Palette.ink2).monospacedDigit()
+                            }
+                        }
+                    } else {
+                        Button(L("Use a QR code or link")) { focused = false; enteringLink = true }
+                            .secondaryAction().accessibilityIdentifier("pasteInvitation")
+                    }
+                }
+            }
+            .padding(.top, 28)
+        }
+        .sheet(isPresented: $enteringLink, onDismiss: {
+            if let invitation { library.invitation = invitation; self.invitation = nil }
+        }) { ConnectionInvitationView { invitation = $0 } }
+        .onChange(of: library.visibleClients.map(\.isConfigured)) { _, configured in
+            if !busy && configured.contains(true) { library.showingEmailSignIn = false }
+        }
+        .overlay(alignment: .topLeading) {
+            if !busy && library.visibleClients.contains(where: { $0.isConfigured && !$0.connectionNeedsPairing }) {
+                Button { library.showingEmailSignIn = false } label: { Image(systemName: "xmark") }
+                    .buttonStyle(.waiIcon).accessibilityLabel(L("Закрыть")).padding(OnboardingLayout.margin)
+            }
+        }
+    }
+
+    private func reset() {
+        challenge = nil; code = ""; remaining = []; problem = nil
+    }
+
+    private func submit() {
+        guard !busy, canSubmit || !remaining.isEmpty else { return }
+        busy = true; problem = nil; focused = false
+        Task {
+            defer { busy = false }
+            do {
+                if !remaining.isEmpty { await connect(); return }
+                if let challenge {
+                    let access: EmailSignIn.Access = try await EmailSignIn.post("verify", ["challenge": challenge, "code": code])
+                    guard !access.homes.isEmpty else { throw HomeClientError.invalidResponse }
+                    lastRequest = nil
+                    remaining = access.homes
+                    code = ""
+                    await connect()
+                } else {
+                    if let lastRequest, lastRequest.address == address, retryAt > .now {
+                        challenge = lastRequest.challenge
+                    } else {
+                        let result: EmailSignIn.Challenge = try await EmailSignIn.post("start", ["email": address])
+                        lastRequest = (address, result.challenge)
+                        challenge = result.challenge
+                        retryAt = Date.now.addingTimeInterval(61)
+                    }
+                    busy = false
+                    await Task.yield()
+                    focused = true
+                }
+            } catch HomeClientError.authenticationExpired {
+                code = ""; focused = true
+                problem = L("That code didn’t work. Check it or request a new one.")
+            } catch {
+                problem = L("Couldn’t connect. Check your internet connection and try again.")
+            }
+        }
+    }
+
+    private func connect() async {
+        var failed: [EmailSignIn.Ticket] = []
+        for (index, ticket) in remaining.enumerated() {
+            guard let pairing = try? MacPairing(url: ticket.url) else { failed.append(ticket); continue }
+            let target = index == 0 && library.clients.count == 1 && library.active.savedBaseURL.isEmpty
+                ? library.active : library.connection(for: pairing)
+            if target.isConfigured && target.hasToken && !target.connectionNeedsPairing { continue }
+            guard await target.connectToMac(pairing, emailProof: ticket.proof) else {
+                failed.append(ticket); continue
+            }
+            let needsPrimary = !library.active.isConfigured || library.active.connectionNeedsPairing
+            library.add(target, select: needsPrimary)
+        }
+        remaining = failed
+        if failed.isEmpty { library.showingEmailSignIn = false }
+        else { problem = L("Try again or request a new code. Connected devices stay signed in.") }
+    }
+}
+
 struct MobileWelcomeView: View {
+    @EnvironmentObject private var library: DeviceLibrary
     @EnvironmentObject private var client: HomeClient
     @State private var enteringInvitation = false
     @State private var invitation: MacPairing?
@@ -305,8 +509,8 @@ struct MobileWelcomeView: View {
 
     var body: some View {
         WelcomePage {
-            WelcomeHeader(title: client.connectionNeedsPairing ? L("Подключитесь снова.") : client.isConfigured ? L("Нет связи с OpenStrudel") : client.isSignedOut ? L("Устройство отключено") : L("Ваши AI-помощники"))
-            WelcomeText(client.connectionNeedsPairing ? L("Подключение отозвано. Получите новую ссылку на устройстве с сотрудниками.") : client.isConfigured
+            WelcomeHeader(title: client.connectionNeedsUnlock ? L("Unlock this device") : client.connectionNeedsPairing ? L("Welcome back") : client.isConfigured ? L("Нет связи с OpenStrudel") : client.isSignedOut ? L("Устройство отключено") : L("Ваши AI-помощники"))
+            WelcomeText(client.connectionNeedsUnlock ? L("Unlock the saved connection to continue. Your chats and drafts are safe.") : client.connectionNeedsPairing ? L("This iPhone needs a new sign-in. Your chats and projects are safe.") : client.isConfigured
                         ? L("«\(client.connectionName)» пока не на связи. Подключимся автоматически.")
                         : L("Пишите, планируйте и обсуждайте идеи. Подключите свой Mac или сервер с OpenStrudel, чтобы продолжить те же чаты здесь."))
                 .padding(.top, 12)
@@ -320,13 +524,14 @@ struct MobileWelcomeView: View {
                         SetupActionLabel(title: L("Проверить соединение"))
                     }.primaryAction()
                         .disabled(client.isLoading).accessibilityIdentifier("retryHomeConnection")
+                } else if client.connectionNeedsUnlock {
+                    SavedConnectionUnlockButton(client: client)
                 } else {
-                    // Scanning the code another device shows is the way in, so it leads unless a retry does.
-                    scanButton.primaryAction()
+                    Button(L("Sign in")) { library.showingEmailSignIn = true }.primaryAction()
                 }
             }.padding(.top, 32)
             VStack(spacing: 0) {
-                if reconnecting { scanButton.secondaryAction() }
+                scanButton.secondaryAction()
                 Button { enteringInvitation = true } label: {
                     SetupActionLabel(title: L("Вставить ссылку"), icon: "link")
                 }.secondaryAction()

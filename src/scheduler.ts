@@ -15,7 +15,7 @@ import { readStatistics } from "./statistics.js";
 import { homeName, statisticsCard } from "./statistics-card.js";
 import { accessOwners } from "./telegram-tools.js";
 import { newsStamp } from "./news.js";
-import { newsBudgetToday } from "./news-telegram.js";
+import { isNewsDesk, newsBudgetToday, onlyStoryDelivery } from "./news-telegram.js";
 import { resolveModelSelection } from "./model-settings.js";
 import { AttentionTriageStore } from "./triage.js";
 
@@ -328,13 +328,13 @@ export class Scheduler {
       const own = previous && (this.store.db.prepare("SELECT MAX(scheduled_for) AS at FROM schedule_runs WHERE schedule_id=? AND status IN ('completed','quiet') AND id<>?")
         .get(schedule.id, runId) as { at: string | null }).at;
       const since = previous ? `Previous successful run in this chat: ${previous}\n${own === previous ? "" : `Previous successful run of this request: ${own ?? "none"}\n`}` : "";
-      const profileId = this.store.getConversation(schedule.conversationId)?.profileId;
-      const profile = profileId ? this.store.getProfile(profileId) : null;
-      const newsBudget = profile?.news ? (() => {
+      const newsBudget = isNewsDesk(this.store, schedule.conversationId) ? (() => {
         const b = newsBudgetToday(this.store, schedule.conversationId, destination);
         return `News budget today (${b.date}, ${b.zone}): Telegram ${b.telegramSent}/${b.telegramCap} sent (${b.telegramRemaining} remaining; hard daily cap ${b.telegramCap}) · App ${b.appPublished}/~${b.appTarget} stories published today.\n`;
       })() : "";
-      const deliveryInstructions = destination
+      const deliveryInstructions = onlyStoryDelivery(this.store, schedule.conversationId)
+        ? "Use publish_story for news. The application enforces " + this.store.getSetting("news.telegramMode") + ". Never send separately. Finish with NO_REPLY."
+        : destination
         ? assertPrivateSources
           ? "Return the completed private edition here. The application alone handles its approved delivery and rechecks private-source access before each part. Do not call send_telegram_message or send it through another service."
           : `Return the completed edition here; the application handles delivery to Telegram chat ${destination}. Only if the saved request explicitly requires separate messages, use send_telegram_message for that destination and return NO_REPLY to avoid an extra automatic post. Check each delivery receipt; never repeat an unknown or partial delivery. Do not send to another chat.`
@@ -395,7 +395,7 @@ export class Scheduler {
       }
       const assertPrivateSources = this.privateSourceDeliveryGuard(runId, conversationId);
       assertPrivateSources?.();
-      const destination = this.destination(conversationId, chatId, delivery);
+      const destination = onlyStoryDelivery(this.store, conversationId) ? null : this.destination(conversationId, chatId, delivery);
       if (destination) {
         // Includes ready editions recovered after a policy was enabled.
         if (isRestrictedChat(this.store, destination) || isRestrictedSubject(this.store, destination)) throw new Error("Фоновая доставка в чат с ограниченным доступом недоступна.");

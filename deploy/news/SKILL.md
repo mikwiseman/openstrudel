@@ -21,28 +21,28 @@ CLI: `python3 .agents/skills/wai-news/scripts/news/wai-news.py --state wai-news/
   `for u in URL1 URL2; do echo "$u"; curl -sL --max-time 15 -A "Mozilla/5.0" "$u" | grep -oiE '<meta[^>]+(og:image|twitter:image)[^>]*>' | head -2; done`
   Only use direct `https://` **JPG, PNG, or WebP** URLs. NEVER pass `.avif`, `.svg`, `.mp4`, `.webm`, logos, avatars, placeholders, or Telegram CDN URLs (`t.me`, `telesco.pe`, `telegram-cdn.org`).
 
-## Illustrate (OpenStrudel / OpenRamble Bauspiel Bauhaus Visuals via Built-in `image_gen`)
+## Illustrate (WAI Design System 0.3 Visuals via Built-in `image_gen`)
 
-For every Telegram breaking card (`telegram: "card"` or `"alert"`, strictly ≤28/day):
+For every Telegram breaking card (`telegram: "alert"`, at most three a day):
 - Produce **2 cohesive visuals** (or **3** for flagship stories) so the reader grasps both the essence and the real numbers in 3 seconds:
-  1. **Visual 1 (Hero):** Real source HTTPS photo/UI screenshot/research chart ONLY when genuinely iconic & clean (NEVER noisy VC funding banners, cartoon robot PR renders, logos, `.avif`, `.svg`, video, or Telegram CDN). Otherwise generate an iconic **Bauspiel Bauhaus geometric editorial artwork** via built-in `image_gen`.
-  2. **Visual 2 (Bauspiel Data Infographic):** ALWAYS generate a museum-grade **Bauspiel editorial infographic** via built-in `image_gen` (scaled comparison bar chart, round/valuation timeline, benchmark table vs competitors, or modular system diagram — 3–6 crisp labels + bold tabular numbers, ZERO clip-art icons!).
-- **Exact Bauspiel Art Direction for every `image_gen` prompt:**
-  - Ground `#FBFAF6` warm lime-wash paper, inset blocks `#E9E5DA`, ink `#161616`, structural grey `#615F59`, plus 1–2 functional Bauspiel accents (`#2456C8` Blue, `#E03A26` Red, `#2F8F5B` Green, `#F4C21C` Yellow with `#161616` ink/outline). Flat geometric print aesthetic (`3–6 pt` corners, 4pt modular grid), bold Swiss geometric sans (`Geologica Bauspiel` spirit), generous whitespace, zero 3D AI-slop, zero neon, zero clip-art.
-  - **SAFE-ZONE MANDATE:** Always use a **3:2 landscape canvas (`1536×1024`)** and keep ALL text, numbers, charts, and focal subjects inside the **central 72% safe box** (at least 14% clean `#FBFAF6` paper margin on all four edges) so Telegram's stacked 2-photo album preview NEVER clips any letter or number.
+  1. **Visual 1 (Hero):** Real source HTTPS photo/UI screenshot/research chart ONLY when genuinely iconic & clean (NEVER noisy VC funding banners, cartoon robot PR renders, logos, `.avif`, `.svg`, video, or Telegram CDN). Otherwise generate an iconic **WAI 0.3 editorial geometric artwork** via built-in `image_gen`.
+  2. **Visual 2 (WAI 0.3 Data Infographic):** ALWAYS generate a calm, crisp **WAI editorial infographic** via built-in `image_gen` (scaled horizontal pill-bar chart, round/valuation timeline, benchmark table vs competitors, or modular system diagram — 3–6 crisp labels + clean tabular numbers, ZERO clip-art icons!).
+- **Exact WAI 0.3 Art Direction for every `image_gen` prompt:**
+  - Ground `#FFFFFF` pure white canvas, inset soft paper cards `#F0F0F0` (`16–24 px` rounded corners, subtle `1px` hairlines), deep ink `#191919`, secondary ink `#5B5B5B`, plus 1–2 restrained WAI accents (`#FAC581` Warm Peach / `#FDEBD6` wash, `#ED9DC4` Soft Pink / `#F9E3EE` wash, or functional `#1F7A4C` Green / `#D93829` Red / `#2456C8` Blue for data only). Clean humanist geometric sans (`Onest` spirit, Regular 400 titles + Medium 500 labels), generous whitespace, zero 3D AI-slop, zero neon, zero clip-art.
+  - **SAFE-ZONE MANDATE:** Always use a **3:2 landscape canvas (`1536×1024`)** and keep ALL text, numbers, charts, and focal subjects inside the **central 72% safe box** (at least 14% clean `#FFFFFF` canvas margin on all four edges) so Telegram's stacked 2-photo album preview NEVER clips any letter or number.
 - Pass `image_gen`'s exact `savedPath` directly in `publish_story`'s `images: [{ path, url, caption }]` array.
 
 ## Opinion & BS-Check (Mandatory)
 
 - **Never write sterile press-release recaps.** Pull vivid, concrete details and memorable fun/human facts from the real article into `summary` and `body`.
-- **Always fill `view` (140–260 chars, never `null` on Telegram cards or top stories):** cross-check multiple sources & competitors, separate verified proof from PR hype (BS-check!), and state the honest builder takeaway. OpenStrudel renders it clearly separated as **Take** in Telegram and as a dedicated Bauspiel **Take · Reality Check** card in the App.
+- **Always fill `view` (140–260 chars, never `null` on Telegram cards or top stories):** cross-check multiple sources & competitors, separate verified proof from PR hype (BS-check!), and state the honest builder takeaway. OpenStrudel renders it clearly separated as **Take** in Telegram and as a dedicated WAI soft-pink **Take · Reality Check** card in the App.
 
 Ignore `pendingClaims` and `recentlySent` in queue output: `read_news` is the single source of truth for what has already been published.
 
 ## Publish
 
 - `read_news` (no `storyId`) — one line per story from the last 72 hours, showing `Telegram <time>` or `not in Telegram` plus reader reactions; pass `storyId` for full story details and sources.
-- `publish_story` — publish or update one story in English with `images` (2–3 Bauspiel visuals for Telegram breaking cards). Telegram has a hard daily cap of 28 stories/day (no 7 AM digest dump); use `telegram: null` for the ~72 additional categorized App stories (~100/day total across categories). OpenStrudel automatically sends native Telegram multi-photo albums (full caption inside 1,024 chars, zero Post button, zero bottom link preview box) and renders swipeable visual carousels in the OpenStrudel app.
+- `publish_story` publishes a verified story. Send a Telegram alert only when a major new frontier model is actually available to use, or a verified change requires action today to keep our tools, data or services working. Link the original release or advisory, confirm scope and availability independently, and explain what the reader can do now. No rumors, demos, incremental features, funding rounds, routine research or follow-up posts. A quiet day is normal. Three is a hard daily limit, never a target. Publish verified stories throughout the day in OpenStrudel. Use `telegram: null` for the general feed and `telegram: "card"` for a few exceptional in-app picks. Aim for roughly 160 useful stories across categories on busy days. Skip filler. Keep updates under the original story ID.
 
 Never call `send_telegram_message` or `publish_edition` for news stories.
 

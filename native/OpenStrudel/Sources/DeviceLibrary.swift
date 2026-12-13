@@ -31,6 +31,14 @@ final class DeviceLibrary: ObservableObject {
     var active: HomeClient { clients.first { $0.id == selectedID } ?? clients[0] }
     var visibleClients: [HomeClient] { clients.filter { !$0.isSignedOut && ($0.isConfigured || $0.connectionNeedsPairing || $0 === active) } }
     var hasOtherDevices: Bool { visibleClients.count > 1 }
+    // A transfer can restore every Home's name and drafts without its device-only Keychain item.
+    // A locked Keychain or an unreachable server needs a different recovery action.
+    var needsEmailSignIn: Bool {
+        !visibleClients.isEmpty && visibleClients.allSatisfy { $0.connectionNeedsPairing && !$0.connectionNeedsUnlock }
+    }
+    #if os(iOS)
+    @Published var showingEmailSignIn = false
+    #endif
     var connectionListKey: String { visibleClients.map { $0.id + ":" + $0.normalizedBaseURL + ":" + String($0.shouldRestoreConnection && !$0.isPairing) }.joined(separator: "|") }
 
     var localClientToRestore: HomeClient? {
@@ -62,6 +70,9 @@ final class DeviceLibrary: ObservableObject {
         // The one chat is the chosen Home's main assistant. An employee or chat selected in an earlier version opens as a
         // reader now; the draft it was writing stays under its own key and is offered back in the chat.
         active.pinToMain()
+        #if os(iOS)
+        showingEmailSignIn = needsEmailSignIn || (!hasOtherDevices && !active.isConfigured && !active.connectionNeedsUnlock)
+        #endif
         #if os(macOS)
         if LocalDataReset.current.pending { isErasing = true }
         #endif

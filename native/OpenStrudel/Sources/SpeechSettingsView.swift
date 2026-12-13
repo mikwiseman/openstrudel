@@ -3,7 +3,11 @@ import SwiftUI
 struct SpeechSettings: Decodable {
     struct Voice: Decodable, Identifiable { let id: String; let name: String }
     let provider: String
+    let transcription: String?
     let connected: Bool
+    var usesHomeDictation: Bool { transcription == "server" || provider == "elevenlabs" }
+    var canDictate: Bool { transcription == "server" || (provider == "elevenlabs" && connected) }
+    var recordingStatus: String { transcription == "server" ? L("Transcribing…") : L("Распознаём в ElevenLabs…") }
     let voiceId: String?
     let voices: [Voice]
     let canManage: Bool

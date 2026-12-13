@@ -36,7 +36,7 @@ COOLDOWN_MINUTES = int(os.environ.get("WAI_NEWS_COOLDOWN_MINUTES", "20"))
 DAILY_MAX_WAKES = int(os.environ.get("WAI_NEWS_DAILY_MAX_WAKES", "14"))
 LOOKBACK_MINUTES = int(os.environ.get("WAI_NEWS_LOOKBACK_MINUTES", "60"))
 TELEGRAM_CHAT_ID = os.environ.get("WAI_NEWS_TELEGRAM_CHAT_ID", "-5461206247")
-DEFAULT_TELEGRAM_DAILY_CAP = int(os.environ.get("WAI_NEWS_TELEGRAM_DAILY_CAP", "28"))
+DEFAULT_TELEGRAM_DAILY_CAP = int(os.environ.get("WAI_NEWS_TELEGRAM_DAILY_CAP", "3"))
 BULK_EMISSION_CAP = 6
 
 # High-value Tier-0 first-party labs, research blogs, startup launchpads, and top AI Telegram channels.
@@ -173,7 +173,7 @@ def read_home_guards(now: datetime) -> tuple[str | None, set[str]]:
                 return f"grok_pool_{pct:.1f}pct", set()
             break
 
-        # 3b. Hard daily Telegram cap check: once today's <=28 Telegram stories are sent, let hourly sweeps handle App-only stories.
+        # 3b. Hard daily Telegram cap check: once today’s alert limit is reached, let hourly sweeps handle App-only stories.
         cap_row = db.execute("SELECT value FROM settings WHERE key='news.telegramDailyCap'").fetchone()
         daily_cap = DEFAULT_TELEGRAM_DAILY_CAP
         if cap_row and str(cap_row["value"]).isdigit():

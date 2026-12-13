@@ -10,7 +10,7 @@ Morning Daily Digest (AI, models, dev tools, startups from Hacker News / Product
 4. Close blind spots with up to 3 targeted searches across frontier models, dev tools/agents, media/voice, robotics, compute/chips, policy, and global releases.
 5. Publish each new story via `publish_story` (`edition: null`, `rank: null`, `telegram: null` — the digest delivers them and fills the App's category tabs):
    - **Every lead and standout story must carry vivid details/fun facts AND a sharp `view` (Editorial Take & cross-source BS-check)** — never sterile PR recaps.
-   - For the **top 4–6 lead stories** that do not yet have strong visuals, generate 1–2 crisp **Bauspiel Bauhaus** visuals via built-in `image_gen` (`#FBFAF6` warm paper, `#161616` ink, 4 functional Bauspiel accents, central 72% safe zone; pass `savedPath` in `images[].path`) so the OpenStrudel app morning paper looks magazine-grade!
+   - For the **top 4–6 lead stories** that do not yet have strong visuals, generate 1–2 crisp **WAI Design System 0.3** visuals via built-in `image_gen` (`#FFFFFF` pure white canvas, `#F0F0F0` soft paper cards, `#191919` ink, restrained `#FAC581` Warm Peach / `#ED9DC4` Soft Pink accents, central 72% safe zone; pass `savedPath` in `images[].path`) so the OpenStrudel app morning paper looks magazine-grade!
    - For all other stories, grab clean HTTPS JPG/PNG/WebP photo/UI screenshot/chart in one batch shell command (reject noisy VC banners, `.avif`, `.svg`, video, or Telegram CDN).
    - Do not rewrite already published stories — reuse their `storyId` from `read_news`.
 6. Call `publish_edition` once:

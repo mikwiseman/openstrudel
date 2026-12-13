@@ -212,12 +212,23 @@ const outcome = (receipt: Receipt, kind: "alert" | "card" | "update" | "edition"
   : { sent: false, reason: receipt.status === "not_sent" ? `Telegram refused the post: ${receipt.error ?? "no reason given"}. It was not sent.`
     : "Telegram did not confirm the post. Do not publish it again; the owner is told to check the chat." };
 
+/** An established desk publishes through publish_story. Its scheduled reply and generic send tool must not duplicate it. */
+export function isNewsDesk(store: Store, conversationId: string): boolean {
+  return !!store.db.prepare("SELECT 1 FROM messages WHERE conversation_id=? AND story_id IS NOT NULL AND hidden=0 LIMIT 1").get(conversationId);
+}
+
+export function onlyStoryDelivery(store: Store, conversationId: string): boolean {
+  const mode = store.getSetting("news.telegramMode");
+  return (mode === "alerts_only" || mode === "app_only") && isNewsDesk(store, conversationId);
+}
+
 /** Hard daily ceiling on stories delivered to the desk's Telegram chat (configurable via news.telegramDailyCap, default 28). */
 export function dailyTelegramCap(store: Store): number {
   const raw = store.getSetting("news.telegramDailyCap");
-  if (raw == null || raw === "") return TELEGRAM_DAILY_CAP_DEFAULT;
-  const parsed = Number(raw);
-  return Number.isInteger(parsed) && parsed >= 0 ? parsed : TELEGRAM_DAILY_CAP_DEFAULT;
+  const parsed = raw?.trim() ? Number(raw) : NaN;
+  const cap = Number.isInteger(parsed) && parsed >= 0 ? parsed : TELEGRAM_DAILY_CAP_DEFAULT;
+  const mode = store.getSetting("news.telegramMode");
+  return mode === "app_only" ? 0 : mode === "alerts_only" ? Math.min(cap, 3) : cap;
 }
 
 /** Distinct stories delivered to Telegram and published to the App on the owner's current local date. */
@@ -245,7 +256,7 @@ export function newsBudgetToday(store: Store, conversationId: string, chatId: st
     telegramCap: cap,
     telegramRemaining: Math.max(0, cap - telegramSent),
     appPublished: appStories.size,
-    appTarget: APP_DAILY_TARGET_DEFAULT,
+    appTarget: store.getSetting("news.telegramMode") === "alerts_only" ? 160 : APP_DAILY_TARGET_DEFAULT,
   };
 }
 
@@ -274,7 +285,8 @@ function sameSource(desk: NewsDesk, chatId: string, story: NewsStory, now: Date)
 export async function deliverStory(desk: NewsDesk, messageId: string, now = new Date()): Promise<NewsDelivery | null> {
   const message = desk.store.getMessage(desk.conversationId, messageId), story = message?.story;
   if (!message || !story?.telegram) return null;
-  // v5.1 App-Only News Desk policy: keep routine news strictly inside the OpenStrudel App (zero Telegram news overload).
+  const alertsOnly = desk.store.getSetting("news.telegramMode") === "alerts_only";
+  if (alertsOnly && story.telegram !== "alert") return { sent: false, reason: "Saved to the app. Only major alerts go to Telegram." };
   if (desk.store.getSetting("news.telegramMode") === "app_only") {
     return { sent: false, reason: "News lives in OpenStrudel App (zero Telegram news spam). Open the Morning Brief link to read." };
   }
@@ -282,6 +294,7 @@ export async function deliverStory(desk: NewsDesk, messageId: string, now = new 
   if ("reason" in target) return { sent: false, reason: target.reason };
   const { chatId } = target, zone = ownerTimezone(desk.store);
   const first = desk.store.findMessageByExternal("telegram", storyPost(chatId, desk.conversationId, story.id));
+  if (first && alertsOnly) return { sent: false, already: first.createdAt, reason: "Updates stay with the original story in the app." };
   try {
     if (!first) {
       const same = sameSource(desk, chatId, story, now);
@@ -327,6 +340,7 @@ export async function deliverStory(desk: NewsDesk, messageId: string, now = new 
 export async function deliverEdition(desk: NewsDesk, name: string, now = new Date()): Promise<NewsDelivery | null> {
   const selection = savedEdition(desk.store, desk.conversationId);
   if (!selection) return null;
+  if (desk.store.getSetting("news.telegramMode") === "alerts_only") return { sent: false, reason: "Editions stay in the app." };
   if (desk.store.getSetting("news.telegramMode") === "app_only") {
     return { sent: false, reason: "Morning Newspaper lives in OpenStrudel App; Telegram gets only 1 quiet Morning Brief link." };
   }

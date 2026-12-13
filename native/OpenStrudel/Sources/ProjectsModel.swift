@@ -13,6 +13,13 @@ struct ProjectTargetSummary: Codable, Hashable, Identifiable {
 
     var id: String { name }
 
+    var targetLabel: String {
+        if name.lowercased() == "macos" { return "macOS" }
+        if name.lowercased() == "ios" { return kind == "xcode_cloud" ? "TestFlight" : "iOS" }
+        if name.caseInsensitiveCompare(badgeLabel) == .orderedSame { return badgeLabel }
+        return name + " · " + badgeLabel
+    }
+
     var badgeLabel: String {
         switch kind {
         case "xcode_cloud": return "TestFlight"
@@ -97,7 +104,19 @@ struct ProjectRun: Codable, Hashable, Identifiable {
     var isWaitingForShip: Bool { state == "awaiting_ship" }
 
     var canRollback: Bool {
-        ["completed", "dispatched", "failed"].contains(state)
+        state == "completed" || state == "dispatched" || (state == "failed" && previousRevision != nil)
+    }
+
+    var summary: String {
+        guard state == "failed" else { return detail }
+        if detail.contains("Sign in with ChatGPT on the build server") {
+            return L("The build server was signed out. Sign in there and try again.")
+        }
+        if detail.contains("not authorized") { return L("This account needs project access.") }
+        if detail.contains("file:///") || detail.contains("\n    at ") || detail.count > 240 {
+            return L("The build stopped. Open the log for details.")
+        }
+        return detail
     }
 
     var progressFraction: Double {
@@ -121,17 +140,17 @@ struct ProjectRun: Codable, Hashable, Identifiable {
     var localizedState: String {
         switch state {
         case "queued": return L("В очереди")
-        case "cloning": return L("Клонируем")
-        case "coding": return L("Пишем код")
-        case "verifying": return L("Проверяем")
-        case "pr_opened": return L("PR открыт")
-        case "preview_deploying": return L("Выкатываем preview")
-        case "awaiting_ship": return L("Ждёт выкатки")
-        case "shipping": return L("Выкатываем в прод")
-        case "dispatched": return L("Сборка запущена")
+        case "cloning": return L("Checking out source")
+        case "coding": return L("Writing code")
+        case "verifying": return L("Running checks")
+        case "pr_opened": return L("Pull request open")
+        case "preview_deploying": return L("Deploying preview")
+        case "awaiting_ship": return L("Ready to ship")
+        case "shipping": return L("Deploying")
+        case "dispatched": return L("Build started")
         case "completed": return L("Выкачено")
-        case "failed": return L("Ошибка")
-        case "rolled_back": return L("Откачено")
+        case "failed": return L("Build failed")
+        case "rolled_back": return L("Rolled back")
         default: return state
         }
     }
@@ -283,7 +302,7 @@ final class ProjectsModel: ObservableObject {
                 if firstError == nil && !quiet { firstError = error.localizedDescription }
             }
         }
-        items = collected
+        if items != collected { items = collected }
         if !collected.isEmpty { errorMessage = nil }
         else if let firstError { errorMessage = firstError }
     }

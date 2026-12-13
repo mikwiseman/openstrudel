@@ -4,13 +4,15 @@ struct AgentAvatar: View {
     var appearance: AgentAppearance?
     let size: CGFloat
     var body: some View {
-        // The main assistant is the app-icon bun without its tile, so every avatar is a character.
-        let valid = appearance?.isValid == true
-        Image(valid ? "Agent-" + appearance!.kind : "Agent-main")
-            .renderingMode(.original).resizable().interpolation(.high).scaledToFit()
-            .frame(width: size, height: size)
-            .hueRotation(valid ? appearance!.hue : .zero)
-            .clipped().accessibilityHidden(true)
+        if let appearance, appearance.isValid {
+            Image("Agent-" + appearance.kind)
+                .renderingMode(.original).resizable().interpolation(.high).scaledToFit()
+                .frame(width: size, height: size)
+                .hueRotation(appearance.hue)
+                .clipped().accessibilityHidden(true)
+        } else {
+            OpenStrudelLensesMark(size: size, plated: false)
+        }
     }
 }
 

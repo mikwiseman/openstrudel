@@ -109,6 +109,21 @@ it("removing a provider also resets explicit conversation choices and preserves 
   expect(resolveModelSelection(store,employee.id,undefined,second.id).model).toBe("gpt-6-astra");
 });
 
+it("removing a provider clears its chat and scheduled choices independently", () => {
+  const store=memory(), chat=store.primaryConversation().id, other=store.getOrCreateConversation({channel:"telegram",externalId:"42"}).id;
+  const xai={provider:"xai",model:"grok-4.7",serviceTier:"default"}, device={provider:"chatgpt",model:"gpt-6-sol",serviceTier:"default"};
+  saveModelSelection(store,device);
+  saveConversationModelSelection(store,chat,xai);
+  store.setSetting("models.chatDefault",JSON.stringify({...device,model:"gpt-6.3-astra"}));
+  saveConversationModelSelection(store,chat,device);
+  saveConversationModelSelection(store,other,xai);
+  expect(providerSummaries(store).find(p=>p.id==="xai")!.usedBy).toBe(2);
+  expect(disconnectProvider(store,"xai")).toBe(2);
+  expect(resolveModelSelection(store,"main",undefined,chat,false)).toEqual(device);
+  expect(resolveModelSelection(store,"main",undefined,chat)).toEqual(device);
+  expect(resolveModelSelection(store,"main",undefined,other).model).toBe("gpt-6.3-astra");
+});
+
 it("attributes key route failures to their provider, never to an OpenAI sign-in", () => {
   const xai = providerInfo("xai")!;
   const rejected = providerFailure(xai, new Error("unexpected status 401 Unauthorized: Incorrect API key, url: https://api.x.ai/v1/responses"));

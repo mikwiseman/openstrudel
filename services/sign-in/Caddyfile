@@ -1,0 +1,3 @@
+  handle_path /openstrudel-sign-in/* {
+    reverse_proxy openstrudel-sign-in:8080
+  }

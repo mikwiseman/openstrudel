@@ -112,3 +112,21 @@ import Testing
         #expect(!model.saved && model.catalog?.revision == 9)
     }
 }
+
+extension ProjectSettingsTests {
+    @Test func aServerRecognizerWorksWithoutAnElevenLabsKey() throws {
+        let data = Data(#"{"provider":"local","connected":false,"transcription":"server","voices":[],"canManage":true}"#.utf8)
+        let settings = try JSONDecoder().decode(SpeechSettings.self, from: data)
+        #expect(settings.usesHomeDictation && settings.canDictate)
+    }
+
+    @Test func anUnstartedBuildHasNoRollbackOrStackTraceInItsSummary() {
+        let run = ProjectRun(id: "run", proposalId: "plan", proposalVersion: 1, appId: "demo", repo: "org/demo",
+                             provider: "codex", targets: ["home"], state: "failed",
+                             detail: "Project worker: file:///opt/wolf-tools/account.mjs:25\nError: Sign in with ChatGPT on the build server.",
+                             createdAt: "2026-12-09", updatedAt: "2026-12-09")
+        #expect(!run.canRollback)
+        #expect(!run.summary.contains("file:"))
+        #expect(!run.summary.isEmpty)
+    }
+}

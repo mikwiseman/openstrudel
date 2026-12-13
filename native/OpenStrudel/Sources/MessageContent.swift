@@ -173,8 +173,13 @@ extension View {
     /// A transcript fill. Increased contrast adds a 1-pt separator edge, because a fill alone is too faint.
     func chatSurface(_ fill: Color, radius: CGFloat) -> some View { modifier(ChatSurface(fill: fill, radius: radius)) }
 
-    /// A card in the transcript: a white tile with a soft shadow. A question, an approval, a notice, a file.
-    func cardTile(radius: CGFloat = Radius.cardTile) -> some View { modifier(ChatSurface(fill: AppTheme.tile, radius: radius)).tileShadow(0.7) }
+    /// A Clonk card in the transcript or home: crisp canvas/card tile with 1 pt soft ring and soft shadow.
+    func cardTile(radius: CGFloat = Radius.cardTile) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        return background(WAI.Palette.canvas, in: shape)
+            .waiRing(shape, soft: true)
+            .tileShadow(0.85)
+    }
 }
 
 /// A one-pixel rule in the separator colour.

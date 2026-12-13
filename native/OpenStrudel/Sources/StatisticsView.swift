@@ -39,7 +39,7 @@ struct StatisticsScreen: View {
         Group {
             if homes.isEmpty { state } else { report }
         }
-        .background(Bauspiel.Palette.page)
+        .background(WAI.Palette.canvas)
         .modifier(StatisticsNavigationChrome(embedded: embedded, period: $period, refreshing: model.refreshing) {
             Task { await refresh() }
         })
@@ -152,7 +152,7 @@ struct StatisticsScreen: View {
             if let limit { LimitTile(used: limit.used, weekly: limit.weekly) }
             if let cost = slice.costUsd {
                 NumberTile(label: L("Стоимость"), value: "≈ " + Self.money(cost), caption: L("по ценам API"),
-                           skin: .paper(AgentAppearance.tint(AgentAppearance(kind: "coil", tone: 6), dark: scheme == .dark)))
+                           skin: .paper(WAI.Palette.schoolTint))
                     .accessibilityIdentifier("statisticsSpend")
             }
             if slice.measured > 0 {
@@ -160,12 +160,12 @@ struct StatisticsScreen: View {
                     ? L("кэш \(Int(round(Double(slice.tokens.cached) / Double(slice.tokens.input) * 100)))%")
                     : nil
                 NumberTile(label: L("Токены"), value: Self.compact(slice.totalTokens), caption: cacheRate,
-                           skin: .paper(AgentAppearance.tint(AgentAppearance(kind: "coil", tone: 1), dark: scheme == .dark)))
+                           skin: .paper(WAI.Palette.adultTint))
             }
             if slice.outcomes.failed > 0 {
                 NumberTile(label: L("Сбои"), value: slice.outcomes.failed.formatted(.number.locale(L10n.locale)),
                            caption: slice.requests > 0 ? L("\(Int(round(Double(slice.outcomes.failed) / Double(slice.requests) * 100)))% от всех") : nil,
-                           skin: .paper(Bauspiel.Palette.red.opacity(scheme == .dark ? 0.25 : 0.14)))
+                           skin: .paper(WAI.Palette.redTint))
                     .accessibilityIdentifier("statisticsFailures")
             }
         }
@@ -174,7 +174,7 @@ struct StatisticsScreen: View {
 
     private var embeddedControls: some View {
         HStack(spacing: 10) {
-            BauspielSwitcher(
+            WAISegmentedControl(
                 options: UsagePeriod.allCases.map { ($0, $0.title) },
                 selection: $period,
                 label: L("Период")
@@ -185,10 +185,10 @@ struct StatisticsScreen: View {
                 if model.refreshing {
                     ProgressView().controlSize(.small)
                 } else {
-                    Image(systemName: "arrow.clockwise").font(.system(size: 14, weight: .bold))
+                    Image(systemName: "arrow.clockwise").font(.system(size: 14, weight: .medium))
                 }
             }
-            .buttonStyle(.bauspielIconBlock)
+            .buttonStyle(.waiIcon)
             .disabled(model.refreshing)
             .accessibilityLabel(L("Обновить"))
             .accessibilityIdentifier("refreshStatistics")
@@ -199,28 +199,28 @@ struct StatisticsScreen: View {
         let allRuns = projects.items.flatMap(\.project.recentRuns)
         let shipped = allRuns.filter { $0.state == "completed" }.count
         let failed = allRuns.filter { $0.state == "failed" }.count
-        return BauspielSurface(radius: Bauspiel.Radius.large) {
-            VStack(alignment: .leading, spacing: 10) {
+        return WAICard(radius: WAI.Radius.xl) {
+            VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     Text(L("Проекты и сборки"))
-                        .bauspiel(Bauspiel.Typography.label)
-                        .foregroundStyle(Bauspiel.Palette.ink)
+                        .wai(WAI.Typography.rowTitle)
+                        .foregroundStyle(WAI.Palette.ink)
                     Spacer()
                     Text("\(projects.items.count)")
-                        .bauspiel(Bauspiel.Typography.smallLabel)
+                        .wai(WAI.Typography.chip)
                         .monospacedDigit()
-                        .foregroundStyle(Bauspiel.Palette.grey)
+                        .foregroundStyle(WAI.Palette.ink3)
                 }
-                HStack(spacing: 14) {
-                    pulseStat(label: L("В работе"), value: projects.activeBuildCount, tone: Bauspiel.Palette.blue)
-                    pulseStat(label: L("Ждут решения"), value: projects.attentionCount, tone: projects.attentionCount > 0 ? Bauspiel.Palette.yellowEdge : Bauspiel.Palette.grey)
-                    pulseStat(label: L("Выкачено"), value: shipped, tone: Bauspiel.Palette.green)
+                HStack(spacing: 16) {
+                    pulseStat(label: L("В работе"), value: projects.activeBuildCount, tone: WAI.Palette.blue)
+                    pulseStat(label: L("Ждут решения"), value: projects.attentionCount, tone: projects.attentionCount > 0 ? WAI.Palette.schoolInk : WAI.Palette.ink3)
+                    pulseStat(label: L("Выкачено"), value: shipped, tone: WAI.Palette.green)
                     if failed > 0 {
-                        pulseStat(label: L("Сбои"), value: failed, tone: Bauspiel.Palette.red)
+                        pulseStat(label: L("Сбои"), value: failed, tone: WAI.Palette.red)
                     }
                 }
             }
-            .padding(14)
+            .padding(18)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .accessibilityIdentifier("statisticsProjects")
@@ -229,12 +229,12 @@ struct StatisticsScreen: View {
     private func pulseStat(label: String, value: Int, tone: Color) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(value.formatted(.number.locale(L10n.locale)))
-                .font(.custom(Bauspiel.Typography.labelFace, size: 18))
+                .font(WAI.Typography.font(20, weight: .regular))
                 .monospacedDigit()
-                .foregroundStyle(value > 0 ? tone : Bauspiel.Palette.grey)
+                .foregroundStyle(value > 0 ? tone : WAI.Palette.ink3)
             Text(label)
-                .bauspiel(Bauspiel.Typography.meta)
-                .foregroundStyle(Bauspiel.Palette.grey)
+                .wai(WAI.Typography.caption)
+                .foregroundStyle(WAI.Palette.ink2)
                 .lineLimit(1)
         }
     }
@@ -526,9 +526,9 @@ private struct UsageBars: View {
     }
 
     private func fill(_ slice: UsageSlice) -> Color {
-        if slice.requests == 0 { return AppTheme.separator }
-        if slice.id == highlighted { return AppTheme.accentText }
-        return AppTheme.secondaryText.opacity(slice.id == previewed ? 0.55 : 0.3)
+        if slice.requests == 0 { return WAI.Palette.hair }
+        if slice.id == highlighted { return WAI.Palette.ink }
+        return WAI.Palette.school.opacity(slice.id == previewed ? 0.88 : 0.52)
     }
 
     private func label(_ slice: UsageSlice) -> String {

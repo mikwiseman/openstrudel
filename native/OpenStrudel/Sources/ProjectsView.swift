@@ -61,12 +61,12 @@ struct ProjectsView: View {
             VStack(alignment: .leading, spacing: 20) {
                 headerBlock
                 if let error = projects.errorMessage {
-                    BauspielSurface(radius: Bauspiel.Radius.large, fill: Bauspiel.Palette.soft, stroke: Bauspiel.Palette.red) {
+                    WAICard(radius: WAI.Radius.l, fill: WAI.Palette.redTint, stroke: WAI.Palette.red, elevated: false) {
                         HStack(spacing: 10) {
-                            BauspielSign(kind: .failed, size: 16)
+                            WAIStatusSign(kind: .failed, size: 16)
                             Text(UserFacingError.text(error))
-                                .bauspiel(Bauspiel.Typography.note)
-                                .foregroundStyle(Bauspiel.Palette.ink)
+                                .wai(WAI.Typography.small)
+                                .foregroundStyle(WAI.Palette.ink)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                         .padding(14)
@@ -97,7 +97,7 @@ struct ProjectsView: View {
             .padding(.bottom, 32)
             .frame(maxWidth: .infinity)
         }
-        .background(Bauspiel.Palette.page)
+        .background(WAI.Palette.canvas)
         .scrollIndicators(.hidden)
         .accessibilityIdentifier("homeProjects")
         .sheet(item: $selectedItem) { item in
@@ -122,13 +122,13 @@ struct ProjectsView: View {
             VStack(alignment: .leading, spacing: 4) {
                 if !embedded {
                     Text(L("Проекты"))
-                        .bauspiel(Bauspiel.Typography.display)
-                        .foregroundStyle(Bauspiel.Palette.ink)
+                        .wai(WAI.Typography.display)
+                        .foregroundStyle(WAI.Palette.ink)
                         .accessibilityAddTraits(.isHeader)
                 }
                 Text(L("Меняйте любой проект голосом или текстом — от плана до выкатки"))
-                    .bauspiel(Bauspiel.Typography.note)
-                    .foregroundStyle(Bauspiel.Palette.grey)
+                    .wai(WAI.Typography.small)
+                    .foregroundStyle(WAI.Palette.ink2)
             }
             Spacer(minLength: 8)
             Button {
@@ -138,10 +138,10 @@ struct ProjectsView: View {
                     ProgressView().controlSize(.small)
                 } else {
                     Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 14, weight: .bold))
+                        .font(.system(size: 14, weight: .medium))
                 }
             }
-            .buttonStyle(.bauspielIconBlock)
+            .buttonStyle(.waiIcon)
             .accessibilityLabel(L("Обновить проекты"))
             .accessibilityIdentifier("refreshProjects")
         }
@@ -150,10 +150,10 @@ struct ProjectsView: View {
     private var attentionSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
-                BauspielSign(kind: .needsYou, size: 15)
+                WAIStatusSign(kind: .needsYou, size: 15)
                 Text(L("Ждёт решения"))
-                    .bauspiel(Bauspiel.Typography.label)
-                    .foregroundStyle(Bauspiel.Palette.ink)
+                    .wai(WAI.Typography.rowTitle)
+                    .foregroundStyle(WAI.Palette.ink)
             }
             ForEach(pendingProposals, id: \.2.id) { home, app, proposal in
                 ProposalActionBlock(home: home, appName: app.name, proposal: proposal)
@@ -166,15 +166,15 @@ struct ProjectsView: View {
 
     private var controlsRow: some View {
         VStack(alignment: .leading, spacing: 10) {
-            BauspielSwitcher(
+            WAISegmentedControl(
                 options: Filter.allCases.map { ($0, $0.title) },
                 selection: $filter,
                 label: L("Фильтр проектов")
             )
             if projects.items.count > 4 || !search.isEmpty {
-                BauspielFieldBlock(focused: searchFocused) {
+                WAIField(focused: searchFocused, pill: true) {
                     Image(systemName: "magnifyingglass")
-                        .foregroundStyle(Bauspiel.Palette.grey)
+                        .foregroundStyle(WAI.Palette.ink3)
                     TextField(L("Найти проект или репозиторий"), text: $search)
                         .textFieldStyle(.plain)
                         .focused($searchFocused)
@@ -182,8 +182,8 @@ struct ProjectsView: View {
                     if !search.isEmpty {
                         Button { search = "" } label: {
                             Image(systemName: "xmark")
-                                .font(.system(size: 12, weight: .bold))
-                                .foregroundStyle(Bauspiel.Palette.grey)
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(WAI.Palette.ink3)
                         }
                         .buttonStyle(.plain)
                     }
@@ -193,17 +193,17 @@ struct ProjectsView: View {
     }
 
     private var emptyBlock: some View {
-        BauspielSurface(radius: Bauspiel.Radius.large) {
+        WAICard {
             VStack(alignment: .leading, spacing: 8) {
                 Text(projects.loaded ? L("Проекты пока не подключены") : L("Загружаем проекты…"))
-                    .bauspiel(Bauspiel.Typography.heading)
-                    .foregroundStyle(Bauspiel.Palette.ink)
+                    .wai(WAI.Typography.h3)
+                    .foregroundStyle(WAI.Palette.ink)
                 Text(L("Подключите GitHub App или добавьте проект в OpenStrudel Home — он появится здесь автоматически."))
-                    .bauspiel(Bauspiel.Typography.note)
-                    .foregroundStyle(Bauspiel.Palette.grey)
+                    .wai(WAI.Typography.small)
+                    .foregroundStyle(WAI.Palette.ink2)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(18)
+            .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
@@ -218,65 +218,66 @@ private struct ProjectCardRow: View {
     private var project: ProjectSummary { item.project }
 
     var body: some View {
-        BauspielSurface(radius: Bauspiel.Radius.large) {
-            VStack(alignment: .leading, spacing: 10) {
+        WAICard(stroke: project.needsAttention ? WAI.Palette.school : nil) {
+            VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .center, spacing: 10) {
                     statusSign
                     VStack(alignment: .leading, spacing: 2) {
                         Text(project.name)
-                            .bauspiel(Bauspiel.Typography.heading)
-                            .foregroundStyle(Bauspiel.Palette.ink)
+                            .wai(WAI.Typography.h3)
+                            .foregroundStyle(WAI.Palette.ink)
                             .lineLimit(1)
                         Text(showHome ? "\(project.repo) · \(item.homeName)" : project.repo)
-                            .bauspiel(Bauspiel.Typography.meta)
-                            .foregroundStyle(Bauspiel.Palette.grey)
+                            .wai(WAI.Typography.caption)
+                            .foregroundStyle(WAI.Palette.ink3)
                             .lineLimit(1)
                     }
                     Spacer(minLength: 8)
-                    Image(systemName: "chevron.forward")
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(Bauspiel.Palette.grey)
                 }
 
                 // Target chips
                 HStack(spacing: 6) {
                     ForEach(project.targets.prefix(4)) { target in
                         Text(target.badgeLabel)
-                            .bauspiel(Bauspiel.Typography.smallLabel)
-                            .foregroundStyle(Bauspiel.Palette.ink)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(Bauspiel.Palette.page, in: RoundedRectangle(cornerRadius: Bauspiel.Radius.block, style: .continuous))
+                            .wai(WAI.Typography.chip)
+                            .foregroundStyle(WAI.Palette.ink2)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4)
+                            .background(WAI.Palette.paper, in: Capsule())
                     }
                     if project.environments.devUrl != nil {
                         Text("DEV")
-                            .bauspiel(Bauspiel.Typography.smallLabel)
-                            .foregroundStyle(Bauspiel.Palette.blue)
+                            .wai(WAI.Typography.micro)
+                            .foregroundStyle(WAI.Palette.blue)
+                            .padding(.horizontal, 8).padding(.vertical, 3)
+                            .background(WAI.Palette.blueTint, in: Capsule())
                     }
                     if project.environments.prodUrl != nil {
                         Text("PROD")
-                            .bauspiel(Bauspiel.Typography.smallLabel)
-                            .foregroundStyle(Bauspiel.Palette.green)
+                            .wai(WAI.Typography.micro)
+                            .foregroundStyle(WAI.Palette.green)
+                            .padding(.horizontal, 8).padding(.vertical, 3)
+                            .background(WAI.Palette.greenTint, in: Capsule())
                     }
                 }
 
                 if let run = project.activeRun {
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: 8) {
                         HStack(spacing: 8) {
                             if run.isWaitingForShip {
-                                BauspielSign(kind: .needsYou, size: 12)
+                                WAIStatusSign(kind: .needsYou, size: 13)
                             } else {
-                                BauspielWritingDots(dot: 5)
+                                WAIWritingDots(dot: 5)
                             }
                             Text(run.localizedState)
-                                .bauspiel(Bauspiel.Typography.smallLabel)
-                                .foregroundStyle(run.isWaitingForShip ? Bauspiel.Palette.ink : Bauspiel.Palette.blue)
+                                .wai(WAI.Typography.chip)
+                                .foregroundStyle(run.isWaitingForShip ? WAI.Palette.schoolInk : WAI.Palette.blue)
                             Spacer(minLength: 4)
                             Text(run.provider.uppercased())
-                                .bauspiel(Bauspiel.Typography.meta)
-                                .foregroundStyle(Bauspiel.Palette.grey)
+                                .wai(WAI.Typography.caption)
+                                .foregroundStyle(WAI.Palette.ink3)
                         }
-                        BauspielProgressBlocks(
+                        WAIProgressBar(
                             fraction: run.progressFraction,
                             tone: run.isWaitingForShip ? .waiting : .working,
                             label: run.localizedState
@@ -286,35 +287,35 @@ private struct ProjectCardRow: View {
                 } else if let latest = project.recentRuns.first {
                     HStack(spacing: 6) {
                         Text(latest.localizedState)
-                            .bauspiel(Bauspiel.Typography.meta)
-                            .foregroundStyle(latest.state == "failed" ? Bauspiel.Palette.red : Bauspiel.Palette.grey)
+                            .wai(WAI.Typography.caption)
+                            .foregroundStyle(latest.state == "failed" ? WAI.Palette.red : WAI.Palette.ink2)
                         if let diff = latest.diffSummary {
                             Text("· " + diff)
-                                .bauspiel(Bauspiel.Typography.meta)
-                                .foregroundStyle(Bauspiel.Palette.grey)
+                                .wai(WAI.Typography.caption)
+                                .foregroundStyle(WAI.Palette.ink3)
                                 .lineLimit(1)
                         }
                     }
                 }
             }
-            .padding(16)
+            .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
     @ViewBuilder private var statusSign: some View {
         if project.needsAttention {
-            BauspielSign(kind: .needsYou, size: 16)
+            WAIStatusSign(kind: .needsYou, size: 16)
         } else if project.isRunning {
-            BauspielSign(kind: .working, size: 14)
+            WAIStatusSign(kind: .working, size: 12)
         } else if project.recentRuns.first?.state == "completed" || project.environments.prodUrl != nil {
-            BauspielSign(kind: .done, size: 14)
+            WAIStatusSign(kind: .done, size: 16)
         } else if project.recentRuns.first?.state == "failed" {
-            BauspielSign(kind: .failed, size: 14)
+            WAIStatusSign(kind: .failed, size: 16)
         } else {
-            RoundedRectangle(cornerRadius: Bauspiel.Radius.small, style: .continuous)
-                .fill(Bauspiel.Palette.ink)
-                .frame(width: 10, height: 10)
+            Circle()
+                .fill(WAI.Palette.ink)
+                .frame(width: 9, height: 9)
         }
     }
 }
@@ -322,8 +323,7 @@ private struct ProjectCardRow: View {
 private struct ProjectCardPressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .opacity(configuration.isPressed ? 0.88 : 1)
-            .modifier(BauspielFlatPress(pressed: configuration.isPressed))
+            .modifier(WAIPressMotion(pressed: configuration.isPressed))
     }
 }
 
@@ -339,42 +339,44 @@ private struct ProposalActionBlock: View {
     private var busy: Bool { projects.busyIDs.contains(proposal.id) }
 
     var body: some View {
-        BauspielSurface(radius: Bauspiel.Radius.large, fill: Bauspiel.Palette.soft, stroke: Bauspiel.Palette.yellowEdge) {
+        WAICard(stroke: WAI.Palette.school) {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 8) {
-                    BauspielSign(kind: .needsYou, size: 15)
+                    WAIStatusSign(kind: .needsYou, size: 16)
                     Text("\(appName) · v\(proposal.version)")
-                        .bauspiel(Bauspiel.Typography.heading)
-                        .foregroundStyle(Bauspiel.Palette.ink)
+                        .wai(WAI.Typography.h3)
+                        .foregroundStyle(WAI.Palette.ink)
                     Spacer()
                     Text(proposal.provider.uppercased())
-                        .bauspiel(Bauspiel.Typography.smallLabel)
-                        .foregroundStyle(Bauspiel.Palette.grey)
+                        .wai(WAI.Typography.micro)
+                        .foregroundStyle(WAI.Palette.schoolInk)
+                        .padding(.horizontal, 8).padding(.vertical, 3)
+                        .background(WAI.Palette.schoolTint, in: Capsule())
                 }
                 Text(proposal.goal)
-                    .bauspiel(Bauspiel.Typography.body)
-                    .foregroundStyle(Bauspiel.Palette.ink)
+                    .wai(WAI.Typography.body)
+                    .foregroundStyle(WAI.Palette.ink)
                     .fixedSize(horizontal: false, vertical: true)
                 Text("\(proposal.repo) · \(proposal.targets.joined(separator: ", "))")
-                    .bauspiel(Bauspiel.Typography.meta)
-                    .foregroundStyle(Bauspiel.Palette.grey)
-                HStack(spacing: Bauspiel.Size.buttonGap) {
+                    .wai(WAI.Typography.caption)
+                    .foregroundStyle(WAI.Palette.ink3)
+                HStack(spacing: WAI.Control.buttonGap) {
                     Button(L("Одобрить и собрать")) {
                         Task { await projects.decide(on: home, proposal: proposal, action: "approve", allHomes: library.teamHomes) }
                     }
-                    .buttonStyle(.bauspielInk)
+                    .buttonStyle(.waiPrimaryCompact)
                     .disabled(busy)
                     .accessibilityIdentifier("approveProposal-" + proposal.id)
 
                     Button(L("Отменить")) {
                         Task { await projects.decide(on: home, proposal: proposal, action: "cancel", allHomes: library.teamHomes) }
                     }
-                    .buttonStyle(.bauspielSoft)
+                    .buttonStyle(.waiQuietCompact)
                     .disabled(busy)
                     if busy { ProgressView().controlSize(.small) }
                 }
             }
-            .padding(16)
+            .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
@@ -391,46 +393,46 @@ private struct ShipActionBlock: View {
     private var busy: Bool { projects.busyIDs.contains(run.id) }
 
     var body: some View {
-        BauspielSurface(radius: Bauspiel.Radius.large, fill: Bauspiel.Palette.soft, stroke: Bauspiel.Palette.yellowEdge) {
+        WAICard(stroke: WAI.Palette.school) {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 8) {
-                    BauspielSign(kind: .needsYou, size: 15)
+                    WAIStatusSign(kind: .needsYou, size: 16)
                     Text(L("\(appName) готов к выкатке"))
-                        .bauspiel(Bauspiel.Typography.heading)
-                        .foregroundStyle(Bauspiel.Palette.ink)
+                        .wai(WAI.Typography.h3)
+                        .foregroundStyle(WAI.Palette.ink)
                 }
                 if let diff = run.diffSummary {
                     Text(diff)
-                        .bauspiel(Bauspiel.Typography.note)
-                        .foregroundStyle(Bauspiel.Palette.ink)
+                        .wai(WAI.Typography.small)
+                        .foregroundStyle(WAI.Palette.ink)
                 }
                 if let checks = run.checksOutput, !checks.isEmpty {
                     Text(checks)
-                        .bauspiel(Bauspiel.Typography.meta)
-                        .foregroundStyle(Bauspiel.Palette.grey)
+                        .wai(WAI.Typography.caption)
+                        .foregroundStyle(WAI.Palette.ink2)
                         .lineLimit(3)
                 }
-                BauspielProgressBlocks(fraction: run.progressFraction, tone: .waiting, label: run.localizedState)
-                HStack(spacing: Bauspiel.Size.buttonGap) {
+                WAIProgressBar(fraction: run.progressFraction, tone: .waiting, label: run.localizedState)
+                HStack(spacing: WAI.Control.buttonGap) {
                     Button(L("Выкатить в прод")) {
                         Task { await projects.ship(on: home, run: run, allHomes: library.teamHomes) }
                     }
-                    .buttonStyle(.bauspielInk)
+                    .buttonStyle(.waiPrimaryCompact)
                     .disabled(busy)
                     .accessibilityIdentifier("shipRun-" + run.id)
 
                     if let raw = run.previewUrl, let url = URL(string: raw) {
                         Button(L("Preview")) { openURL(url) }
-                            .buttonStyle(.bauspielSoft)
+                            .buttonStyle(.waiSecondaryCompact)
                     }
                     if let raw = run.pullUrl, let url = URL(string: raw) {
                         Button("PR") { openURL(url) }
-                            .buttonStyle(.bauspielSoft)
+                            .buttonStyle(.waiQuietCompact)
                     }
                     if busy { ProgressView().controlSize(.small) }
                 }
             }
-            .padding(16)
+            .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
@@ -472,8 +474,8 @@ struct ProjectDetailView: View {
                         if !project.pendingProposals.isEmpty {
                             VStack(alignment: .leading, spacing: 10) {
                                 Text(L("Ожидают одобрения"))
-                                    .bauspiel(Bauspiel.Typography.label)
-                                    .foregroundStyle(Bauspiel.Palette.ink)
+                                    .wai(WAI.Typography.rowTitle)
+                                    .foregroundStyle(WAI.Palette.ink)
                                 ForEach(project.pendingProposals) { proposal in
                                     ProposalActionBlock(home: home, appName: project.name, proposal: proposal)
                                 }
@@ -482,8 +484,8 @@ struct ProjectDetailView: View {
                         if !project.recentRuns.isEmpty {
                             VStack(alignment: .leading, spacing: 12) {
                                 Text(L("Сборки и выкатки"))
-                                    .bauspiel(Bauspiel.Typography.label)
-                                    .foregroundStyle(Bauspiel.Palette.ink)
+                                    .wai(WAI.Typography.rowTitle)
+                                    .foregroundStyle(WAI.Palette.ink)
                                 ForEach(project.recentRuns) { run in
                                     ProjectRunCard(home: home, run: run) { rollbackTarget = run }
                                 }
@@ -497,7 +499,7 @@ struct ProjectDetailView: View {
                     ProgressView().padding(40)
                 }
             }
-            .background(Bauspiel.Palette.page)
+            .background(WAI.Palette.canvas)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(L("Готово")) { dismiss() }
@@ -543,11 +545,11 @@ struct ProjectDetailView: View {
     private func projectHeader(_ project: ProjectSummary) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(project.name)
-                .bauspiel(Bauspiel.Typography.display)
-                .foregroundStyle(Bauspiel.Palette.ink)
+                .wai(WAI.Typography.display)
+                .foregroundStyle(WAI.Palette.ink)
             Text("\(project.repo) · \(project.defaultBranch)")
-                .bauspiel(Bauspiel.Typography.meta)
-                .foregroundStyle(Bauspiel.Palette.grey)
+                .wai(WAI.Typography.caption)
+                .foregroundStyle(WAI.Palette.ink3)
             if project.environments.devUrl != nil || project.environments.prodUrl != nil || onDiscuss != nil {
                 HStack(spacing: 8) {
                     if let onDiscuss {
@@ -556,30 +558,30 @@ struct ProjectDetailView: View {
                             onDiscuss()
                         } label: {
                             HStack(spacing: 6) {
-                                Image(systemName: "bubble.left.fill").font(.system(size: 11, weight: .bold))
+                                Image(systemName: "bubble.left.fill").font(.system(size: 11, weight: .medium))
                                 Text(L("Обсудить в чате"))
                             }
                         }
-                        .buttonStyle(.bauspielInk)
+                        .buttonStyle(.waiPrimaryCompact)
                         .accessibilityIdentifier("discussProjectInChat")
                     }
                     if let dev = project.environments.devUrl, let url = URL(string: dev) {
                         Button { openURL(url) } label: {
                             HStack(spacing: 6) {
-                                BauspielSign(kind: .working, size: 10)
+                                WAIStatusSign(kind: .working, size: 9)
                                 Text("Dev Preview")
                             }
                         }
-                        .buttonStyle(.bauspielSoft)
+                        .buttonStyle(.waiSecondaryCompact)
                     }
                     if let prod = project.environments.prodUrl, let url = URL(string: prod) {
                         Button { openURL(url) } label: {
                             HStack(spacing: 6) {
-                                BauspielSign(kind: .done, size: 10)
+                                WAIStatusSign(kind: .done, size: 12)
                                 Text("Production")
                             }
                         }
-                        .buttonStyle(.bauspielSoft)
+                        .buttonStyle(.waiSecondaryCompact)
                     }
                 }
             }
@@ -587,22 +589,22 @@ struct ProjectDetailView: View {
     }
 
     private func changeComposer(_ project: ProjectSummary) -> some View {
-        BauspielSurface(radius: Bauspiel.Radius.large) {
+        WAICard {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(alignment: .center, spacing: 12) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(L("Что изменить?"))
-                            .bauspiel(Bauspiel.Typography.heading)
-                            .foregroundStyle(Bauspiel.Palette.ink)
+                            .wai(WAI.Typography.h3)
+                            .foregroundStyle(WAI.Palette.ink)
                         Text(L("Продиктуйте голосом или напишите задачу"))
-                            .bauspiel(Bauspiel.Typography.meta)
-                            .foregroundStyle(Bauspiel.Palette.grey)
+                            .wai(WAI.Typography.caption)
+                            .foregroundStyle(WAI.Palette.ink2)
                     }
                     Spacer()
                     if voice.phase == .recording {
-                        BauspielVoiceSkyline(levels: voice.levels, live: true)
+                        WAIVoiceBars(levels: voice.levels, live: true)
                     }
-                    BauspielRecordButton(recording: voice.phase == .recording, diameter: 44) {
+                    WAIRecordButton(recording: voice.phase == .recording, diameter: 44) {
                         if voice.phase == .recording {
                             voice.finish(send: false)
                         } else {
@@ -614,11 +616,11 @@ struct ProjectDetailView: View {
 
                 if !voice.detail.isEmpty {
                     Text(L10n.serviceText(voice.detail))
-                        .bauspiel(Bauspiel.Typography.meta)
-                        .foregroundStyle(Bauspiel.Palette.blue)
+                        .wai(WAI.Typography.caption)
+                        .foregroundStyle(WAI.Palette.blue)
                 }
 
-                BauspielFieldBlock(focused: goalFocused) {
+                WAIField(focused: goalFocused) {
                     TextField(L("Например: добавь тёмную тему в карточку и обнови сборку"), text: $goal, axis: .vertical)
                         .textFieldStyle(.plain)
                         .lineLimit(2...6)
@@ -629,9 +631,9 @@ struct ProjectDetailView: View {
                 // Target selection
                 if !project.targets.isEmpty {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(L("Куда доставить"))
-                            .bauspiel(Bauspiel.Typography.smallLabel)
-                            .foregroundStyle(Bauspiel.Palette.grey)
+                        Text(L("Куда доставить").uppercased())
+                            .wai(WAI.Typography.eyebrow)
+                            .foregroundStyle(WAI.Palette.ink3)
                         ScrollView(.horizontal) {
                             HStack(spacing: 8) {
                                 ForEach(project.targets) { target in
@@ -641,14 +643,14 @@ struct ProjectDetailView: View {
                                         else { selectedTargets.insert(target.name) }
                                     } label: {
                                         HStack(spacing: 6) {
-                                            if on { Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)) }
-                                            Text("\(target.name) · \(target.badgeLabel)")
-                                                .bauspiel(Bauspiel.Typography.smallLabel)
+                                            if on { Image(systemName: "checkmark").font(.system(size: 11, weight: .semibold)) }
+                                            Text(target.targetLabel)
+                                                .wai(WAI.Typography.chip)
                                         }
-                                        .foregroundStyle(on ? Bauspiel.Palette.onInk : Bauspiel.Palette.ink)
-                                        .padding(.horizontal, 12)
+                                        .foregroundStyle(on ? WAI.Palette.onDark : WAI.Palette.ink2)
+                                        .padding(.horizontal, 14)
                                         .frame(minHeight: 34)
-                                        .background(on ? Bauspiel.Palette.ink : Bauspiel.Palette.page, in: RoundedRectangle(cornerRadius: Bauspiel.Radius.block, style: .continuous))
+                                        .background(on ? WAI.Palette.ink : WAI.Palette.paper, in: Capsule())
                                     }
                                     .buttonStyle(.plain)
                                 }
@@ -660,7 +662,7 @@ struct ProjectDetailView: View {
 
                 // Engine switcher
                 if project.allowedProviders.count > 1 {
-                    BauspielSwitcher(
+                    WAISegmentedControl(
                         options: project.allowedProviders.map { ($0, $0 == "claude" ? "Claude Code" : "Codex") },
                         selection: $provider,
                         label: L("Движок разработки")
@@ -669,18 +671,18 @@ struct ProjectDetailView: View {
 
                 if let submitError {
                     Text(UserFacingError.text(submitError))
-                        .bauspiel(Bauspiel.Typography.meta)
-                        .foregroundStyle(Bauspiel.Palette.red)
+                        .wai(WAI.Typography.caption)
+                        .foregroundStyle(WAI.Palette.red)
                 }
 
                 Button(submitting ? L("Готовим план…") : L("Предложить план")) {
                     submitProposal(project)
                 }
-                .buttonStyle(.bauspielInkWide)
+                .buttonStyle(.waiPrimaryWide)
                 .disabled(submitting || goal.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 .accessibilityIdentifier("submitProjectProposal")
             }
-            .padding(16)
+            .padding(20)
         }
     }
 
@@ -717,7 +719,7 @@ struct ProjectDetailView: View {
         voice.useRecognizer { file in
             if home.health?.speechVersion == 1 {
                 let settings: SpeechSettings = try await home.management("/v1/settings/speech" + query)
-                if settings.provider == "elevenlabs" { return try await home.transcribeRecording(file, query: query) }
+                if settings.usesHomeDictation { return try await home.transcribeRecording(file, query: query) }
             }
             return try await ParakeetTranscriber.shared.transcribe(file: file)
         }
@@ -728,9 +730,9 @@ struct ProjectDetailView: View {
         do {
             if home.health?.speechVersion == 1 {
                 let settings: SpeechSettings = try await home.management("/v1/settings/speech" + query)
-                if settings.provider == "elevenlabs" {
-                    guard settings.connected else { showDictation = true; return }
-                    voice.useRecognizer({ file in try await home.transcribeRecording(file, query: query) }, detail: L("Распознаём в ElevenLabs…"))
+                if settings.usesHomeDictation {
+                    guard settings.canDictate else { showDictation = true; return }
+                    voice.useRecognizer({ file in try await home.transcribeRecording(file, query: query) }, detail: settings.recordingStatus)
                     voice.start()
                     return
                 }
@@ -759,7 +761,7 @@ private struct ProjectRunCard: View {
     let onRollback: () -> Void
     @State private var expanded = false
 
-    private var tone: BauspielProgressBlocks.Tone {
+    private var tone: WAIProgressBar.Tone {
         switch run.state {
         case "awaiting_ship": return .waiting
         case "completed": return .done
@@ -770,38 +772,40 @@ private struct ProjectRunCard: View {
     }
 
     var body: some View {
-        BauspielSurface(radius: Bauspiel.Radius.large) {
+        WAICard {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 8) {
                     switch run.state {
-                    case "awaiting_ship": BauspielSign(kind: .needsYou, size: 14)
-                    case "completed": BauspielSign(kind: .done, size: 14)
-                    case "failed": BauspielSign(kind: .failed, size: 14)
-                    case "rolled_back": BauspielSign(kind: .needsYou, size: 14)
-                    default: BauspielWritingDots(dot: 5)
+                    case "awaiting_ship": WAIStatusSign(kind: .needsYou, size: 15)
+                    case "completed": WAIStatusSign(kind: .done, size: 15)
+                    case "failed": WAIStatusSign(kind: .failed, size: 15)
+                    case "rolled_back": WAIStatusSign(kind: .needsYou, size: 15)
+                    default: WAIWritingDots(dot: 5)
                     }
                     Text(run.localizedState)
-                        .bauspiel(Bauspiel.Typography.label)
-                        .foregroundStyle(Bauspiel.Palette.ink)
+                        .wai(WAI.Typography.rowTitle)
+                        .foregroundStyle(WAI.Palette.ink)
                     Spacer()
                     Text("\(run.provider.uppercased()) · \(run.targets.joined(separator: ", "))")
-                        .bauspiel(Bauspiel.Typography.meta)
-                        .foregroundStyle(Bauspiel.Palette.grey)
+                        .wai(WAI.Typography.caption)
+                        .foregroundStyle(WAI.Palette.ink3)
                 }
 
-                BauspielProgressBlocks(fraction: run.progressFraction, tone: tone, label: run.localizedState)
+                if run.isActive {
+                    WAIProgressBar(fraction: run.progressFraction, tone: tone, label: run.localizedState)
+                }
 
-                if !run.detail.isEmpty {
-                    Text(run.detail)
-                        .bauspiel(Bauspiel.Typography.note)
-                        .foregroundStyle(Bauspiel.Palette.ink2)
+                if !run.summary.isEmpty {
+                    Text(run.summary)
+                        .wai(WAI.Typography.small)
+                        .foregroundStyle(WAI.Palette.ink2)
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
                 if let diff = run.diffSummary {
                     Text(diff)
-                        .bauspiel(Bauspiel.Typography.meta)
-                        .foregroundStyle(Bauspiel.Palette.grey)
+                        .wai(WAI.Typography.caption)
+                        .foregroundStyle(WAI.Palette.ink3)
                 }
 
                 // Links & actions
@@ -810,21 +814,21 @@ private struct ProjectRunCard: View {
                         Button(L("Выкатить в прод")) {
                             Task { await projects.ship(on: home, run: run, allHomes: library.teamHomes) }
                         }
-                        .buttonStyle(.bauspielInk)
+                        .buttonStyle(.waiPrimaryCompact)
                         .disabled(projects.busyIDs.contains(run.id))
                     }
                     if let raw = run.previewUrl, let url = URL(string: raw) {
-                        Button("Preview") { openURL(url) }.buttonStyle(.bauspielSoft)
+                        Button("Preview") { openURL(url) }.buttonStyle(.waiSecondaryCompact)
                     }
                     if let raw = run.prodUrl, let url = URL(string: raw) {
-                        Button("Prod") { openURL(url) }.buttonStyle(.bauspielSoft)
+                        Button("Prod") { openURL(url) }.buttonStyle(.waiSecondaryCompact)
                     }
                     if let raw = run.pullUrl, let url = URL(string: raw) {
-                        Button("PR #\(run.pullNumber ?? 0)") { openURL(url) }.buttonStyle(.bauspielSoft)
+                        Button("PR #\(run.pullNumber ?? 0)") { openURL(url) }.buttonStyle(.waiQuietCompact)
                     }
                     if run.canRollback {
                         Button(L("Откатить"), action: onRollback)
-                            .buttonStyle(.bauspielQuiet)
+                            .buttonStyle(.waiQuietCompact)
                             .disabled(projects.busyIDs.contains(run.id))
                     }
                 }
@@ -833,49 +837,52 @@ private struct ProjectRunCard: View {
                     ForEach(run.artifacts) { artifact in
                         if let url = URL(string: artifact.url) {
                             InkLink(artifact.name, destination: url)
-                                .bauspiel(Bauspiel.Typography.meta)
+                                .wai(WAI.Typography.caption)
                         }
                     }
                 }
 
-                if !run.events.isEmpty || !run.filesChanged.isEmpty || (run.checksOutput?.isEmpty == false) {
+                if run.detail != run.summary || !run.events.isEmpty || !run.filesChanged.isEmpty || (run.checksOutput?.isEmpty == false) {
                     Button {
-                        withAnimation(Bauspiel.Motion.quick) { expanded.toggle() }
+                        withAnimation(WAI.Motion.dur1) { expanded.toggle() }
                     } label: {
                         HStack(spacing: 6) {
                             Text(expanded ? L("Скрыть детали") : L("Показать журнал и проверки"))
                             Image(systemName: expanded ? "chevron.up" : "chevron.down")
-                                .font(.system(size: 11, weight: .bold))
+                                .font(.system(size: 11, weight: .medium))
                         }
-                        .bauspiel(Bauspiel.Typography.smallLabel)
-                        .foregroundStyle(Bauspiel.Palette.grey)
+                        .wai(WAI.Typography.chip)
+                        .foregroundStyle(WAI.Palette.ink2)
                     }
                     .buttonStyle(.plain)
 
                     if expanded {
                         VStack(alignment: .leading, spacing: 8) {
+                            if run.detail != run.summary {
+                                Text(run.detail).font(AppTypography.code).textSelection(.enabled)
+                            }
                             if !run.filesChanged.isEmpty {
                                 Text(L("Файлы: ") + run.filesChanged.joined(separator: ", "))
-                                    .bauspiel(Bauspiel.Typography.meta)
-                                    .foregroundStyle(Bauspiel.Palette.grey)
+                                    .wai(WAI.Typography.caption)
+                                    .foregroundStyle(WAI.Palette.ink3)
                             }
                             if let checks = run.checksOutput, !checks.isEmpty {
                                 Text(checks)
                                     .font(AppTypography.code)
-                                    .foregroundStyle(Bauspiel.Palette.ink2)
-                                    .padding(10)
+                                    .foregroundStyle(WAI.Palette.ink2)
+                                    .padding(12)
                                     .frame(maxWidth: .infinity, alignment: .leading)
-                                    .background(Bauspiel.Palette.page, in: RoundedRectangle(cornerRadius: Bauspiel.Radius.block, style: .continuous))
+                                    .background(WAI.Palette.paper, in: RoundedRectangle(cornerRadius: WAI.Radius.m, style: .continuous))
                             }
                             ForEach(run.events) { event in
                                 HStack(alignment: .top, spacing: 8) {
                                     Text(event.phase)
-                                        .bauspiel(Bauspiel.Typography.smallLabel)
-                                        .foregroundStyle(Bauspiel.Palette.ink)
+                                        .wai(WAI.Typography.chip)
+                                        .foregroundStyle(WAI.Palette.ink)
                                         .frame(width: 90, alignment: .leading)
                                     Text(event.message)
-                                        .bauspiel(Bauspiel.Typography.meta)
-                                        .foregroundStyle(Bauspiel.Palette.grey)
+                                        .wai(WAI.Typography.caption)
+                                        .foregroundStyle(WAI.Palette.ink2)
                                         .fixedSize(horizontal: false, vertical: true)
                                 }
                             }
@@ -884,7 +891,7 @@ private struct ProjectRunCard: View {
                     }
                 }
             }
-            .padding(16)
+            .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
     }

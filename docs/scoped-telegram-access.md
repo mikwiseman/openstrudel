@@ -92,7 +92,7 @@ current mentor assignment. Family endpoints must never return private drafts,
 preview bearer URLs, financial data or internal review notes, even for owners.
 Use restricted transport credentials, not an owner's corporate credential.
 
-Protected turns use a fresh, isolated Codex 0.156.1 execution context with a
+Protected turns use a fresh, isolated Codex execution context with a
 read-only workspace, no command network, no shell, apps, plugins, shared
 memories, ordinary native Home tools or provider fallback. Only policy-listed
 MCP tools are proxied by the server, with verified Telegram identity and a
@@ -101,7 +101,7 @@ configuration or tool arguments. The model cannot administer Home, create
 Home schedules or send to another chat through this route.
 
 A protected turn answers one bounded question with a few business tool calls.
-Unless the owner chose a model for that chat, it runs the device's model and
+Unless the owner chose a model for that chat or a separate [chat default](ai-providers.md#behaviour), it runs the device's model and
 reasoning level at Fast speed where the model offers it (`models.restricted`,
 default `{"reasoningEffort":null,"fast":true}`). The device owner changes it with
 `POST /v1/settings/models` and `restricted: {reasoningEffort, fast}`: a level

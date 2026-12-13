@@ -660,6 +660,23 @@ describe("a failed edition says so in the chat it was meant for", () => {
     expect(sent).toEqual([]);
   });
 
+  it("keeps routine schedule answers out of an alerts-only reader group", async () => {
+    const { publishStory } = await import("../src/news.js");
+    const { scheduler, sent, owner, run, store, team } = failing(() => "Routine news roundup");
+    store.setSetting("news.telegramMode", "alerts_only");
+    publishStory(store, team.id, {
+      storyId: "demo-story", edition: null, rank: null, section: "Модели", status: "Вышло",
+      title: "Пример новости", summary: "Короткое содержание.", body: "Полный текст.",
+      view: null, check: null, verification: "Проверено.", eventAt: null, change: null,
+      sources: [{ title: "Блог", url: "https://example.com/post", role: "Первоисточник", publishedAt: null }],
+      telegram: null, image: null, numbers: null, topics: null,
+    });
+    scheduler.save({ conversationId: team.id, name: "WAI News · свежие события", prompt: "Радар", cron: "5 * * * *", timezone: "Europe/Moscow", delivery: "telegram", telegramChatId: "-100" }, saved);
+    await run("2026-09-27T06:05:01Z");
+    expect(sent).toEqual([]);
+    expect(owner).toHaveLength(0);
+  });
+
   it("keeps News reader groups free of failure cards while notifying the owner privately", async () => {
     const { publishStory } = await import("../src/news.js");
     const { scheduler, sent, owner, run, store, team } = failing(() => "FAILED: источник недоступен");
