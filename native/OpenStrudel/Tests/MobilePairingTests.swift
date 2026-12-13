@@ -2,6 +2,24 @@ import Foundation
 import Testing
 
 struct MobilePairingTests {
+    @Test func emailSignInResumesOnlyTheUnexpiredRequestAndNeverSavesTheDigits() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        var pending = PendingEmailSignIn(address: "me@example.com", requestedAt: now)
+        let retry = try #require(PendingEmailSignIn.restore(pending.encoded, now: now.addingTimeInterval(3)))
+        #expect(retry.attempt == pending.attempt)
+        #expect(retry.challenge == nil)
+        #expect(PendingEmailSignIn.restore(pending.encoded, now: now.addingTimeInterval(-120)) == nil)
+        pending.challenge = String(repeating: "d", count: 64)
+        let resumed = try #require(PendingEmailSignIn.restore(pending.encoded, now: now.addingTimeInterval(95)))
+        #expect(resumed.address == pending.address && resumed.challenge == pending.challenge)
+        #expect(resumed.canResend(at: now.addingTimeInterval(30)) == false)
+        #expect(resumed.canResend(at: now.addingTimeInterval(62)))
+        #expect(PendingEmailSignIn.restore(pending.encoded, now: now.addingTimeInterval(600)) == nil)
+        #expect(PendingEmailSignIn.restore("invalid data", now: now) == nil)
+        let fields = try #require(JSONSerialization.jsonObject(with: Data(pending.encoded.utf8)) as? [String: Any])
+        #expect(Set(fields.keys) == ["attempt", "address", "challenge", "requestedAt"])
+    }
+
     private let key = String(repeating: "a", count: 64)
     private let pin = String(repeating: "b", count: 64)
 

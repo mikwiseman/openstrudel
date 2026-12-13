@@ -1,5 +1,5 @@
 import { request } from "node:https";
-import { createHash, createPrivateKey, randomBytes, randomInt, sign, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, createPrivateKey, randomBytes, randomInt, sign, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { pathToFileURL } from "node:url";
@@ -46,6 +46,7 @@ function lookup(home, privateKey, address, time) {
 // An address can only get links for Homes where it has access. A successful verification consumes the code.
 export function createSignIn({ email, homes, privateKey }, send, now = Date.now) {
   const pending = new Map(), sent = new Map();
+  const requestKey = randomBytes(32);
   let requests = [];
   function issue(address, challenge, allowed, time) {
     if (!allowed.length) return;
@@ -61,9 +62,15 @@ export function createSignIn({ email, homes, privateKey }, send, now = Date.now)
     });
   }
   return {
-    start(value) {
+    start(value, attempt) {
       const address = value.trim().toLowerCase();
-      const challenge = random(), time = now();
+      // Retrying a lost response must resume the same challenge, even for an unknown address.
+      // The client cannot choose the challenge. A fresh request on another phone stays independent.
+      const time = now();
+      const challenge = typeof attempt === "string" && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(attempt)
+        ? createHmac("sha256",requestKey).update(JSON.stringify([address,attempt])).digest("hex")
+        : random();
+      if (pending.get(challenge)?.expires > time) return challenge;
       if (address === email) issue(address,challenge,homes,time);
       else if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) {
         requests = requests.filter(t => t > time - 60_000);
@@ -121,7 +128,7 @@ export function signInServer(auth) {
       const input = JSON.parse(body);
       if (req.url === "/start") {
         if (typeof input?.email !== "string" || input.email.length > 254) return reply(400, {});
-        return reply(202, { challenge: auth.start(input.email) });
+        return reply(202, { challenge: auth.start(input.email, input.attempt) });
       }
       const homes = auth.verify(input?.challenge, input?.code);
       return homes ? reply(200, { homes }) : reply(401, {});

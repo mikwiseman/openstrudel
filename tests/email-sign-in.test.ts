@@ -1,4 +1,4 @@
-import { generateKeyPairSync } from "node:crypto";
+import { generateKeyPairSync, randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { request } from "node:https";
 import { tmpdir } from "node:os";
@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { expect, it, vi } from "vitest";
 import { MobileAccess } from "../src/mobile.js";
 import { Store } from "../src/store.js";
-import { createSignIn } from "../services/sign-in/server.mjs";
+import { createSignIn, signInServer } from "../services/sign-in/server.mjs";
 
 const { publicKey, privateKey } = generateKeyPairSync("ed25519");
 const signer = publicKey.export({ type: "spki", format: "der" }).toString("base64");
@@ -52,6 +52,38 @@ it("limits sends, attempts and expiry, including resends from another device", (
   expect(auth.verify(third, send.mock.calls[2]![1])).toBeNull();
   for (let i = 0; i < 15; i++) { pass(61_000); auth.start(email); }
   expect(send.mock.calls.length).toBeLessThanOrEqual(10);
+});
+
+it("recovers a lost start response only for the same attempt and address, without resending or resetting guesses", async () => {
+  const { auth, send, pass } = setup();
+  const server = signInServer(auth);
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("Missing test port");
+  const attempt = randomUUID();
+  async function start(mail: string, id = attempt) {
+    const response = await fetch("http://127.0.0.1:" + (address as { port: number }).port + "/start", {
+      method:"POST", headers:{"content-type":"application/json"}, body: JSON.stringify({email:mail, attempt:id}),
+    });
+    expect(response.status).toBe(202);
+    return (await response.json() as {challenge:string}).challenge;
+  }
+  try {
+    const first = await start(email);
+    const code = send.mock.calls[0]![1];
+    expect(await start(email.toUpperCase())).toBe(first);
+    const unknown = await start("nobody@example.com");
+    expect(await start("nobody@example.com")).toBe(unknown);
+    expect(unknown).not.toBe(first);
+    expect(auth.verify(await start(email, randomUUID()), code)).toBeNull();
+    for (let n = 0; n < 5; n++) expect(auth.verify(await start(email), "not-a-code")).toBeNull();
+    pass(65_000);
+    expect(auth.verify(await start(email), code)).toBeNull();
+    expect(send).toHaveBeenCalledTimes(1);
+    const fresh = await start(email, randomUUID());
+    expect(auth.verify(await start(email), send.mock.calls[1]![1])).toBeNull();
+    expect(auth.verify(fresh, send.mock.calls[1]![1])).toHaveLength(1);
+  } finally { server.close(); }
 });
 
 it("discards undelivered codes", async () => {

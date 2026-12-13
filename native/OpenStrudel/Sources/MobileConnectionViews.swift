@@ -335,8 +335,9 @@ struct EmailSignInView: View {
     @State private var email = ""
     @State private var code = ""
     @State private var challenge: String?
-    @State private var retryAt = Date.distantPast
-    @State private var lastRequest: (address: String, challenge: String)?
+    @State private var lastRequest: PendingEmailSignIn?
+    @State private var resumed = false
+    @State private var connectingHomes: [String: HomeClient] = [:]
     @State private var busy = false
     @State private var problem: String?
     @State private var enteringLink = false
@@ -409,10 +410,10 @@ struct EmailSignInView: View {
                     if challenge != nil {
                         Button(L("Change email")) { reset() }.secondaryAction()
                         TimelineView(.periodic(from: .now, by: 1)) { tick in
-                            if tick.date >= retryAt {
-                                Button(L("Send another code")) { reset(); submit() }.secondaryAction()
+                            if lastRequest?.canResend(at: tick.date) != false {
+                                Button(L("Send another code")) { reset(); lastRequest = nil; submit() }.secondaryAction()
                             } else if remaining.isEmpty {
-                                let seconds = Int(ceil(retryAt.timeIntervalSince(tick.date)))
+                                let seconds = Int(ceil((lastRequest?.retryAt ?? tick.date).timeIntervalSince(tick.date)))
                                 Text(L("Resend in \(seconds)s"))
                                     .wai(WAI.Typography.caption).foregroundStyle(WAI.Palette.ink2).monospacedDigit()
                             }
@@ -428,19 +429,29 @@ struct EmailSignInView: View {
         .sheet(isPresented: $enteringLink, onDismiss: {
             if let invitation { library.invitation = invitation; self.invitation = nil }
         }) { ConnectionInvitationView { invitation = $0 } }
+        .onAppear {
+            guard !resumed else { return }
+            resumed = true
+            guard let request = PendingEmailSignIn.resume() else { return }
+            lastRequest = request
+            email = request.address
+            challenge = request.challenge
+            focused = true
+        }
         .onChange(of: library.visibleClients.map(\.isConfigured)) { _, configured in
-            if !busy && configured.contains(true) { library.showingEmailSignIn = false }
+            if !busy && configured.contains(true) { PendingEmailSignIn.clear(); library.showingEmailSignIn = false }
         }
         .overlay(alignment: .topLeading) {
             if !busy && library.visibleClients.contains(where: { $0.isConfigured && !$0.connectionNeedsPairing }) {
-                Button { library.showingEmailSignIn = false } label: { Image(systemName: "xmark") }
+                Button { PendingEmailSignIn.clear(); library.showingEmailSignIn = false } label: { Image(systemName: "xmark") }
                     .buttonStyle(.waiIcon).accessibilityLabel(L("Закрыть")).padding(OnboardingLayout.margin)
             }
         }
     }
 
     private func reset() {
-        challenge = nil; code = ""; remaining = []; problem = nil
+        PendingEmailSignIn.clear()
+        challenge = nil; code = ""; remaining = []; connectingHomes = [:]; problem = nil
     }
 
     private func submit() {
@@ -453,19 +464,27 @@ struct EmailSignInView: View {
                 if let challenge {
                     let access: EmailSignIn.Access = try await EmailSignIn.post("verify", ["challenge": challenge, "code": code])
                     guard !access.homes.isEmpty else { throw HomeClientError.invalidResponse }
+                    PendingEmailSignIn.clear()
                     lastRequest = nil
                     remaining = access.homes
                     code = ""
                     await connect()
                 } else {
-                    if let lastRequest, lastRequest.address == address, retryAt > .now {
-                        challenge = lastRequest.challenge
-                    } else {
-                        let result: EmailSignIn.Challenge = try await EmailSignIn.post("start", ["email": address])
-                        lastRequest = (address, result.challenge)
-                        challenge = result.challenge
-                        retryAt = Date.now.addingTimeInterval(61)
+                    var request = PendingEmailSignIn(address: address, requestedAt: .now)
+                    if let lastRequest, lastRequest.address == address, !lastRequest.canResend(at: .now) {
+                        request = lastRequest
                     }
+                    lastRequest = request
+                    request.save()
+                    if request.challenge == nil {
+                        let result: EmailSignIn.Challenge = try await EmailSignIn.post("start", [
+                            "email": address, "attempt": request.attempt.uuidString
+                        ])
+                        request.challenge = result.challenge
+                        request.save()
+                        lastRequest = request
+                    }
+                    challenge = request.challenge
                     busy = false
                     await Task.yield()
                     focused = true
@@ -483,12 +502,15 @@ struct EmailSignInView: View {
         var failed: [EmailSignIn.Ticket] = []
         for (index, ticket) in remaining.enumerated() {
             guard let pairing = try? MacPairing(url: ticket.url) else { failed.append(ticket); continue }
-            let target = index == 0 && library.clients.count == 1 && library.active.savedBaseURL.isEmpty
-                ? library.active : library.connection(for: pairing)
+            // Retry with the same connection ID. Its saved pair-attempt ID recovers a lost reply.
+            let target = connectingHomes[pairing.baseURL] ?? (index == 0 && library.clients.count == 1 && library.active.savedBaseURL.isEmpty
+                ? library.active : library.connection(for: pairing))
             if target.isConfigured && target.hasToken && !target.connectionNeedsPairing { continue }
+            connectingHomes[pairing.baseURL] = target
             guard await target.connectToMac(pairing, emailProof: ticket.proof) else {
                 failed.append(ticket); continue
             }
+            connectingHomes[pairing.baseURL] = nil
             let needsPrimary = !library.active.isConfigured || library.active.connectionNeedsPairing
             library.add(target, select: needsPrimary)
         }
