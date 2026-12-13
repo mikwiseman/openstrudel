@@ -79,8 +79,11 @@ struct NeedCard: Identifiable, Equatable {
     var waitsFor: [String]?
     var decision: Decision?
 
-    /// Words that leave are read before they leave: such a card is answered on its page, never from the home.
-    var readsFirst: Bool { draft != nil }
+    /// Keep outgoing actions and decisions that need context on the full page, regardless of button order.
+    var readsFirst: Bool {
+        kind == .send || draft != nil || actions.contains { $0.id == Self.send }
+            || (kind == .answer && (actions.count > 2 || !details.isEmpty))
+    }
 
     /// The Home's own choices for words that leave: send them, or keep them as a draft.
     static let send = "send", keep = "draft"

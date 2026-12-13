@@ -191,7 +191,7 @@ private struct ShareSelection: View {
 /// Read-only sessions have no general Home API. Their data lives only in this view.
 struct SharedHomeView: View {
     private struct Feed: Decodable {
-        struct Project: Decodable, Identifiable { let id, name: String; let state: String? }
+        struct Project: Decodable, Identifiable { let id, name: String; let state, updatedAt: String? }
         struct Story: Decodable, Identifiable { let id, title, summary, body, section: String }
         let projects: [Project]
         let stories: [Story]
@@ -205,34 +205,68 @@ struct SharedHomeView: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                if let feed {
-                    if !feed.projects.isEmpty {
-                        Section(L("Project status")) {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 22) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Label(L("Read only"), systemImage: "eye")
+                            .wai(WAI.Typography.chip).foregroundStyle(WAI.Palette.ink2)
+                        Text(client.displayName).wai(WAI.Typography.display).accessibilityAddTraits(.isHeader)
+                    }
+                    if let feed {
+                        if feed.projects.isEmpty && feed.stories.isEmpty {
+                            Text(L("No shared updates yet")).wai(WAI.Typography.body)
+                        }
+                        if !feed.projects.isEmpty {
+                            Text(L("Project status")).wai(WAI.Typography.h3).accessibilityAddTraits(.isHeader)
                             ForEach(feed.projects) { project in
-                                LabeledContent(project.name, value: project.state?.replacingOccurrences(of: "_", with: " ") ?? L("No runs yet"))
+                                VStack(alignment: .leading, spacing: 7) {
+                                    Text(project.name).wai(WAI.Typography.h2)
+                                    if let state = project.state {
+                                        Text(L("Last run · \(ProjectRun.label(for: state))"))
+                                            .wai(WAI.Typography.body)
+                                    } else {
+                                        Text(L("No runs yet")).wai(WAI.Typography.body)
+                                    }
+                                    if let date = project.updatedAt.flatMap(HomeActivity.date) {
+                                        Text(date.formatted(date: .abbreviated, time: .shortened))
+                                            .wai(WAI.Typography.caption).foregroundStyle(WAI.Palette.ink2)
+                                    }
+                                }
+                                .accessibilityElement(children: .combine)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(18)
+                                .background(WAI.Palette.paper, in: RoundedRectangle(cornerRadius: WAI.Radius.l))
                             }
                         }
-                    }
-                    if !feed.stories.isEmpty {
-                        Section(L("Published news")) {
+                        if !feed.stories.isEmpty {
+                            Text(L("Published news")).wai(WAI.Typography.h3).accessibilityAddTraits(.isHeader)
                             ForEach(feed.stories) { story in
-                                Button { opened = opened == story.id ? nil : story.id } label: {
+                                DisclosureGroup(isExpanded: Binding(get: { opened == story.id }, set: { opened = $0 ? story.id : nil })) {
+                                    Text(story.body).wai(WAI.Typography.body).padding(.top, 8)
+                                } label: {
                                     VStack(alignment: .leading, spacing: 8) {
-                                        Text(story.section).wai(WAI.Typography.caption).foregroundStyle(WAI.Palette.ink2)
-                                        Text(story.title).wai(WAI.Typography.h3)
-                                        Text(opened == story.id ? story.body : story.summary).wai(WAI.Typography.body)
-                                    }.padding(.vertical, 8)
-                                }.buttonStyle(.plain)
+                                        Text(story.section).wai(WAI.Typography.chip).foregroundStyle(WAI.Palette.adultInk)
+                                        Text(story.title).wai(WAI.Typography.h2)
+                                        if opened != story.id { Text(story.summary).wai(WAI.Typography.body) }
+                                    }
+                                }
+                                Divider()
                             }
                         }
-                    }
-                } else if let problem {
-                    Text(problem)
-                    Button(L("Повторить")) { Task { await refresh() } }
-                } else { ProgressView() }
+                    } else if let problem {
+                        Text(problem).wai(WAI.Typography.body)
+                        Button(L("Повторить")) { Task { await refresh() } }.buttonStyle(.waiPrimaryCompact)
+                    } else { ProgressView() }
+                }
+                .foregroundStyle(WAI.Palette.ink)
+                .frame(maxWidth: 700, alignment: .leading)
+                .padding(22)
             }
-            .navigationTitle(client.displayName)
+            .background(WAI.Palette.canvas)
+            .navigationTitle(L("Shared with you"))
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
             .toolbar {
                 Button(L("Sign out")) { Task { await library.removeConnection(client) } }
             }
@@ -250,7 +284,18 @@ struct SharedHomeView: View {
     private func refresh() async {
         do {
             let result: Feed = try await client.management("/v1/shared")
-            if !Task.isCancelled { feed = result }
-        } catch { feed = nil; problem = error.localizedDescription }
+            guard !Task.isCancelled, phase == .active else { return }
+            feed = result
+            problem = nil
+        } catch {
+            guard !Task.isCancelled else { return }
+            feed = nil
+            if case HomeClientError.authenticationExpired = error {
+                problem = L("Access changed")
+                await client.load(quiet: true)
+            } else {
+                problem = L("Check your connection and try again.")
+            }
+        }
     }
 }

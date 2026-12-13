@@ -104,11 +104,14 @@ struct ProjectRun: Codable, Hashable, Identifiable {
     var isWaitingForShip: Bool { state == "awaiting_ship" }
 
     var canRollback: Bool {
-        state == "completed" || state == "dispatched" || (state == "failed" && previousRevision != nil)
+        previousRevision?.isEmpty == false && ["completed", "dispatched", "failed"].contains(state)
     }
 
     var summary: String {
         guard state == "failed" else { return detail }
+        if detail.contains("The worker subscription has changed") || detail.contains("The release subscription changed") {
+            return L("The build account changed. Check the account on the build server and try again.")
+        }
         if detail.contains("Sign in with ChatGPT on the build server") {
             return L("The build server was signed out. Sign in there and try again.")
         }
@@ -137,7 +140,9 @@ struct ProjectRun: Codable, Hashable, Identifiable {
         }
     }
 
-    var localizedState: String {
+    var localizedState: String { Self.label(for: state) }
+
+    static func label(for state: String) -> String {
         switch state {
         case "queued": return L("В очереди")
         case "cloning": return L("Checking out source")
@@ -205,6 +210,19 @@ struct HomeProject: Identifiable, Hashable {
     let homeName: String
     let project: ProjectSummary
     var id: String { homeID + ":" + project.id }
+
+    // Match aliases before grouping. The same repository on two Homes is two independent choices.
+    static func choices(_ items: [HomeProject], query: String = "") -> [HomeProject] {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let matching = term.isEmpty ? items : items.filter { item in
+            [item.homeName, item.project.name, item.project.id, item.project.repo]
+                .contains { $0.localizedCaseInsensitiveContains(term) }
+        }
+        let ordered = matching.filter { $0.project.needsAttention || $0.project.isRunning }
+            + matching.filter { !$0.project.recentRuns.isEmpty } + matching
+        var seen = Set<String>()
+        return ordered.filter { seen.insert($0.homeID + ":" + $0.project.repo.lowercased()).inserted }
+    }
 }
 
 // MARK: - HomeClient Project API
@@ -218,15 +236,13 @@ extension HomeClient {
         appId: String,
         goal: String,
         targets: [String],
-        provider: String,
-        autoApprove: Bool = false
+        provider: String
     ) async throws -> ProjectProposalEnvelope {
-        var payload: [String: Any] = [
+        let payload: [String: Any] = [
             "goal": goal,
             "targets": targets,
             "provider": provider,
         ]
-        if autoApprove { payload["autoApprove"] = true }
         return try await management("/v1/projects/\(appId)/propose", method: "POST", payload: payload)
     }
 

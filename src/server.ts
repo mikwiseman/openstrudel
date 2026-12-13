@@ -21,7 +21,7 @@ import { HomeLink } from "./home-link.js";
 import { LocalAgentMoves, assertAgentWritable } from "./agent-move.js";
 import { HomeApi, isPeerRoute, readBody } from "./home-api.js";
 import { homeRequest } from "./home-transport.js";
-import { WebAccess, sameOrigin } from "./web-access.js";
+import { WebAccess, sameOrigin, webAsset } from "./web-access.js";
 import { authenticateDailyMetrics, dailyMetricsConfig, readDailyMetrics, saveDailyMetrics } from "./daily-metrics.js";
 import type { Accounts } from "./accounts.js";
 import { hostingOrigin } from "./hosting-origin.js";
@@ -322,27 +322,13 @@ export class HttpApi {
       return;
     }
     const messageLimit=Math.min(5000,Math.max(1,Number(url.searchParams.get("limit")) || 100));
-    if (request.method === "GET" && path === "/") {
-      await this.asset(response, "index.html", "text/html; charset=utf-8");
-      return;
-    }
+    const asset = request.method === "GET" ? webAsset(path) : undefined;
+    if (asset) { await this.asset(response, asset.name, asset.type); return; }
     if (request.method === "GET" && path === "/manifest.webmanifest") {
       this.send(response, 200, { name: "OpenStrudel", short_name: "OpenStrudel", start_url: "/", display: "standalone", background_color: "#ffffff", theme_color: "#ffffff", icons: [{ src: "/strudel-cream.png", sizes: "512x512", type: "image/png", purpose: "any maskable" }] });
       return;
     }
     if (request.method === "GET" && path === "/favicon.ico") { response.writeHead(204).end(); return; }
-    if (request.method === "GET" && path === "/home-settings.js") { await this.asset(response, "home-settings.js", "text/javascript; charset=utf-8"); return; }
-    if (request.method === "GET" && path === "/localization.js") { await this.asset(response, "localization.js", "text/javascript; charset=utf-8"); return; }
-    if (request.method === "GET" && path === "/localizations.json") { await this.asset(response, "localizations.json", "application/json; charset=utf-8"); return; }
-    if (request.method === "GET" && ["/strudel-cream.png", "/strudel-graphite.png"].includes(path)) { await this.asset(response, path.slice(1), "image/png"); return; }
-    if (request.method === "GET" && path === "/agent-characters.js") { await this.asset(response, "agent-characters.js", "text/javascript; charset=utf-8"); return; }
-    if (request.method === "GET" && path === "/markdown.js") { await this.asset(response, "markdown.js", "text/javascript; charset=utf-8"); return; }
-    if (request.method === "GET" && (path === "/wai-tokens.css" || path === "/bauspiel-tokens.css")) { await this.asset(response, "wai-tokens.css", "text/css; charset=utf-8"); return; }
-    if (request.method === "GET" && path === "/wai-glow.css") { await this.asset(response, "wai-glow.css", "text/css; charset=utf-8"); return; }
-    if (request.method === "GET" && /^\/fonts\/Onest-(latin|latin-ext|cyrillic|cyrillic-ext|math|symbols|vietnamese)\.woff2$/.test(path)) { await this.asset(response, path.slice(1), "font/woff2"); return; }
-    if (request.method === "GET" && path === "/fonts/Onest-Variable.ttf") { await this.asset(response, "fonts/Onest-Variable.ttf", "font/ttf"); return; }
-    if (request.method === "GET" && /^\/lenses\/openstrudel(-bare|-reverse)?\.svg$/.test(path)) { await this.asset(response, path.slice(1), "image/svg+xml; charset=utf-8"); return; }
-    if (request.method === "GET" && /^\/characters\/(main|coil|fold|knot|curl|wave|pillow)\.png$/.test(path)) { await this.asset(response, path.slice(1), "image/png"); return; }
     if (DAILY_METRICS_PATHS.includes(path)) { await this.handleDailyMetrics(request, response, path); return; }
     let counted = false;
     try {
@@ -451,7 +437,7 @@ export class HttpApi {
       if (cardAnswer && request.method === "POST") {
         if (!canManageAccount) throw new HomeError("На карточки отвечает владелец устройства.", 403);
         const body = await this.body(request, 64 * 1024);
-        const answered = await this.messages.cards.answerFromApp(cardAnswer[1]!, { choice: typeof body.choice === "string" ? body.choice : undefined, text: typeof body.text === "string" ? body.text : undefined });
+        const answered = await this.messages.cards.answerFromApp(cardAnswer[1]!, { choice: typeof body.choice === "string" ? body.choice : undefined, text: typeof body.text === "string" ? body.text : undefined }, projectDevice);
         this.send(response, answered.status, answered.status === 200 ? { card: answered.card } : { error: answered.error, ...answered.card ? { card: answered.card } : {} }); return;
       }
       if (path === "/v1/statistics" && request.method === "GET") {
@@ -526,10 +512,6 @@ export class HttpApi {
           provider: body.provider === "claude" ? "claude" : body.provider === "codex" ? "codex" : undefined,
           replaces: typeof body.replaces === "string" ? body.replaces : null,
         });
-        if (body.autoApprove === true) {
-          const decided = await this.messages.appUpdater.approveOrCancel(turn, { proposalId: proposal.id, version: proposal.version, action: "approve" });
-          this.send(response, 200, decided); return;
-        }
         this.send(response, 201, { proposal }); return;
       }
       const proposalDecide = path.match(/^\/v1\/projects\/proposals\/([a-zA-Z0-9_-]+)\/decide$/);
@@ -539,8 +521,14 @@ export class HttpApi {
         const body = await this.body(request, 64 * 1024);
         const existing = this.messages.appUpdater.getProposal(proposalDecide[1]!);
         if (!existing) throw new HomeError("План не найден.", 404);
+        const { action, version } = body;
+        if ((action !== "approve" && action !== "cancel" && action !== "edit")
+            || typeof version !== "number" || !Number.isSafeInteger(version) || version < 1)
+          throw new HomeError("Укажите действие и версию плана.", 400);
+        if (existing.status !== "pending_approval" || version !== existing.version)
+          throw new HomeError("План уже изменился. Обновите проект и проверьте новую версию.", 409);
         const turn = { conversationId: existing.conversationId, messageId: `ui_${Date.now()}`, channel: "api" as const, byOwner: true, access: true, deviceId: projectDevice };
-        if (body.action === "edit") {
+        if (action === "edit") {
           const updated = this.messages.appUpdater.propose(turn, {
             appId: existing.appId,
             goal: typeof body.goal === "string" ? body.goal : existing.goal,
@@ -552,8 +540,8 @@ export class HttpApi {
         }
         const decided = await this.messages.appUpdater.approveOrCancel(turn, {
           proposalId: existing.id,
-          version: typeof body.version === "number" ? body.version : existing.version,
-          action: body.action === "cancel" ? "cancel" : "approve",
+          version,
+          action,
         });
         this.send(response, 200, decided); return;
       }
@@ -569,7 +557,11 @@ export class HttpApi {
         if (!canManageAccount) throw new HomeError("Управлять выкаткой может владелец устройства.", 403);
         if (!this.messages.appUpdater) throw new HomeError("Project updater unavailable.", 503);
         const body = await this.body(request, 32 * 1024);
-        const turn = { conversationId: "*", messageId: `ui_${Date.now()}`, channel: "api" as const, byOwner: true, access: true, deviceId: projectDevice };
+        const job = this.messages.appUpdater.getJob(projectRunAction[1]!);
+        const plan = job && this.messages.appUpdater.getProposal(job.proposalId);
+        if (!plan) throw new HomeError("Запуск не найден.", 404);
+        const turn = { conversationId: plan.conversationId, scope: this.messages.contextFor(plan.conversationId),
+          messageId: `ui_${Date.now()}`, channel: "api" as const, byOwner: true, access: true, deviceId: projectDevice };
         const run = projectRunAction[2] === "ship"
           ? await this.messages.appUpdater.shipJob(turn, projectRunAction[1]!)
           : await this.messages.appUpdater.rollbackJob(turn, projectRunAction[1]!, typeof body.reason === "string" ? body.reason : undefined);
@@ -855,7 +847,8 @@ export class HttpApi {
         this.send(response,200,{timezone:ownerTimezone(this.store),configured:Boolean(this.store.getSetting('owner.timezone'))}); return;
       }
       if (request.method === "GET" && path === "/health") {
-        this.send(response, 200, { ok: true, service: "openstrudel", platform: process.platform, arch: process.arch, time: new Date().toISOString(), telegram: this.telegram.status(), employeeTimelineVersion: 1, sourceContinuityVersion: 1, turnControlVersion: 1, speechVersion: 1, diagnosticsVersion: 1, modelFallbacksVersion: 1, conversationModelsVersion: 1, queueControlVersion: 1, agentArchiveVersion: 1, agentArchiveEncryption: true, employeeTransferVersion: 1, agentAppearanceVersion: 1, deviceLogoutVersion: 1, employeeRenameKeepsInstructions: 1, deviceRenameVersion: 1, colleagueInvitesVersion: 1, ownerInvitesVersion: 1, subscriptionsVersion: 1, telegramPrivateChoiceVersion: 1, providers: 1, homeProtocol: 1, homeId: this.home.state.id, primaryId: this.home.state.primaryId, nodeId: this.home.state.nodeId, hostingOrigin: hostingOrigin(process.env.OPENSTRUDEL_HOSTING_ORIGIN) });
+        const modelEngine = this.engine?.forAgent?.("main", "personal") ?? this.engine?.forContext?.("personal") ?? this.engine;
+        this.send(response, 200, { ok: true, service: "openstrudel", platform: process.platform, arch: process.arch, time: new Date().toISOString(), telegram: this.telegram.status(), employeeTimelineVersion: 1, sourceContinuityVersion: 1, turnControlVersion: 1, speechVersion: 1, diagnosticsVersion: 1, modelFallbacksVersion: modelEngine?.models ? 1 : undefined, conversationModelsVersion: modelEngine?.models ? 1 : undefined, queueControlVersion: 1, agentArchiveVersion: 1, agentArchiveEncryption: true, employeeTransferVersion: 1, agentAppearanceVersion: 1, deviceLogoutVersion: 1, employeeRenameKeepsInstructions: 1, deviceRenameVersion: 1, colleagueInvitesVersion: 1, ownerInvitesVersion: 1, subscriptionsVersion: 1, telegramPrivateChoiceVersion: 1, providers: 1, homeProtocol: 1, homeId: this.home.state.id, primaryId: this.home.state.primaryId, nodeId: this.home.state.nodeId, hostingOrigin: hostingOrigin(process.env.OPENSTRUDEL_HOSTING_ORIGIN) });
         return;
       }
       if (request.method === "GET" && path === "/v1/integrations") {

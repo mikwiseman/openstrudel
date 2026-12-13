@@ -26,5 +26,6 @@ jobs:
         run: >
           npm test -- --maxWorkers=2 tests/mobile.test.ts tests/email-sign-in.test.ts
           tests/news-telegram.test.ts tests/news.test.ts tests/scheduler.test.ts
-          tests/app-updater.test.ts tests/project-worker.test.ts tests/speech.test.ts
-          tests/model-settings.test.ts tests/providers.test.ts
+          tests/app-updater.test.ts tests/project-worker.test.ts tests/project-build-reply.test.ts tests/speech.test.ts
+          tests/model-settings.test.ts tests/providers.test.ts tests/web-routes.test.ts tests/web-access.test.ts
+          tests/web-news.test.ts tests/cards.test.ts

@@ -41,12 +41,22 @@ struct NeedCardView: View {
             // home they are a glimpse that opens the card; on its page they are whole.
             if let draft = card.draft {
                 if lead, let read { Button(action: read) { glimpse(draft) }.buttonStyle(.plain) } else if !lead { leaving(draft) }
-            } else if !card.details.isEmpty {
+            } else if !card.details.isEmpty && !(lead && card.readsFirst && read != nil) {
                 if lead { grid(Array(card.details.prefix(2)), lines: 2) } else { facts }
             }
             if let people = card.waitsFor {
                 // Someone else's to answer: said, with no button that would not work.
                 Text(L("Отвечает \(people.formatted(.list(type: .and).locale(L10n.locale)))")).font(.subheadline).foregroundStyle(AppTheme.secondaryText)
+            } else if lead, let read, card.readsFirst, !card.actions.isEmpty {
+                Button(action: read) {
+                    HStack(spacing: 6) {
+                        Text(card.kind == .send || card.draft != nil ? L("Review before sending") : L("Review options"))
+                        Image(systemName: "chevron.forward").font(.caption.weight(.medium))
+                    }
+                    .frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).font(AppTypography.interface.weight(.medium))
+                .accessibilityIdentifier("needRead")
             } else if !card.actions.isEmpty {
                 HStack(spacing: 12) {
                     ViewThatFits(in: .horizontal) {
@@ -77,7 +87,7 @@ struct NeedCardView: View {
             if let text = card.text {
                 // The Home writes where a card comes from as a link: «Chat with Ivan» reads as its words, never its address.
                 Text(NeedsYou.linked(text)).font(.subheadline).foregroundStyle(AppTheme.secondaryText).tint(.primary).lineSpacing(2)
-                    .lineLimit(lead ? 4 : nil).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                    .lineLimit(lead ? 3 : nil).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
             }
             if let next = card.nextTry {
                 Text(L("Следующая попытка \(TeamWords().moment(next))")).font(.subheadline).foregroundStyle(AppTheme.secondaryText)
@@ -122,7 +132,7 @@ struct NeedCardView: View {
             let to = [draft.to, draft.via].compactMap { $0 }.joined(separator: " · ")
             if !to.isEmpty { Text(L("Кому") + ": " + to).font(.subheadline).foregroundStyle(AppTheme.secondaryText).lineLimit(1) }
             Text(draft.text).font(AppTypography.reading).lineSpacing(AppTypography.readingLineSpacing).foregroundStyle(.primary)
-                .lineLimit(4).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                .lineLimit(2).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -154,8 +164,6 @@ struct NeedCardView: View {
             let prominent = action.id == main?.id
             if action.role == .link, let url = action.url {
                 Button(action.label, systemImage: "arrow.up.forward") { openURL(url) }.buttonStyle(CardButtonStyle(prominent: prominent))
-            } else if lead, let read, prominent && card.readsFirst {
-                Button(L("Прочитать и отправить"), action: read).buttonStyle(CardButtonStyle(prominent: true)).accessibilityIdentifier("needRead")
             } else if action.needsText {
                 // Words are written on the card's page, where there is room for them.
                 Button(action.label) {

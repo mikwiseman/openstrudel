@@ -70,9 +70,11 @@ struct Composer: View {
     @FocusState.Binding var focused: Bool
     let contextID: String
     let canSend: Bool
+    var requestedVoiceHome: Binding<String?> = .constant(nil)
     let send: (ComposerSendMode) -> Void
     @State private var sendMode: ComposerSendMode = .steer
     @State private var showFiles = false
+    @State private var choosingProject = false
     @State private var showPhotos = false
     @State private var photoSelection: [PhotosPickerItem] = []
     @State private var fileError: String?
@@ -138,7 +140,17 @@ struct Composer: View {
                 } catch { reportImportError(error, id: id, context: context) }
             }
         }
+        .sheet(isPresented: $choosingProject) {
+            ProjectPicker { item in context = makeProjectContext(item) }.modifier(InterfaceLanguage())
+        }
         .onAppear { attachVoice() }
+        .task {
+            // Consume a Home microphone tap once. Back navigation or reopening this chat cannot start a second recording.
+            guard let requested = requestedVoiceHome.wrappedValue else { return }
+            requestedVoiceHome.wrappedValue = nil
+            guard requested == client.id, recordingScenePhase == .active, voice.phase == .idle else { return }
+            await startDictation()
+        }
         .onChange(of: contextID) { _, _ in editingMessage = nil; cancelImport(); attachVoice() }
         .onDisappear { cancelImport(); voice.detach() }
         .onChange(of: recordingScenePhase) { _, phase in
@@ -162,25 +174,18 @@ struct Composer: View {
                 VoiceRecordingRow(voice: voice, canSend: canSend)
             } else {
                 if !voice.detail.isEmpty {
-                    Text(L10n.serviceText(voice.detail)).font(AppTypography.meta).foregroundStyle(AppTheme.secondaryText)
+                    VoiceNotice(voice: voice)
                         .padding(.leading, ComposerMetrics.textEdge).padding(.trailing, ComposerMetrics.padding).padding(.top, 12)
                 }
                 inputRow.padding(ComposerMetrics.padding)
-                // The project context & model line appears with the keyboard or the first words; at rest the composer is one block.
-                if focused || hasContent, (!projects.items.isEmpty || (client.health?.conversationModelsVersion == 1 && !client.isEmployeeDraft && client.conversationID != nil)) {
-                    HStack(spacing: 8) {
-                        if !projects.items.isEmpty && context == nil {
-                            projectContextMenu
-                        }
-                        Spacer(minLength: 0)
-                        if client.health?.conversationModelsVersion == 1, !client.isEmployeeDraft, let conversationID = client.conversationID {
-                            ConversationModelControl(conversationID: conversationID)
-                                .id(conversationID)
-                        }
-                    }
-                    .padding(.horizontal, ComposerMetrics.textEdge)
-                    .padding(.bottom, ComposerMetrics.padding)
-                    .transition(.opacity)
+                if focused || hasContent, client.health?.conversationModelsVersion == 1,
+                   !client.isEmployeeDraft, let conversationID = client.conversationID {
+                    ConversationModelControl(conversationID: conversationID)
+                        .id(conversationID)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                        .padding(.horizontal, ComposerMetrics.textEdge)
+                        .padding(.bottom, ComposerMetrics.padding)
+                        .transition(.opacity)
                 }
             }
         }
@@ -282,47 +287,18 @@ struct Composer: View {
         return .project(item, home: remote)
     }
 
-    private var projectContextMenu: some View {
-        Menu {
-            ForEach(projects.items) { item in
-                Button {
-                    context = makeProjectContext(item)
-                } label: {
-                    Label(item.project.name, systemImage: "shippingbox.fill")
-                }
-            }
-        } label: {
-            HStack(spacing: 5) {
-                Image(systemName: "shippingbox.fill").font(.system(size: 11, weight: .medium))
-                Text(L("Проект"))
-            }
-            .wai(WAI.Typography.chip)
-            .foregroundStyle(WAI.Palette.ink2)
-            .padding(.horizontal, 10).padding(.vertical, 4)
-            .background(WAI.Palette.paper, in: Capsule())
-        }
-        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
-        .accessibilityLabel(L("Выбрать проект"))
-        .accessibilityIdentifier("composerProjectPicker")
-    }
-
     private var attachmentMenu: some View {
         Menu {
             if !projects.items.isEmpty {
-                Menu(L("Проект"), systemImage: "shippingbox.fill") {
-                    ForEach(projects.items) { item in
-                        Button(item.project.name) {
-                            context = makeProjectContext(item)
-                        }
-                    }
-                }
+                Button(L("Проект"), systemImage: "shippingbox.fill") { choosingProject = true }
+                    .accessibilityIdentifier("composerProjectPicker")
                 Divider()
             }
             Button(L("Выбрать фото…"), systemImage: "photo") { showPhotos = true }
             Button(L("Прикрепить файл…"), systemImage: "paperclip") { showFiles = true }
         } label: { ControlGlyph(name: "plus", font: ComposerMetrics.glyph, ink: true) }
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
-            .accessibilityLabel(L("Прикрепить фото или файл"))
+            .accessibilityLabel(projects.items.isEmpty ? L("Прикрепить фото или файл") : L("Attach a project, photo or file"))
             .help(L("Прикрепить фото или файл до 25 МБ"))
             .disabled(importing)
     }
@@ -439,7 +415,7 @@ struct Composer: View {
         do {
             if client.health?.speechVersion == 1 {
                 let settings: SpeechSettings = try await client.management("/v1/settings/speech" + query)
-                guard context == contextID else { return }
+                guard !Task.isCancelled, recordingScenePhase == .active, context == contextID else { return }
                 if settings.usesHomeDictation {
                     guard settings.canDictate else { showDictation = true; return }
                     voice.useRecognizer({ file in try await client.transcribeRecording(file, query: query) }, detail: settings.recordingStatus)
@@ -448,10 +424,11 @@ struct Composer: View {
             }
             voice.useRecognizer(nil)
             await dictationAssets.check()
-            guard context == contextID else { return }
+            guard !Task.isCancelled, recordingScenePhase == .active, context == contextID else { return }
             if dictationAssets.state == .ready && UserDefaults.standard.bool(forKey: "openstrudel.dictationIntroduced") { voice.start() }
             else { showDictation = true }
-        } catch { dictationError = UserFacingError.text(error.localizedDescription) }
+        } catch is CancellationError { return }
+        catch { dictationError = UserFacingError.text(error.localizedDescription) }
     }
 
     private func importProviders(_ providers: [NSItemProvider]) {

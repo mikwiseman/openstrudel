@@ -137,7 +137,10 @@ describe("Ship 4B: Universal 4-Tool Prompt-to-Ship Engine (Board G)", () => {
       })) as any;
       const aigidApproved = (await call("app_approve", { proposalId: aigidPlan.id, version: aigidPlan.version })) as any;
       expect(aigidApproved.job.provider).toBe("claude");
-      expect(aigidApproved.job.state).toBe("dispatched");
+      expect(aigidApproved.job.state).toBe("awaiting_ship");
+      expect(dispatched).toEqual([]);
+      const aigidRelease = await updater.shipJob(mikDm, aigidApproved.job.id);
+      expect(aigidRelease.state).toBe("dispatched");
 
       // 2. Self-update OpenStrudel -> openstrudel-update (preserving review container) + macOS Sparkle CI
       const osPlan = (await call("app_propose", {
@@ -147,12 +150,16 @@ describe("Ship 4B: Universal 4-Tool Prompt-to-Ship Engine (Board G)", () => {
         provider: "codex",
       })) as any;
       const osApproved = (await call("app_approve", { proposalId: osPlan.id, version: osPlan.version })) as any;
-      expect(osApproved.job.state).toBe("dispatched");
-      expect(osApproved.job.detail).toContain("openstrudel-review-home-1");
+      expect(osApproved.job.state).toBe("awaiting_ship");
+      expect(shellCommands).toEqual([]);
+      const osRelease = await updater.shipJob(mikDm, osApproved.job.id);
+      expect(osRelease.state).toBe("dispatched");
+      expect(osRelease.detail).toContain("openstrudel-review-home-1");
       expect(shellCommands).toEqual(["openstrudel-update"]);
       expect(dispatched).toEqual([
         { appId: "aigid", target: "ios", kind: "xcode_cloud" },
         { appId: "aigid", target: "android", kind: "gh_actions" },
+        { appId: "openstrudel", target: "home", kind: "openstrudel_update" },
         { appId: "openstrudel", target: "macos", kind: "gh_actions" },
       ]);
     } finally {
@@ -320,12 +327,13 @@ describe("Ship 4B: Universal 4-Tool Prompt-to-Ship Engine (Board G)", () => {
       const propRes = await fetch(`${base}/v1/projects/aigid/propose`, {
         method: "POST",
         headers,
-        body: JSON.stringify({ goal: "Improve map zoom smoothness", targets: ["ios"], provider: "claude" }),
+        body: JSON.stringify({ goal: "Improve map zoom smoothness", targets: ["ios"], provider: "claude", autoApprove: true }),
       });
       expect(propRes.status).toBe(201);
       const { proposal } = (await propRes.json()) as any;
       expect(proposal.appId).toBe("aigid");
       expect(proposal.version).toBe(1);
+      expect(proposal.status).toBe("pending_approval");
 
       // Plan Card is automatically raised in /v1/cards
       await new Promise((r) => setTimeout(r, 30));
@@ -349,5 +357,217 @@ describe("Ship 4B: Universal 4-Tool Prompt-to-Ship Engine (Board G)", () => {
       await runtime.stop();
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("Project receipts on the phone", () => {
+  const sha = "a".repeat(40);
+  async function prepared(rejectShip = false) {
+    const { updater, store, cleanup } = withUpdater({
+      executor: async () => ({ notes: "Search the list", checks:"passed", touchedPaths:["index.html"], sandboxMounts:["/work/repo"], commitSha:sha, baseSha:"c".repeat(40), previousRevision:"c".repeat(40) }),
+      dispatcher: async ({ phase }) => {
+        if (phase === "preview") return { status:"completed", detail:"Preview", previewUrl:"https://preview.example" };
+        if (rejectShip) throw new Error("Deploy service rejected this build");
+        return { status:"completed", detail:"Published", prodUrl:"https://live.example", previousRevision:"base" };
+      },
+      rollback: async () => ({detail:"Restored"}),
+    });
+    updater.registerApp("demo", {
+      repo: "example/demo", defaultBranch:"main",
+      approvers: { owners:[], devices:["phone"], groups:[] },
+      targets: { prod:{kind:"container_host",domain:"example.com",slug:"demo",env:"prod"} },
+      allowedProviders:["codex"],
+    });
+    const conversation = store.getOrCreateConversation({channel:"api",externalId:"review"});
+    const turn = {channel:"api" as const,conversationId:conversation.id,messageId:"draft",byOwner:true,deviceId:"phone"};
+    const proposal = updater.propose(turn,{appId:"demo",goal:"Search the list",targets:["prod"]});
+    const {job} = await updater.approveOrCancel(turn,{proposalId:proposal.id,version:proposal.version});
+    expect(job?.state).toBe("awaiting_ship");
+    return {turn,updater,cleanup,id:job!.id};
+  }
+
+  it("correlates a dispatched build once and ignores ambiguous repository-only callbacks", async () => {
+    const {updater,store,cleanup}=withUpdater({
+      executor: async ({goal}) => ({notes:"Built",checks:"passed",touchedPaths:["a"],sandboxMounts:["/work/repo"],commitSha:goal.includes("first")?sha:"b".repeat(40)}),
+      dispatcher: async () => ({status:"dispatched",detail:"Queued"}),
+    });
+    try {
+      const conversation=store.getOrCreateConversation({channel:"api",externalId:"builds"});
+      const turn={channel:"api" as const,conversationId:conversation.id,messageId:"draft",byOwner:true,deviceId:"dev-mik"};
+      const jobs=[];
+      for(const goal of ["Build first candidate", "Build second candidate"]){
+        const plan=updater.propose(turn,{appId:"aigid",goal,targets:["android"]});
+        const {job}=await updater.approveOrCancel(turn,{proposalId:plan.id,version:plan.version});
+        expect(job?.state).toBe("awaiting_ship");
+        expect((await updater.shipJob(turn,job!.id)).state).toBe("dispatched");
+        jobs.push(job!.id);
+      }
+      const result={repo:"mikwiseman/ai-gid",state:"completed" as const,detail:"Checks passed"};
+      expect(updater.ingestDeliveryEvent(result)).toBeNull();
+      expect(updater.ingestDeliveryEvent({...result,commitSha:sha})?.id).toBe(jobs[0]);
+      expect(updater.ingestDeliveryEvent({...result,commitSha:sha})).toBeNull();
+      expect(updater.getJob(jobs[1]!)?.state).toBe("dispatched");
+    } finally {cleanup();}
+  });
+
+  it("keeps a successful CI callback from marking a preview as shipped", async () => {
+    const {updater,cleanup,id}=await prepared();
+    try {
+      expect(updater.ingestDeliveryEvent({repo:"example/demo",commitSha:sha,state:"completed",detail:"Checks passed"})).toBeNull();
+      expect(updater.getJob(id)?.state).toBe("awaiting_ship");
+    } finally {cleanup();}
+  });
+
+  it("leaves a rejected promotion in a failed state with one receipt", async () => {
+    const {updater,turn,cleanup,id}=await prepared(true);
+    try {
+      await expect(updater.shipJob(turn,id)).rejects.toThrow("Deploy service rejected this build");
+      const job=updater.getJob(id)!;
+      expect(job.state).toBe("failed");
+      expect(job.events.filter(e=>e.phase==="failed")).toHaveLength(1);
+      expect(job.previewUrl).toBe("https://preview.example");
+      await expect(updater.rollbackJob(turn,id)).rejects.toThrow(/revision|rollback/i);
+    } finally {cleanup();}
+  });
+
+  it("accepts only one rollback even when two devices tap together", async () => {
+    const {updater,turn,cleanup,id}=await prepared();
+    try {
+      await updater.shipJob(turn,id);
+      const results=await Promise.allSettled([updater.rollbackJob(turn,id),updater.rollbackJob(turn,id)]);
+      expect(results.filter(result => result.status==="fulfilled")).toHaveLength(1);
+      expect(updater.getJob(id)?.events.filter(event => event.phase==="rolled_back")).toHaveLength(1);
+    } finally {cleanup();}
+  });
+
+  it("does not roll back into a replacement delivery target", async () => {
+    const {updater,turn,cleanup,id}=await prepared();
+    try {
+      await updater.shipJob(turn,id);
+      updater.registerApp("demo",{...updater.registry().demo!,targets:{prod:{kind:"container_host",domain:"example.com",slug:"different",env:"prod"}}});
+      await expect(updater.rollbackJob(turn,id)).rejects.toThrow(/changed/i);
+      expect(updater.getJob(id)?.state).toBe("completed");
+    } finally {cleanup();}
+  });
+
+  it("does not undo a rollback when a delayed build callback arrives", async () => {
+    const {updater,turn,cleanup,id}=await prepared();
+    try {
+      await updater.shipJob(turn,id);
+      await updater.rollbackJob(turn,id);
+      expect(updater.ingestDeliveryEvent({repo:"example/demo",commitSha:sha,state:"completed",detail:"Late event"})).toBeNull();
+      expect(updater.getJob(id)?.state).toBe("rolled_back");
+    } finally {cleanup();}
+  });
+});
+
+describe("Project decisions from a phone", () => {
+  async function fixture(noChange = false) {
+    const dir = mkdtempSync(join(tmpdir(), "strudel-review-flow-"));
+    const store = new Store(":memory:");
+    const { MessageService } = await import("../src/messages.js");
+    const messages = new MessageService(store, createEngine({ mode:"mock" }), dir);
+    const calls: string[] = [];
+    const updater = new AppUpdater(store, dir, {
+      cards: messages.cards,
+      executor: async () => noChange ? {
+        notes:"Already works",checks:"passed",touchedPaths:[],sandboxMounts:["/work/repo"],
+        baseSha:"a".repeat(40),commitSha:"a".repeat(40),previousRevision:"a".repeat(40),
+      } : ({notes:"Ready for review", checks:"3 checks passed", touchedPaths:["search.ts"], sandboxMounts:["/work/repo"], commitSha:"d".repeat(40), pullNumber:7, pullUrl:"https://github.com/example/demo/pull/7"}),
+      dispatcher: async ({phase,targetName}) => {
+        calls.push(phase + "/" + targetName);
+        return {status:"completed", detail:"Published test fixture"};
+      },
+    });
+    updater.registerApp("demo", {
+      repo:"example/demo", defaultBranch:"main", approvers:{owners:[],devices:["phone"],groups:[]},
+      targets:{web:{kind:"pages"},test:{kind:"pr_only"}}, allowedProviders:["codex"],
+    });
+    const conversation = store.getOrCreateConversation({channel:"api",externalId:"cards"});
+    const turn = {channel:"api" as const,conversationId:conversation.id,messageId:"pending",byOwner:true,deviceId:"phone"};
+    const propose = (targets = ["web"]) => updater.propose(turn,{appId:"demo",goal:"Improve the search field",targets});
+    const cleanup = async () => { await messages.close(); store.close(); rmSync(dir,{recursive:true,force:true}); };
+    return {turn,updater,calls,cards:messages.cards,propose,cleanup,store};
+  }
+
+  it("hides stale waiting cards left by an earlier release without answering again", async () => {
+    const {cards,propose,cleanup,store} = await fixture();
+    try {
+      const plan=propose();
+      const [old]=cards.list().open;
+      store.db.prepare("UPDATE app_proposals SET status='approved' WHERE id=?").run(plan.id);
+      expect(cards.list().open).toHaveLength(0);
+      expect((await cards.answerFromApp(old!.id, {choice:"approve"}, "phone")).status).toBe(409);
+      expect(cards.list().recent).toHaveLength(0);
+    } finally { await cleanup(); }
+  });
+
+  it("finishes a no-change run without a Ship card, release or rollback", async () => {
+    const {turn,updater,calls,cards,propose,cleanup} = await fixture(true);
+    try {
+      const plan=propose();
+      const {job}=await updater.approveOrCancel(turn,{proposalId:plan.id,version:plan.version});
+      expect(job?.state).toBe("completed");
+      expect(job?.detail).toContain("Already works");
+      expect(job?.previousRevision).toBeNull();
+      expect(calls).toEqual([]);
+      expect(cards.list().open).toEqual([]);
+      await expect(updater.rollbackJob(turn,job!.id)).rejects.toThrow(/revision/i);
+    } finally { await cleanup(); }
+  });
+
+  it("uses the transport device on cards and leaves unverified or free-form decisions pending", async () => {
+    const {updater, cards, propose, cleanup} = await fixture();
+    try {
+      const plan = propose(["test"]);
+      const [card] = cards.list().open;
+      expect((await cards.answerFromApp(card!.id, {text:"tell me more"}, "phone")).status).toBe(400);
+      expect((await cards.answerFromApp(card!.id, {choice:"approve"}, "different-phone")).status).toBe(403);
+      expect(updater.getProposal(plan.id)?.status).toBe("pending_approval");
+      expect((await cards.answerFromApp(card!.id, {choice:"approve"}, "phone")).status).toBe(200);
+      expect(updater.getProposal(plan.id)?.status).toBe("approved");
+    } finally { await cleanup(); }
+  });
+
+  it("retires the duplicate card when a decision is made on the project page", async () => {
+    const {turn,updater,cards,propose,cleanup} = await fixture();
+    try {
+      const plan = propose();
+      const [card] = cards.list().open;
+      await updater.approveOrCancel(turn,{proposalId:plan.id,version:plan.version,action:"cancel"});
+      expect(cards.list().open).toHaveLength(0);
+      expect((await cards.answerFromApp(card!.id, {choice:"approve"}, "phone")).status).toBe(409);
+      expect(() => updater.propose(turn,{appId:"demo",goal:"Replace cancelled proposal",replaces:plan.id})).toThrow(/pending/i);
+    } finally { await cleanup(); }
+  });
+
+  it("does not publish an approved build until the owner reviews it and picks Ship", async () => {
+    const {turn,updater,calls,cards,propose,cleanup} = await fixture();
+    try {
+      const plan = propose(["web","web"]);
+      const {job} = await updater.approveOrCancel(turn,{proposalId:plan.id,version:plan.version,action:"approve"});
+      expect(calls).toEqual([]);
+      expect(job?.state).toBe("awaiting_ship");
+      const [review] = cards.list().open;
+      expect((await cards.answerFromApp(review!.id, {text:"show changes"}, "phone")).status).toBe(400);
+      expect((await cards.answerFromApp(review!.id, {choice:"ship"}, "phone")).status).toBe(200);
+      expect(calls).toEqual(["prod/web"]);
+      expect(updater.getJob(job!.id)?.state).toBe("completed");
+      expect((await cards.answerFromApp(review!.id, {choice:"discard"}, "phone")).status).toBe(409);
+      expect(updater.getJob(job!.id)?.state).toBe("completed");
+    } finally { await cleanup(); }
+  });
+
+  it("rejects a plan if its repository or delivery target has changed under the same name", async () => {
+    const {turn,updater,calls,propose,cleanup} = await fixture();
+    try {
+      const plan = propose();
+      updater.registerApp("demo",{...updater.registry().demo!, targets:{web:{kind:"push"}}});
+      await expect(updater.approveOrCancel(turn,{proposalId:plan.id,version:plan.version})).rejects.toThrow(/changed/i);
+      const next = propose();
+      updater.registerApp("demo",{...updater.registry().demo!, repo:"example/another"});
+      await expect(updater.approveOrCancel(turn,{proposalId:next.id,version:next.version})).rejects.toThrow(/changed/i);
+      expect(calls).toEqual([]);
+    } finally { await cleanup(); }
   });
 });

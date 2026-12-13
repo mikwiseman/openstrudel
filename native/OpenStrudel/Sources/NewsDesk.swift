@@ -5,11 +5,12 @@ import Foundation
 /// Every story is a run of messages in the employee's chat; a later message with the same story id is its newer version.
 struct NewsDesk {
     /// Top stays short even after a busy week. An edit does not resurface an old event.
-    static func highlights(_ items: [Item], now: Date = .now) -> [Item] {
-        let eligible = items.compactMap { item -> (Item, Int, Date)? in
+    static func highlights<T: Identifiable>(_ entries: [T], item key: KeyPath<T, Item>, now: Date = .now) -> [T] where T.ID == String {
+        let eligible = entries.compactMap { entry -> (T, Int, Date)? in
+            let item = entry[keyPath: key]
             guard item.weight > 0 || item.story.rank != nil, let date = item.newest.sentAt,
                   date <= now, now.timeIntervalSince(date) < 86400 else { return nil }
-            return (item, item.weight, date)
+            return (entry, item.weight, date)
         }
         return eligible.sorted { a, b in
             if a.1 != b.1 { return a.1 > b.1 }
@@ -37,6 +38,18 @@ struct NewsDesk {
         var isAnalysis: Bool { ["разбор", "analysis", "deep dive"].contains(story.status.lowercased()) }
         /// The names the story is about, as its desk gave them.
         var topics: [String] { story.topics ?? [] }
+        /// A story ID is assigned by one desk. Two Homes can independently use the same ID.
+        func readerID(on route: ReaderRoute) -> String { route.id + "/" + id }
+
+        var searchText: String {
+            var fields = [story.title, story.summary, story.body, story.section, story.status]
+            fields += [story.view, story.check, story.change].compactMap { $0 }
+            fields += topics
+            for source in story.sources { fields += [source.title, source.url] }
+            for number in story.numbers ?? [] { fields += [number.label, number.value] }
+            return fields.joined(separator: "\n").lowercased()
+        }
+
         /// Board F verification badge: true when at least one cited source is a primary source (official blog, arXiv, GitHub, HF, docs).
         var isPrimaryVerified: Bool {
             story.sources.contains { src in
@@ -309,13 +322,16 @@ struct NewsDesk {
             .sorted { ($0.newest.sentAt ?? .distantPast) > ($1.newest.sentAt ?? .distantPast) }.prefix(limit).map { $0 }
     }
 
+    static func searchWords(_ query: String) -> [String] {
+        query.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)
+    }
+
     /// The stories that say the words, the newest first. Every word must be somewhere in the story.
     func search(_ query: String) -> [Item] {
-        let words = query.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)
+        let words = Self.searchWords(query)
         guard !words.isEmpty else { return [] }
         return items.filter { item in
-            let story = item.story
-            let text = ([story.title, story.summary, story.body, story.view ?? "", story.section, story.status] + item.topics + story.sources.map(\.title)).joined(separator: "\n").lowercased()
+            let text = item.searchText
             return words.allSatisfy { text.contains($0) }
         }.sorted { ($0.newest.sentAt ?? .distantPast) > ($1.newest.sentAt ?? .distantPast) }
     }

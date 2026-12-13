@@ -23,6 +23,8 @@ type Translate = (en:string,ru:string)=>string;
 /** Only known worker and provider receipts become chat copy. Diagnostics can contain private source, paths and credentials. */
 function failureReason(detail: string, t: Translate): string {
   const worker = detail.replace(/^Project worker: (?:Wolf project runner: )?/u, "");
+  if (/(?:^|\n)(?:Error: )?The (?:worker subscription has changed|release subscription changed)[.!]?(?:\n|$)/u.test(worker))
+    return t("The build account changed. Check the account on the build server and try again.", "Аккаунт для сборки изменился. Проверьте его на сервере и повторите попытку.");
   if (/^(?:The configured ChatGPT subscription is unavailable|Worker subscription unavailable|Codex did not confirm the configured ChatGPT account|The release subscription changed|Sign in with ChatGPT on the build server)[.!]?$/u.test(worker))
     return t("The worker couldn’t authenticate with ChatGPT. Reconnect its Codex subscription and retry.", "Сервер сборки не смог войти в ChatGPT. Подключите подписку Codex на сервере и повторите запрос.");
   if (worker === "refresh_token_expired" || worker === "refresh_token_reused")

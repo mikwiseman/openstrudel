@@ -12,7 +12,7 @@ import type { Store } from "./store.js";
 import { isPeerRoute, readBody } from "./home-api.js";
 import { publicKeyPin } from "./home-transport.js";
 import { authenticatedReader, forgetReaderDevice, readerId, registerReader, sharedContent, sharingEnabled } from "./shared-access.js";
-import { sameOrigin, type WebAccess } from "./web-access.js";
+import { sameOrigin, webAsset, type WebAccess } from "./web-access.js";
 
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 /** Every connection link, the owner's own and a colleague's, lasts a day. */
@@ -194,8 +194,8 @@ export class MobileAccess {
       // The Mini App validates its own Telegram signature and participant scope, never a Home session.
       if (["/check-in", "/check-in/", "/check-in/app.js", "/check-in/style.css", "/check-in/api"].includes(path)) { this.handle(req, res, false); return; }
       if (req.method === "GET" && /^\/oauth\/service\/[a-f0-9]{48}(?:\/[^/]+)?$/.test(path)) { this.handle(req, res, false); return; }
-      if (req.method === "GET" && (/^\/fonts\/Onest-[a-zA-Z-]+\.(woff2|ttf)$/.test(path) || /^\/lenses\/openstrudel(-bare|-reverse)?\.svg$/.test(path) || ["/wai-tokens.css", "/wai-glow.css", "/bauspiel-tokens.css"].includes(path))) { this.handle(req, res, false); return; }
-      if (/^\/characters\/(coil|fold|knot|curl|wave|pillow)\.png$/.test(path) || ["/", "/agent-characters.js", "/home-settings.js", "/localization.js", "/localizations.json", "/manifest.webmanifest", "/strudel-cream.png", "/strudel-graphite.png", "/favicon.ico", "/auth/session", "/auth/logout"].includes(path)) { this.handle(req, res, false); return; }
+      if ((req.method === "GET" && (webAsset(path) || ["/manifest.webmanifest", "/favicon.ico"].includes(path)))
+          || path === "/auth/session" || path === "/auth/logout") { this.handle(req, res, false); return; }
       if (isPeerRoute(new URL(req.url ?? "/", "https://localhost").pathname)) { this.handle(req, res, false); return; }
       try { const session = this.web?.authenticate(req); if (session) { this.handle(req, res, session.owner); return; } }
       catch { res.writeHead(403).end('{"error":"Обновите страницу и повторите действие"}'); return; }

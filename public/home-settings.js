@@ -488,9 +488,8 @@ async function sendDraft(event) {
   if(!text && !files.length) { if(running) await stopReply(running); return; }
   if(state.loading) return;
   let draft; try { draft = saveDraft(); } catch(e) { notify(e.message); return; }
-  const ctx = state.draftContext || undefined;
   $('draft').value=''; state.attachments=[]; state.draftContext=null; renderAttachments(); renderComposerContext(); syncDraft();
-  await deliver({...draft,profile:state.selected||null,conversationId:state.chat||null,...(ctx?{context:ctx}:{}),...(running?{mode:state.sendMode}:{})});
+  await deliver({...draft,profile:state.selected||null,conversationId:state.chat||null,...(running?{mode:state.sendMode}:{})});
 }
 /* The plus attaches up to six files of 25 MB. Each one uploads to the conversation at once and shows as a tile
    inside the glass; Send waits until every tile has its id. The browser has no speech engine, so there is no microphone. */
@@ -557,13 +556,16 @@ function draftKey() { return 'openstrudel.draft.' + (state.homeId || location.or
 function saveDraft() {
   const text=$('draft').value, attachments=state.attachments.filter(file=>file.id).map(({id,name,size,mimeType})=>({id,name,size,mimeType}));
   const previous=JSON.parse(localStorage.getItem(draftKey()) || 'null');
-  const same=previous?.text===text && JSON.stringify(previous.attachments||[])===JSON.stringify(attachments);
-  const draft=same ? previous : { text, attachments, profile:state.selected, conversationId:state.chat, externalId:crypto.randomUUID() };
+  const context = state.draftContext || undefined;
+  const same=previous?.text===text && JSON.stringify(previous.attachments||[])===JSON.stringify(attachments)
+    && JSON.stringify(previous.context)===JSON.stringify(context);
+  const draft=same ? previous : { text, attachments, context, profile:state.selected, conversationId:state.chat, externalId:crypto.randomUUID() };
   try { localStorage.setItem(draftKey(),JSON.stringify(draft)); } catch { throw new Error(t("Не удалось сохранить черновик в браузере. Освободите место перед отправкой.")); }
   return draft;
 }
 function restoreDraft() {
   const draft=JSON.parse(localStorage.getItem(draftKey()) || 'null'); $('draft').value=draft?.text || '';
+  state.draftContext=draft?.context || null; renderComposerContext();
   state.attachments=(draft?.attachments||[]).map(file=>({...file})); renderAttachments();
   syncDraft();
 }

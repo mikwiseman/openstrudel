@@ -1,6 +1,9 @@
 import SwiftUI
 import AVFoundation
 import CryptoKit
+#if os(iOS)
+import UIKit
+#endif
 
 /// One bounded recording on the viewing device. Recognition follows the selected
 /// provider; the local draft survives a failure or a conversation switch.
@@ -10,6 +13,7 @@ import CryptoKit
     @Published private(set) var levels: [Double] = []
     @Published private(set) var seconds = 0
     @Published private(set) var detail = ""
+    @Published private(set) var microphoneDenied = false
     private var recorder: AVAudioRecorder?
     private var work: Task<Void, Never>?
     private var meter: Task<Void, Never>?
@@ -34,12 +38,15 @@ import CryptoKit
 
     func start() {
         guard phase == .idle else { return }
+        microphoneDenied = false
         phase = .preparing; detail = L("Разрешите доступ к микрофону…")
         let id = generation
         work = Task {
             do {
                 guard recognizer != nil || DictationAssets.shared.state == .ready else { throw DictationFailure.modelNeeded }
                 guard await AVCaptureDevice.requestAccess(for: .audio) else {
+                    guard id == generation, !Task.isCancelled else { return }
+                    microphoneDenied = true
                     throw VoiceFailure(L("Разрешите доступ к микрофону в настройках системы."))
                 }
                 try Task.checkCancellation()
@@ -107,13 +114,21 @@ import CryptoKit
 
     func cancel() {
         generation = UUID(); work?.cancel(); meter?.cancel(); stopRecorder()
+        microphoneDenied = false
         if let file { try? FileManager.default.removeItem(at: file) }
         phase = .idle; detail = ""; levels = []
     }
 
     func detach() {
         generation = UUID(); work?.cancel(); meter?.cancel(); stopRecorder()
+        microphoneDenied = false
         deliver = nil; recognizer = nil; phase = .idle; detail = ""; levels = []
+    }
+
+    func checkPermission() {
+        guard microphoneDenied, AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else { return }
+        microphoneDenied = false
+        detail = ""
     }
 
     /// Captured for this recording, never silently changes provider mid-flight.
@@ -137,6 +152,27 @@ import CryptoKit
             .appendingPathComponent("OpenStrudel/VoiceDrafts", isDirectory: true).appendingPathComponent(name + ".m4a")
     }
 
+}
+
+struct VoiceNotice: View {
+    @ObservedObject var voice: VoiceCapture
+    @Environment(\.scenePhase) private var scene
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(L10n.serviceText(voice.detail)).font(AppTypography.meta).foregroundStyle(AppTheme.secondaryText)
+            #if os(iOS)
+            if voice.microphoneDenied, let settings = URL(string: UIApplication.openSettingsURLString) {
+                Link(L("Open Settings"), destination: settings)
+                    .font(AppTypography.interface.weight(.medium))
+                    .frame(minHeight: 44).accessibilityIdentifier("openMicrophoneSettings")
+            }
+            #endif
+        }
+        .onChange(of: scene) { _, value in
+            if value == .active { voice.checkPermission() }
+        }
+    }
 }
 
 private struct VoiceFailure: LocalizedError {

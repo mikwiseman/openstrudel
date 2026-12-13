@@ -25,6 +25,7 @@ struct ConversationView: View {
     var writes = 0
     /// The chat was opened from the composer capsule: the keyboard comes up with it.
     var startsWriting = false
+    var requestedVoiceHome: Binding<String?> = .constant(nil)
     /// A sheet of the app is over the chat.
     var covered = false
     /// Opens the conversations this chat can read.
@@ -429,7 +430,8 @@ struct ConversationView: View {
     }
 
     private var composer: some View {
-        Composer(draft: $draft, files: $pickedFiles, context: $context, focused: $focused, contextID: draftKey, canSend: isShown && client.isConfigured && !client.connectionNeedsPairing && client.openAIAccount?.connected != false) { mode in
+        Composer(draft: $draft, files: $pickedFiles, context: $context, focused: $focused, contextID: draftKey, canSend: isShown && client.isConfigured && !client.connectionNeedsPairing && client.openAIAccount?.connected != false,
+                 requestedVoiceHome: requestedVoiceHome) { mode in
             guard client.openAIAccount?.connected != false, isShown else { return }
             let value = draft.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !value.isEmpty || !pickedFiles.isEmpty else { return }

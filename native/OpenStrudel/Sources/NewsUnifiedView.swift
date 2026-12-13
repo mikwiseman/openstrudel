@@ -8,16 +8,15 @@ struct UnifiedNewsView: View {
         case all, top, models, tools, startups, funding, robotics, analysis
         var id: String { rawValue }
         var title: String {
-            let ru = L10n.shared.language == .russian
             switch self {
             case .all: return L("Все")
-            case .top: return ru ? "Топ" : "Top"
-            case .models: return ru ? "Модели и наука" : "Models & Research"
-            case .tools: return ru ? "Инструменты" : "Tools & Agents"
-            case .startups: return ru ? "Стартапы" : "Startups & Launches"
-            case .funding: return ru ? "Деньги и рынки" : "Funding & Markets"
-            case .robotics: return ru ? "Роботы и медиа" : "Robotics & Media"
-            case .analysis: return ru ? "Разборы и политика" : "Deep Dives & Policy"
+            case .top: return L("Top")
+            case .models: return L("Models & Research")
+            case .tools: return L("Tools & Agents")
+            case .startups: return L("Startups & Launches")
+            case .funding: return L("Funding & Markets")
+            case .robotics: return L("Robotics & Media")
+            case .analysis: return L("Deep Dives & Policy")
             }
         }
 
@@ -65,6 +64,7 @@ struct UnifiedNewsView: View {
         let feed: NewsFeed
         let host: String?
         let sortDate: Date
+        let searchText: String
     }
 
     @EnvironmentObject private var library: DeviceLibrary
@@ -94,20 +94,20 @@ struct UnifiedNewsView: View {
     }
 
     private func indexStories() {
-        var unique: [String: Entry] = [:]
+        var combined: [Entry] = []
         for desk in desks {
             let host = URL(string: desk.source.normalizedBaseURL)?.host
             for item in desk.feed.latest.items {
                 let date = item.newest.sentAt ?? item.latest.sentAt ?? .distantPast
-                if let previous = unique[item.id], previous.sortDate >= date { continue }
-                unique[item.id] = Entry(id: item.id, item: item, route: desk.member.route, deskName: desk.member.profile.name,
-                                        source: desk.source, feed: desk.feed, host: host, sortDate: date)
+                let route = desk.member.route
+                combined.append(Entry(id: item.readerID(on: route), item: item, route: route, deskName: desk.member.profile.name,
+                                      source: desk.source, feed: desk.feed, host: host, sortDate: date, searchText: item.searchText))
             }
         }
-        let sorted = unique.values.sorted { a, b in
+        let sorted = combined.sorted { a, b in
             a.sortDate == b.sortDate ? a.id < b.id : a.sortDate > b.sortDate
         }
-        let picks = NewsDesk.highlights(sorted.map(\.item)).map(\.id)
+        let picks = NewsDesk.highlights(sorted, item: \.item).map(\.id)
         var groups: [Category: Set<String>] = [.top: Set(picks)]
         for cat in Category.allCases where cat != .all && cat != .top {
             groups[cat] = Set(sorted.filter { cat.matches($0.item) }.map(\.id))
@@ -127,18 +127,16 @@ struct UnifiedNewsView: View {
 
     private func makeSnapshot() -> FeedSnapshot {
         let all = entries
-        let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let searched: [Entry] = q.isEmpty ? all : all.filter { e in
-            let s = e.item.story
-            let hay = ([s.title, s.summary, s.view ?? "", s.section, s.status] + (s.topics ?? []) + s.sources.map(\.title)).joined(separator: " ").lowercased()
-            return hay.contains(q)
+        let words = NewsDesk.searchWords(query)
+        let searched = words.isEmpty ? all : all.filter { entry in
+            words.allSatisfy { entry.searchText.contains($0) }
         }
         var counts: [Category: Int] = [.all: searched.count]
         for cat in Category.allCases where cat != .all {
             let matches = categories[cat] ?? []
-            counts[cat] = q.isEmpty ? matches.count : searched.filter { matches.contains($0.id) }.count
+            counts[cat] = words.isEmpty ? matches.count : searched.filter { matches.contains($0.id) }.count
         }
-        let available = Category.allCases.filter { $0 == .all || (counts[$0] ?? 0) > 0 }
+        let available = Category.allCases.filter { $0 == .all || $0 == category || (counts[$0] ?? 0) > 0 }
         let selected = categories[category] ?? []
         let filtered = category == .all ? searched : category == .top
             ? top.compactMap { id in searched.first { $0.id == id } }
@@ -194,9 +192,6 @@ struct UnifiedNewsView: View {
         .refreshable { await refreshAll() }
         #endif
         .accessibilityIdentifier("homeNews")
-        .onChange(of: snap.availableCategories) { _, cats in
-            if !cats.contains(category) { category = .all }
-        }
     }
 
     private func headerBar(unseenCount: Int, totalCount: Int) -> some View {
@@ -220,7 +215,7 @@ struct UnifiedNewsView: View {
                             .wai(WAI.Typography.chip)
                             .foregroundStyle(WAI.Palette.adultInk)
                     } else if totalCount > 0 {
-                        Text("\(totalCount) " + (L10n.shared.language == .russian ? "историй" : "stories"))
+                        Text(L("\(totalCount) историй"))
                             .wai(WAI.Typography.caption)
                             .foregroundStyle(WAI.Palette.ink3)
                     }
@@ -253,12 +248,11 @@ struct UnifiedNewsView: View {
     }
 
     private var searchBar: some View {
-        let ru = L10n.shared.language == .russian
-        return HStack(spacing: 8) {
+        HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 14, weight: .medium))
                 .foregroundStyle(WAI.Palette.ink3)
-            TextField(ru ? "Поиск по новостям, стартапам и темам…" : "Search news, startups, topics…", text: $query)
+            TextField(L("Search news"), text: $query)
                 .textFieldStyle(.plain)
                 .wai(WAI.Typography.body)
                 .foregroundStyle(WAI.Palette.ink)
@@ -267,6 +261,7 @@ struct UnifiedNewsView: View {
                     query = ""
                 } label: {
                     Image(systemName: "xmark.circle.fill")
+                        .accessibilityLabel(L("Clear search"))
                         .font(.system(size: 14))
                         .foregroundStyle(WAI.Palette.ink3)
                 }

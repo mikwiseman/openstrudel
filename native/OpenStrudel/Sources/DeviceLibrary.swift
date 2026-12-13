@@ -211,6 +211,21 @@ final class DeviceLibrary: ObservableObject {
         defaults.set(drafts, forKey: "openstrudel.drafts")
     }
 
+    // Keep unsent project requests out of the chat draft list. Each connection owns its own drafts.
+    func projectDraft(home: String, project: String) -> String {
+        defaults.string(forKey: "openstrudel.projectDraft." + home + "." + project) ?? ""
+    }
+
+    func saveProjectDraft(_ text: String, home: String, project: String) {
+        let key = "openstrudel.projectDraft." + home + "." + project
+        if text.isEmpty { defaults.removeObject(forKey: key) } else { defaults.set(text, forKey: key) }
+    }
+
+    func finishProjectDraft(_ submitted: String, home: String, project: String) {
+        guard projectDraft(home: home, project: project) == submitted else { return }
+        saveProjectDraft("", home: home, project: project)
+    }
+
     func add(_ client: HomeClient, select shouldSelect: Bool = true) {
         guard !isErasing, client.isConfigured, !client.isSignedOut else { return }
         // A refreshed invitation replaces only that device's connection.
@@ -239,6 +254,10 @@ final class DeviceLibrary: ObservableObject {
         // can suspend us during that request, and a fresh invitation must not
         // reuse the client whose old credential is being revoked.
         clients.removeAll { $0 === client }
+        let prefix = "openstrudel.projectDraft." + client.id + "."
+        for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(prefix) {
+            defaults.removeObject(forKey: key)
+        }
         if clients.isEmpty {
             let empty = newConnection()
             empty.disconnectFromMac()

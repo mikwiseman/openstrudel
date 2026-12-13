@@ -120,6 +120,21 @@ extension ProjectSettingsTests {
         #expect(settings.usesHomeDictation && settings.canDictate)
     }
 
+    @Test func aCompletedCheckWithoutADeploymentCannotRollBack() {
+        let run = ProjectRun(id: "run", proposalId: "plan", proposalVersion: 1, appId: "demo", repo: "org/demo",
+                             provider: "codex", targets: ["home"], state: "completed", detail: "No changes",
+                             createdAt: "2026-12-09", updatedAt: "2026-12-09")
+        #expect(!run.canRollback)
+    }
+
+    @Test func aChangedWorkerAccountExplainsTheNextStep() {
+        let run = ProjectRun(id: "run", proposalId: "plan", proposalVersion: 1, appId: "demo", repo: "org/demo",
+                             provider: "codex", targets: ["home"], state: "failed",
+                             detail: "Project worker: file:///opt/wolf-tools/account.mjs:25\nError: The worker subscription has changed.",
+                             createdAt: "2026-12-09", updatedAt: "2026-12-09")
+        #expect(run.summary == L("The build account changed. Check the account on the build server and try again."))
+    }
+
     @Test func anUnstartedBuildHasNoRollbackOrStackTraceInItsSummary() {
         let run = ProjectRun(id: "run", proposalId: "plan", proposalVersion: 1, appId: "demo", repo: "org/demo",
                              provider: "codex", targets: ["home"], state: "failed",
@@ -128,5 +143,36 @@ extension ProjectSettingsTests {
         #expect(!run.canRollback)
         #expect(!run.summary.contains("file:"))
         #expect(!run.summary.isEmpty)
+    }
+}
+
+@MainActor struct CompanionProjectTests {
+    @Test func aProjectDraftSurvivesDismissalAndDoesNotCrossHomesOrProjects() throws {
+        let suite = "OpenStrudel.project-draft." + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let library = DeviceLibrary(defaults: defaults, clientFactory: { id in
+            HomeClient(defaults: defaults, connectionID: id, credentialReader: { _, _ in nil }, credentialWriter: { _, _ in })
+        })
+        library.saveProjectDraft("Review the preview", home: "work", project: "studio")
+        #expect(library.projectDraft(home: "private", project: "studio").isEmpty)
+        #expect(library.projectDraft(home: "work", project: "app").isEmpty)
+        #expect(library.projectDraft(home: "work", project: "studio") == "Review the preview")
+        library.finishProjectDraft("Earlier request", home: "work", project: "studio")
+        #expect(library.projectDraft(home: "work", project: "studio") == "Review the preview")
+        library.finishProjectDraft("Review the preview", home: "work", project: "studio")
+        #expect(library.projectDraft(home: "work", project: "studio").isEmpty)
+    }
+
+    @Test func projectPickerKeepsBothHomesButOnlyOneAliasPerRepository() {
+        func item(_ home: String, _ id: String, repo: String = "studio/repo") -> HomeProject {
+            let project = ProjectSummary(id: id, name: id, repo: repo, defaultBranch: "main", source: "manual",
+                allowedProviders: ["codex"], targets: [], environments: .init(), pendingProposals: [], activeRun: nil, recentRuns: [])
+            return HomeProject(homeID: home, homeName: home, project: project)
+        }
+        let all = [item("Work", "app"), item("Work", "Alias", repo: "Studio/Repo"), item("Personal", "app")]
+        #expect(HomeProject.choices(all, query: "").map(\.id) == ["Work:app", "Personal:app"])
+        #expect(HomeProject.choices(all, query: "  personal  ").map(\.id) == ["Personal:app"])
+        #expect(HomeProject.choices(all, query: "alias").map(\.id) == ["Work:Alias"])
     }
 }
