@@ -14,6 +14,8 @@ export interface TelegramToolContext {
   byOwner?: boolean;
   /** Authenticated paired device, supplied by the Home transport. */
   deviceId?: string;
+  /** An attached project can narrow this turn's existing rights. */
+  selectedProject?: Pick<import("./message-context.js").ProjectContext,"projectId"|"repo"|"home">;
   telegramSenderId?: string;
   telegramDirectText?: string;
   telegramReplyMessageId?: number;

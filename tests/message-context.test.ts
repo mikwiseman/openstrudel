@@ -91,11 +91,22 @@ describe("context attached to a main-chat message", () => {
     } finally { await messages.close(); store.close(); }
   });
 
+  it("refuses a stale or removed local project instead of silently pointing the message at another repo", async () => {
+    const store = new Store(":memory:");
+    try {
+      const context = {type:"project",projectId:"studio",name:"Studio",repo:"example/original"};
+      await expect(resolveMessageContext(context, {store, homeId: "work"})).rejects.toMatchObject({status: 409});
+      for (const project of [null,{projectId:"studio",name:"Replacement",repo:"example/replacement",defaultBranch:"main",targets:[]}]) {
+        await expect(resolveMessageContext(context,{store,homeId:"work",resolveProject:async()=>project})).rejects.toMatchObject({status:409});
+      }
+    } finally { store.close(); }
+  });
+
   it("resolves verified local and cross-Home project context and formats its prompt cleanly", async () => {
     const store = new Store(":memory:");
     try {
       const local = await resolveMessageContext(
-        { type: "project", projectId: "aigid", name: "Untrusted", repo: "evil/repo" },
+        { type: "project", projectId: "aigid", name: "Untrusted", repo: "MikWiseman/AiGid", targets:["untrusted"] },
         {
           store, homeId: "home-a",
           resolveProject: async (id) => id === "aigid" ? { projectId: "aigid", name: "AiGid", repo: "mikwiseman/aigid", defaultBranch: "main", targets: ["ios", "android"] } : null,
@@ -111,6 +122,7 @@ describe("context attached to a main-chat message", () => {
       );
       expect(remote).toMatchObject({ type: "project", home: { homeId: "home-b", name: "Wolf" }, projectId: "openramble", name: "OpenRamble" });
       expect(contextPrompt(remote)).toContain("Wolf");
+      expect(contextPrompt(remote)).not.toContain("app_propose");
     } finally { store.close(); }
   });
 });

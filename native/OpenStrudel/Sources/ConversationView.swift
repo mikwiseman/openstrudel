@@ -64,7 +64,11 @@ struct ConversationView: View {
     /// When the employee's newest answer on this page was written.
     private var newestAnswer: String? { isShown ? client.messages.last { $0.direction == "outbound" }?.createdAt : nil }
     /// Whose chat this is, also in the moment before the Home's selection has followed the page.
-    private var title: String { subject == nil ? (isShown ? client.activeAgentName : "OpenStrudel") : subjectProfile?.name ?? client.activeAgentName }
+    private var title: String {
+        if subject != nil { return subjectProfile?.name ?? client.activeAgentName }
+        if library.hasOtherDevices && !client.isEmployeeDraft { return library.homeTitle(for: client) }
+        return isShown ? client.activeAgentName : "OpenStrudel"
+    }
     private var appearance: AgentAppearance? { subject == nil ? (isShown ? client.activeAppearance : nil) : subjectProfile?.resolvedAppearance }
 
     var body: some View {

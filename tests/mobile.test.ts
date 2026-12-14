@@ -38,6 +38,32 @@ function send(port: number, path: string, options: { token?: string; method?: st
 }
 
 describe("iPhone pairing", () => {
+  it("checks the device and repository before a project message enters the chat", async () => {
+    const root = await mkdtemp(join(tmpdir(), "strudel-device-chat-"));
+    const runtime = new OpenStrudelRuntime({rootDirectory:root,dbPath:":memory:",apiToken:"owner",engine:new MockCodexEngine(),startTelegram:false,mobilePort:0});
+    try {
+      const mobile = runtime.api.mobile;
+      async function pair(owner: boolean) {
+        const link = await mobile.invite(owner);
+        return (await send(mobile.port!, "/pair", {method:"POST",token:new URL(link.url).searchParams.get("key")!})).body.token;
+      }
+      const owner = await pair(true), colleague = await pair(false), other = await pair(true);
+      const device = mobile.status().clients[0]!.id;
+      runtime.appUpdater.registerApp("studio", {repo:"example/studio",defaultBranch:"main",
+        targets:{source:{kind:"pr_only"}},approvers:{owners:[],devices:[device],groups:[]},allowedProviders:["codex"]});
+      const ask = (token: string,repo = "example/studio") => send(mobile.port!,"/v1/messages",{
+        method:"POST",token,body:{text:"Check this project",context:{type:"project",projectId:"studio",repo}},
+      });
+      const submit = vi.spyOn(runtime.messages,"submit");
+      expect((await ask(colleague)).status).toBe(403);
+      expect((await ask(other)).status).toBe(403);
+      expect((await ask(owner,"example/previous")).status).toBe(409);
+      expect(submit).not.toHaveBeenCalled();
+      expect((await ask(owner)).status).toBeLessThan(300);
+      expect(submit.mock.calls[0]?.[0]).toMatchObject({deviceId:device,context:{type:"project",projectId:"studio",repo:"example/studio"}});
+    } finally { await runtime.stop(); await rm(root,{recursive:true,force:true}); }
+  });
+
   it("uses the authenticated phone on project actions, ignoring the submitted device ID", async () => {
     const root = await mkdtemp(join(tmpdir(), "strudel-device-project-"));
     const runtime = new OpenStrudelRuntime({ rootDirectory: root, dbPath: ":memory:", apiToken: "test-owner", engine: new MockCodexEngine(), startTelegram: false, mobilePort: 0 });

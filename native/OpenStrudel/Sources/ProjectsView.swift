@@ -17,12 +17,14 @@ struct ProjectCheckSign: View {
 struct ProjectPicker: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var projects: ProjectsModel
+    var homeID: String? = nil
     let choose: (HomeProject) -> Void
     @State private var query = ""
 
     var body: some View {
         NavigationStack {
-            let results = HomeProject.choices(projects.items, query: query)
+            let candidates = projects.items.filter { homeID == nil || $0.homeID == homeID }
+            let results = HomeProject.choices(candidates, query: query)
             List(results) { item in
                 Button {
                     choose(item)
@@ -639,7 +641,8 @@ struct ProjectDetailView: View {
                 .wai(WAI.Typography.display)
                 .foregroundStyle(WAI.Palette.ink)
             let link = checks?.link(repo: project.repo, branch: project.defaultBranch)
-            Text(link == nil ? "\(project.repo) · \(project.defaultBranch)" : project.repo)
+            let location = library.hasOtherDevices ? library.homeTitle(for: home) + " · " + project.repo : project.repo
+            Text(link == nil ? "\(location) · \(project.defaultBranch)" : location)
                 .wai(WAI.Typography.caption)
                 .foregroundStyle(WAI.Palette.ink2)
             if let link, let checks, let title = checks.label, let sha = checks.sha {

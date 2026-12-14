@@ -100,6 +100,28 @@ final class DeviceLibrary: ObservableObject {
     /// Moves the chat to another paired Home when nothing is in flight; the previous Home's chat stays readable.
     @discardableResult func changePrimary(to client: HomeClient) -> Bool { select(client) }
 
+    /// A project is an action on its own Home. Never turn a missing or busy
+    /// connection into a project of the chat the user happened to have open.
+    func startProjectChat(_ item: HomeProject) -> Bool {
+        guard let source = visibleClients.first(where: { $0.id == item.homeID }),
+              source.isConfigured, !source.connectionNeedsPairing, !source.homeUnreachable else {
+            active.errorMessage = L("Reconnect to \(item.homeName) to discuss this project.")
+            return false
+        }
+        let key = HomeDrafts.key(home: source.baseURLString, profile: nil, chat: nil)
+        let project = ChatContext.project(item)
+        if let existing = draftContext(for: key), existing != project {
+            active.errorMessage = L("Сначала отправьте или уберите черновик.")
+            return false
+        }
+        guard changePrimary(to: source) else {
+            active.errorMessage = primaryChangeBlocker
+            return false
+        }
+        attach(project)
+        return true
+    }
+
     /// The client, message or story attached to a draft, kept with the draft text so it survives navigation and relaunch.
     @Published private(set) var draftContexts: [String: ChatContext] = [:]
     func draftContext(for key: String) -> ChatContext? { draftContexts[key] }

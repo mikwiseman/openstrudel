@@ -54,6 +54,7 @@ struct HomeView: View {
     /// Opens a place; the second value names what it grows out of.
     let open: (HomePlace, AnyHashable) -> Void
     let discuss: (ChatContext) -> Void
+    let discussProject: (HomeProject) -> Void
     let openSearch: () -> Void
     let openSettings: () -> Void
     /// Carries out a card's button, with the words it was given when it takes words.
@@ -487,7 +488,7 @@ struct HomeView: View {
                         Button { selectedProject = item } label: {
                             HStack(spacing: 7) {
                                 projectStatusDot(item.project)
-                                Text(item.project.name)
+                                Text(item.homeID == library.primary.id ? item.project.name : item.project.name + " · " + item.homeName)
                                     .wai(WAI.Typography.chip)
                                     .foregroundStyle(item.project.needsAttention ? WAI.Palette.schoolInk : WAI.Palette.ink)
                                     .lineLimit(1)
@@ -528,16 +529,6 @@ struct HomeView: View {
         }
     }
     #endif
-
-    private func discussProject(_ item: HomeProject) {
-        let remote: ChatContext.Home? = {
-            guard item.homeID != client.id,
-                  let source = library.teamHomes.first(where: { $0.id == item.homeID }),
-                  let homeId = source.health?.homeId else { return nil }
-            return ChatContext.Home(id: source.id, homeId: homeId, nodeId: source.health?.nodeId, name: library.homeTitle(for: source))
-        }()
-        discuss(.project(item, home: remote))
-    }
 
     // MARK: Header
 
@@ -583,8 +574,7 @@ struct HomeView: View {
         let chosen = split ? library.shownHome(arrangement) : nil
         let waits = { (member: TeamMember) in waiting.contains(member.route.connectionID + ":" + member.profile.id) }
         let list = library.teamList(arrangement, waiting: Set(library.team.map(\.member).filter(waits).map(\.id)), everyHome: !split) { isQuiet($0, on: $1) }
-        let twins = Set(Dictionary(grouping: library.team.map { $0.member.profile.name.lowercased() }, by: { $0 }).filter { $0.value.count > 1 }.keys)
-        let named = { (member: TeamMember) in split ? several && chosen == nil : twins.contains(member.profile.name.lowercased()) }
+        let showOrigin = homes.count > 1 && chosen == nil
         return VStack(alignment: .leading, spacing: split ? 2 : 0) {
             if several { homeFilter(homes, chosen: chosen) }
             #if os(iOS)
@@ -595,7 +585,8 @@ struct HomeView: View {
                     if let share = homes.first(where: { $0 === library.primary && $0.canShareByEmail && !$0.connectionNeedsPairing })
                         ?? homes.first(where: { $0.canShareByEmail && !$0.connectionNeedsPairing }) {
                         Button { peopleHome = share } label: {
-                            Label(L("People"), systemImage: "person.2").wai(WAI.Typography.chip).frame(minHeight: 44)
+                            let name = share === library.primary ? L("People") : L("People") + " · " + library.homeTitle(for: share)
+                            Label(name, systemImage: "person.2").wai(WAI.Typography.chip).frame(minHeight: 44)
                         }.accessibilityIdentifier("homePeople")
                     }
                 }
@@ -614,11 +605,11 @@ struct HomeView: View {
                                                     state: chosen.isOffline(nil) ? .offline : .resting, home: chosen.displayName), selected: selection == assistant)
                 }
             }
-            ForEach(list.pinned, id: \.member.id) { member($0.member, on: $0.source, pinned: true, named: named($0.member), waits: waits($0.member)) }
-            ForEach(list.live, id: \.member.id) { member($0.member, on: $0.source, named: named($0.member), waits: waits($0.member)) }
+            ForEach(list.pinned, id: \.member.id) { member($0.member, on: $0.source, pinned: true, named: showOrigin, waits: waits($0.member)) }
+            ForEach(list.live, id: \.member.id) { member($0.member, on: $0.source, named: showOrigin, waits: waits($0.member)) }
             if !list.quiet.isEmpty {
                 quietLine(list.quiet.map(\.member))
-                if showsQuiet { ForEach(list.quiet, id: \.member.id) { member($0.member, on: $0.source, named: named($0.member)) } }
+                if showsQuiet { ForEach(list.quiet, id: \.member.id) { member($0.member, on: $0.source, named: showOrigin) } }
             }
             footer
         }
@@ -630,7 +621,7 @@ struct HomeView: View {
         let place = HomePlace.reader(member.route)
         return row(place, identifier: "teamMember-" + member.profile.id) {
             TeamMemberRow(member: member, source: source, selected: selection == place, pinned: pinned,
-                          home: named && source !== library.primary ? source.displayName : nil, waits: waits)
+                          home: named && source !== library.primary ? library.homeTitle(for: source) : nil, waits: waits)
         }
         .modifier(TeamMenu(member: member, source: source, renaming: $renaming, moving: $moving))
     }
