@@ -450,11 +450,11 @@ import Testing
         // The schedule that began failing last speaks for its employee; the main assistant's own schedules too.
         #expect(failures.failure("tutor", on: client)?.reason == "Чат доставки изменился")
         #expect(failures.failure("coach", on: client) == nil)
-        #expect(failures.failure(nil, on: client) == TeamFailures.Failure(since: Self.instant("2026-11-10T04:30:00.000Z"), reason: nil))
+        #expect(failures.failure(nil, on: client) == TeamFailures.Failure(since: Self.instant("2026-11-10T04:30:00.000Z"), reason: nil, scheduleID: "d"))
         // A Home that names the cause is heard; one that does not leaves it nil.
         #expect(failures.failure("tutor", on: client)?.code == nil)
         failures.take([try listed("a", profile: "tutor", failure: #"{"since":"2026-11-09T15:30:00.000Z","reason":"Войдите в OpenAI на устройстве сотрудника.","code":"sign_in"}"#)], from: client)
-        #expect(failures.failure("tutor", on: client) == TeamFailures.Failure(since: Self.instant("2026-11-09T15:30:00.000Z"), reason: "Войдите в OpenAI на устройстве сотрудника.", code: "sign_in"))
+        #expect(failures.failure("tutor", on: client) == TeamFailures.Failure(since: Self.instant("2026-11-09T15:30:00.000Z"), reason: "Войдите в OpenAI на устройстве сотрудника.", code: "sign_in", scheduleID: "a"))
         // An older Home says nothing about failures, and what it said before is forgotten when it stops failing.
         failures.take([try listed("a", profile: "tutor", failure: nil)], from: client)
         #expect(failures.known.isEmpty)
