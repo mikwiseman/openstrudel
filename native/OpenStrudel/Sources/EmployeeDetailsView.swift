@@ -175,21 +175,34 @@ struct BotDetailsView: View {
 
     /// Opened from a reader, the employee's own conversation scopes its services and schedules; the chat is elsewhere.
     private let conversationID: String?
-    /// The cause of the employee's failing runs, when its Home names one.
-    private let cause: String?
+    private let issue: TeamFailures.Failure?
 
-    init(profile: EmployeeProfile, conversationID: String? = nil, cause: String? = nil) {
+    init(profile: EmployeeProfile, conversationID: String? = nil, issue: TeamFailures.Failure? = nil) {
         self.profile = profile
         self.conversationID = conversationID
-        self.cause = cause
+        self.issue = profile.failing == false ? nil : issue
         _name = State(initialValue: profile.name)
         _instructions = State(initialValue: profile.instructions)
         _appearance = State(initialValue: profile.resolvedAppearance)
     }
 
     var body: some View {
+        let affected = issue?.affectedSchedule(in: client.schedules)
         SheetStack {
             Form {
+                if let affected, let issue {
+                    Section(L("Расписание")) {
+                        let words = TeamWords()
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(words.cause(issue.code) ?? L("Scheduled task failed"))
+                                .foregroundStyle(AppTheme.warning)
+                            if let action = words.runAction(issue, now: .now) {
+                                Text(action).font(AppTypography.meta).foregroundStyle(AppTheme.secondaryText)
+                            }
+                        }
+                        scheduleToggle(affected)
+                    }
+                }
                 Section {
                     DetailsHeader(appearance: appearance, role: profile.roleText) {
                         TextField(L("Имя сотрудника"), text: $name).textFieldStyle(.plain).labelsHidden()
@@ -249,8 +262,8 @@ struct BotDetailsView: View {
                             .disabled(isSaving).accessibilityIdentifier("employeeProject")
                     }
                 }
-                if !client.schedules.isEmpty || client.scheduleRuns.contains(where: { $0.error != nil }) {
-                    Section(L("Расписание")) { schedules }
+                if client.schedules.contains(where: { $0.id != affected?.id }) || scheduleError != nil {
+                    Section(L("Расписание")) { schedules(excluding: affected?.id) }
                 }
                 Section {
                     // A move carries the saved employee, so it waits until the edits are saved or dropped.
@@ -317,14 +330,25 @@ struct BotDetailsView: View {
         }
     }
 
-    @ViewBuilder private var schedules: some View {
-        ForEach(client.schedules.filter(\.enabled)) { schedule in
-            Toggle(isOn: Binding(get: { schedule.enabled }, set: { value in Task { await client.setSchedule(schedule, enabled: value) } })) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(schedule.name)
-                    Text(schedule.timing + source(schedule)).font(AppTypography.meta).foregroundStyle(AppTheme.secondaryText)
-                }
+    /// Older Homes may only supply the run error. A known task already has a localized notice above.
+    private var scheduleError: String? {
+        guard issue?.scheduleID == nil, profile.failing != false,
+              let error = client.scheduleRuns.lazy.compactMap(\.error).first else { return nil }
+        return TeamWords().cause(issue?.code) ?? UserFacingError.text(error)
+    }
+
+    private func scheduleToggle(_ schedule: ChatSchedule) -> some View {
+        Toggle(isOn: Binding(get: { schedule.enabled }, set: { value in Task { await client.setSchedule(schedule, enabled: value) } })) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(schedule.name)
+                Text(schedule.timing + source(schedule)).font(AppTypography.meta).foregroundStyle(AppTheme.secondaryText)
             }
+        }
+    }
+
+    @ViewBuilder private func schedules(excluding id: String?) -> some View {
+        ForEach(client.schedules.filter { $0.enabled && $0.id != id }) { schedule in
+            scheduleToggle(schedule)
         }
         if client.schedules.contains(where: { !$0.enabled && $0.oneTimeResult == nil }) {
             DisclosureGroup(L("Приостановленные")) {
@@ -344,9 +368,8 @@ struct BotDetailsView: View {
                 }
             }
         }
-        if let error = client.scheduleRuns.lazy.compactMap(\.error).first {
-            // A cause the Home names is said as on the employee's page; the run's own sentence only otherwise.
-            Text(TeamWords().cause(cause) ?? UserFacingError.text(error)).font(AppTypography.meta).foregroundStyle(AppTheme.warning)
+        if let scheduleError {
+            Text(scheduleError).font(AppTypography.meta).foregroundStyle(AppTheme.warning)
         }
     }
 

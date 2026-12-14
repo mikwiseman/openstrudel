@@ -4,11 +4,12 @@ import SwiftUI
 /// Read-only. Requests are executed turns; tokens and cost are what the engines reported, at API prices.
 struct StatisticsScreen: View {
     @EnvironmentObject private var library: DeviceLibrary
-    @EnvironmentObject private var projects: ProjectsModel
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.colorScheme) private var scheme
     /// True when shown inline as the Statistics page on a phone without an enclosing NavigationBar.
     var embedded = false
+    /// Only the main navigation stack offers the progress page, for the current chat's Home.
+    var progressHomeID: String? = nil
     /// The fullest limit the chat's Home reports, when the page was opened from the home.
     var limit: (used: Double, weekly: Bool)? = nil
     @StateObject private var model = StatisticsModel()
@@ -73,24 +74,24 @@ struct StatisticsScreen: View {
                     tiles(slice, in: all)
                     UsageBars(slices: all, period: period, highlighted: slice.id, chosen: $chosen, previewed: $previewed)
                         .padding(.top, 12)
-                    if !projects.items.isEmpty {
-                        projectsPulse.padding(.top, 32)
-                    }
                     if scope == "all" && current.homes.count > 1 { homeSplit(current).padding(.top, 40) }
                     rows(L("Где работали"), current.chats, key: "chats")
                     rows(L("Расписания"), current.schedules, key: "schedules", schedule: true)
                     if current.models.contains(where: { $0.id != "/" }) { rows(L("Модели"), current.models, key: "models", model: true) }
                     origin(current).padding(.top, 48)
                     notes(current).padding(.top, 24)
-                    // The limits in full and the first steps live on their own page, a step from the numbers.
-                    NavigationLink(value: HomePlace.progress) {
-                        Label(L("Limits and usage"), systemImage: "gauge.with.dots.needle.33percent")
-                            .font(AppTypography.meta.weight(.medium)).foregroundStyle(.primary)
-                            .padding(.horizontal, 14).frame(minHeight: max(36, controlTarget))
-                            .background(AppTheme.surface, in: Capsule()).contentShape(Capsule())
+                    if let progressHomeID, scope == "all" || scope == progressHomeID {
+                        NavigationLink(value: HomePlace.progress) {
+                            let home = clients.first { $0.id == progressHomeID }
+                            let suffix = scope == "all" && clients.count > 1 ? home.map { " · " + $0.displayName } ?? "" : ""
+                            Label(L("Limits and usage") + suffix, systemImage: "gauge.with.dots.needle.33percent")
+                                .font(AppTypography.meta.weight(.medium)).foregroundStyle(.primary)
+                                .padding(.horizontal, 14).frame(minHeight: max(36, controlTarget))
+                                .background(AppTheme.surface, in: Capsule()).contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain).padding(.top, 28)
+                        .accessibilityIdentifier("openProgress")
                     }
-                    .buttonStyle(.plain).padding(.top, 28)
-                    .accessibilityIdentifier("openProgress")
                 }
                 .frame(maxWidth: Layout.column + 80, alignment: .leading)
                 .padding(.horizontal, embedded ? HomeMetrics.margin : Layout.edge)
@@ -149,7 +150,9 @@ struct StatisticsScreen: View {
                 .padding(.top, TileMetrics.side * 0.06)
                 .accessibilityElement(children: .contain)
             }
-            if let limit { LimitTile(used: limit.used, weekly: limit.weekly) }
+            if let limit, shownClients.count == 1, shownClients.first?.id == progressHomeID {
+                LimitTile(used: limit.used, weekly: limit.weekly)
+            }
             if let cost = slice.costUsd {
                 NumberTile(label: L("Стоимость"), value: "≈ " + Self.money(cost), caption: L("по ценам API"),
                            skin: .paper(WAI.Palette.schoolTint))
@@ -192,50 +195,6 @@ struct StatisticsScreen: View {
             .disabled(model.refreshing)
             .accessibilityLabel(L("Обновить"))
             .accessibilityIdentifier("refreshStatistics")
-        }
-    }
-
-    private var projectsPulse: some View {
-        let allRuns = projects.items.flatMap(\.project.recentRuns)
-        let shipped = allRuns.filter { $0.state == "completed" }.count
-        let failed = allRuns.filter { $0.state == "failed" }.count
-        return WAICard(radius: WAI.Radius.xl) {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    Text(L("Проекты и сборки"))
-                        .wai(WAI.Typography.rowTitle)
-                        .foregroundStyle(WAI.Palette.ink)
-                    Spacer()
-                    Text("\(projects.items.count)")
-                        .wai(WAI.Typography.chip)
-                        .monospacedDigit()
-                        .foregroundStyle(WAI.Palette.ink3)
-                }
-                HStack(spacing: 16) {
-                    pulseStat(label: L("В работе"), value: projects.activeBuildCount, tone: WAI.Palette.blue)
-                    pulseStat(label: L("Ждут решения"), value: projects.attentionCount, tone: projects.attentionCount > 0 ? WAI.Palette.schoolInk : WAI.Palette.ink3)
-                    pulseStat(label: L("Выкачено"), value: shipped, tone: WAI.Palette.green)
-                    if failed > 0 {
-                        pulseStat(label: L("Сбои"), value: failed, tone: WAI.Palette.red)
-                    }
-                }
-            }
-            .padding(18)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .accessibilityIdentifier("statisticsProjects")
-    }
-
-    private func pulseStat(label: String, value: Int, tone: Color) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(value.formatted(.number.locale(L10n.locale)))
-                .font(WAI.Typography.font(20, weight: .regular))
-                .monospacedDigit()
-                .foregroundStyle(value > 0 ? tone : WAI.Palette.ink3)
-            Text(label)
-                .wai(WAI.Typography.caption)
-                .foregroundStyle(WAI.Palette.ink2)
-                .lineLimit(1)
         }
     }
 

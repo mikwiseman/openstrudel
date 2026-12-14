@@ -398,7 +398,7 @@ private struct NewsToolbar: ViewModifier {
                 }
             }
             .sheet(item: $details) { profile in
-                BotDetailsView(profile: profile, conversationID: feed.conversationID, cause: failures.failure(profile.id, on: feed.client)?.code)
+                BotDetailsView(profile: profile, conversationID: feed.conversationID, issue: failures.failure(profile.id, on: feed.client))
                     .environmentObject(feed.client)
             }
             .sheet(item: $composing) { request in

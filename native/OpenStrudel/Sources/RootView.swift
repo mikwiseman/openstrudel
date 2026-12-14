@@ -403,7 +403,7 @@ struct OpenStrudelRootView: View {
             CheckInsPage(refresh: { await refreshActivity(includeLimits: false) })
         case .progress:
             ProgressPage(model: activity, limits: limits, scope: activityScope, refresh: { await refreshActivity(includeLimits: true, force: true) }, openChat: { open(.chat) })
-        case .statistics: StatisticsScreen(limit: limits.scope == activityScope ? Shelf.limit(limits.accounts) : nil)
+        case .statistics: StatisticsScreen(progressHomeID: client.id, limit: limits.scope == activityScope ? Shelf.limit(limits.accounts) : nil)
         case .projects: ProjectsView(onDiscussProject: discussProject)
         case .news: UnifiedNewsView(
             embedded: false,

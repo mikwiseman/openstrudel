@@ -274,9 +274,19 @@ final class TeamFailures: ObservableObject {
         let since: Date?
         let reason: String?
         var code: String?
+        var scheduleID: String?
         var task: String?
         var latest: Date?
         var next: Date?
+
+        /// A task may have run again or been paused since the Team page refreshed.
+        func affectedSchedule(in tasks: [ChatSchedule]) -> ChatSchedule? {
+            guard let scheduleID else { return nil }
+            return tasks.first {
+                $0.id == scheduleID && $0.enabled &&
+                ($0.lastRunStatus == nil || $0.lastRunStatus == "failed" || $0.lastRunStatus == "uncertain")
+            }
+        }
     }
     @Published private(set) var known: [String: Failure] = [:]
 
@@ -299,6 +309,7 @@ final class TeamFailures: ObservableObject {
             guard next[key] == nil else { continue }
             let latest = Team.date(item.latestFinishedRun)
             next[key] = Failure(since: Team.date(failure.since), reason: failure.reason, code: failure.code,
+                                scheduleID: item.id,
                                 task: latest == nil ? nil : item.name, latest: latest,
                                 next: latest == nil || item.backupOf != nil ? nil : Team.date(item.nextRunAt))
         }
@@ -433,17 +444,20 @@ struct TeamWords {
     }
 
     /// Only this task missed a run. Another task or the chat itself may be working normally.
-    func runNotice(_ issue: TeamFailures.Failure, now: Date) -> (title: String, detail: String)? {
+    func runNotice(_ issue: TeamFailures.Failure, now: Date, visibleNext: Date? = nil) -> (title: String, detail: String)? {
         guard let task = issue.task, let latest = issue.latest else { return nil }
         let title = cause(issue.code) ?? self("Scheduled task failed")
         let context = Shelf.clipped(task, to: 64) + " · " + moment(latest, now: now)
-        let action: String?
-        switch issue.code {
-        case "delivery": action = self("Reply saved. Check Telegram before sending again.")
-        case "interrupted": action = self("Check the chat before trying again.")
-        default: action = issue.next.flatMap { $0 > now ? nextRun($0, now: now) : nil }
-        }
+        let action = runAction(issue, now: now, visibleNext: visibleNext)
         return (title, [context, action].compactMap { $0 }.joined(separator: "\n"))
+    }
+
+    func runAction(_ issue: TeamFailures.Failure, now: Date, visibleNext: Date? = nil) -> String? {
+        switch issue.code {
+        case "delivery": self("Reply saved. Check Telegram before sending again.")
+        case "interrupted": self("Check the chat before trying again.")
+        default: issue.next.flatMap { $0 > now && $0 != visibleNext ? nextRun($0, now: now) : nil }
+        }
     }
 
     /// «Не получается с 07:15: закончился лимит модели.» The day is named when it is not today. A cause the Home names

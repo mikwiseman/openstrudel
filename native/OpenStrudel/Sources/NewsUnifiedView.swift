@@ -70,6 +70,7 @@ struct UnifiedNewsView: View {
     @EnvironmentObject private var library: DeviceLibrary
     @EnvironmentObject private var newsroom: Newsroom
     var embedded = false
+    var isActive = true
     let openStory: (ReaderRoute, NewsFeed, String) -> Void
     let openDesk: (ReaderRoute) -> Void
     let discuss: (ChatContext) -> Void
@@ -149,7 +150,7 @@ struct UnifiedNewsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 headerBar(unseenCount: snap.unseenCount)
-                WAISearchField(query: $query, prompt: L("Search news"), identifier: "newsSearchField")
+                WAISearchField(query: $query, prompt: L("Search news"), identifier: "newsSearchField", isActive: isActive)
                 if snap.availableCategories.count > 1 {
                     categoryStrip(available: snap.availableCategories, counts: snap.counts)
                 }

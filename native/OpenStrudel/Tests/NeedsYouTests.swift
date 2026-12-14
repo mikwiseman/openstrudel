@@ -117,6 +117,22 @@ import Testing
         #expect(card.title == "Scheduled task timed out")
         #expect(card.text?.contains("Daily leads") == true && card.text?.contains("tomorrow") == true)
         #expect(card.at == Self.instant("2026-11-10T05:30:00.000Z"))
+        var issue = try #require(failures.failure("p1", on: client))
+        func schedule(_ id: String, _ last: String, enabled: Bool = true) -> ChatSchedule {
+            ChatSchedule(id: id, conversationId: "c", name: "Daily leads", prompt: "", cron: "30 8 * * *",
+                         timezone: "UTC", enabled: enabled, nextRunAt: "2026-11-11T08:30:00.000Z",
+                         telegramChatId: nil, lastRunStatus: last)
+        }
+        let unrelated = schedule("different", "failed")
+        #expect(issue.affectedSchedule(in: [unrelated, schedule("Daily leads", "failed")])?.id == "Daily leads")
+        #expect(issue.affectedSchedule(in: [unrelated, schedule("Daily leads", "completed")]) == nil)
+        #expect(issue.affectedSchedule(in: [schedule("Daily leads", "uncertain", enabled: false)]) == nil)
+        #expect(issue.affectedSchedule(in: [schedule("Daily leads", "uncertain")])?.id == "Daily leads")
+        let next = try #require(issue.next)
+        // On the employee page the next run is already in the schedule above the notice.
+        #expect(words.runNotice(issue, now: Self.now, visibleNext: next)?.detail.contains("tomorrow") == false)
+        issue.code = "delivery"
+        #expect(words.runNotice(issue, now: Self.now, visibleNext: next)?.detail.contains("Check Telegram") == true)
         let backup = try task("Backup", 6, nil, backup: "Daily leads")
         let saved = try task("Recap", 4, "delivery")
         let check = notice([saved, missed, backup])

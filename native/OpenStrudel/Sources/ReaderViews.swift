@@ -161,7 +161,8 @@ struct EmployeeHeader: View {
                 Button(action: openDetails) {
                     TimelineView(.everyMinute) { timeline in
                         let words = TeamWords()
-                        let notice = words.runNotice(failure, now: timeline.date)
+                        let visibleNext = schedules.isEmpty ? nil : Team.date(profile.nextRunAt)
+                        let notice = words.runNotice(failure, now: timeline.date, visibleNext: visibleNext)
                         let summary = notice.map { $0.title + "\n" + $0.detail }
                             ?? words.failure(since: failure.since, reason: failure.reason, code: failure.code, now: timeline.date)
                         Label(summary, systemImage: "exclamationmark.triangle")
