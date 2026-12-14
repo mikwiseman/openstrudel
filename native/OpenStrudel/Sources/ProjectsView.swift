@@ -74,7 +74,7 @@ struct ProjectsView: View {
                     Spacer()
                     Button { Task { await projects.refresh(library.teamHomes, quiet: false) } } label: {
                         if projects.loading { ProgressView().controlSize(.small) }
-                        else { Image(systemName: "arrow.clockwise") }
+                        else { Image(systemName: "arrow.clockwise").font(.system(size: 16, weight: .medium)) }
                     }
                     .buttonStyle(.waiIcon)
                     .disabled(projects.loading)
