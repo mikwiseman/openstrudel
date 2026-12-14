@@ -210,6 +210,29 @@ it.each(["voice", "audio", "video_note", "video", "document"] as const)("transcr
  expect(run.mock.calls.map(c=>c[0])).toEqual([expect.stringContaining("\n\nFirst"),expect.stringContaining("\n\nSecond")]);await m.close();
 });
 
+it("handles an owner's first private voice note exactly once when it creates the chat history", async () => {
+ const {a,run,m,s}=setup();
+ s.linkTelegramChat({chatId:"42",title:"Owner",allowedSenders:["42"]});
+ expect(s.getTelegramChat("42")?.conversationId).toBeNull();
+ const goal="In OpenStrudel, add a search field and show me a preview.";
+ a.transcribe=vi.fn(async()=>goal);
+ const sent:string[]=[];
+ vi.stubGlobal("fetch",vi.fn(async(url:string,init:RequestInit)=>{
+   if(url.includes("/file/"))return new Response(new Uint8Array([1]));
+   if(url.endsWith("getFile"))return Response.json({ok:true,result:{file_path:"voice.ogg",file_size:1}});
+   if(url.endsWith("sendMessage"))sent.push(JSON.parse(String(init.body)).text);
+   return Response.json({ok:true,result:{message_id:sent.length+100}});
+ }));
+ const update={update_id:11,message:{message_id:11,from:{id:42},chat:{id:42,type:"private"},voice:{file_id:"v",file_size:1}}};
+ try {
+   await a.processUpdate(update);await a.processUpdate(update);
+   expect(sent[0]).toBe("📝 "+goal);
+   expect(a.transcribe).toHaveBeenCalledTimes(1);
+   expect(run).toHaveBeenCalledTimes(1);
+   expect(s.listMessages(s.getTelegramChat("42")!.conversationId!)[0]?.text).toBe(goal);
+ } finally { a.stop();await m.close(); }
+});
+
 it("publishes the transcript before model work and still answers if its preview delivery is uncertain", async () => {
  const {a,run,m,s}=setup();s.bindTelegramChat("-100",s.createProfile({name:"Voice"}).id);
  a.transcribe=vi.fn(async()=>"Расшифровка записи");const events:string[]=[];

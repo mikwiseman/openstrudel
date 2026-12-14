@@ -8,6 +8,7 @@ import { MockCodexEngine } from "../src/codex.js";
 import { OpenStrudelRuntime } from "../src/runtime.js";
 
 import * as github from "../src/github.js";
+import * as worker from "../src/project-worker.js";
 import { Store } from "../src/store.js";
 import { AppUpdater, type AppSpec, type AppTargetDispatcher } from "../src/app-updater.js";
 import { createAppUpdaterRunner } from "../src/app-updater-runner.js";
@@ -84,6 +85,32 @@ async function review(targets: AppSpec["targets"], dispatcher?: AppTargetDispatc
     return {updater,turn,job:job!,cleanup,store,root,spool};
   } catch(error) { cleanup(); throw error; }
 }
+
+it("gives each Android and web package a repeatable worker UUID scoped to its exact revision", async () => {
+  vi.spyOn(worker,"projectWorker").mockReturnValue({
+    dir:"unused",host:"localhost",user:"worker",devices:[],telegram:[],releases:{},sourceRepositories:[],
+    packages:{[repo]:["android","web"]},portfolio:{},
+  });
+  const buildPackage = vi.spyOn(worker,"packageProject").mockImplementation(async (_,repository,id,target,revision) =>
+    ({repository,target,revision:revision!,name:target,size:123,sha256:"f".repeat(64),url:"https://example.test/"+id}));
+  const targets = {android:{kind:"package",packageTarget:"android"},web:{kind:"package",packageTarget:"web"}} as const;
+  const {job,updater,root,cleanup} = await review(targets);
+  try {
+    expect(job.state).toBe("completed");
+    const calls = buildPackage.mock.calls;
+    expect(calls.map(c=>[c[3],c[4]])).toEqual([["android",candidate],["web",candidate]]);
+    for (const call of calls) expect(call[2]).toMatch(/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/);
+    expect(calls[0]![2]).not.toBe(calls[1]![2]);
+    const {dispatcher}=createAppUpdaterRunner(root);
+    const input={job,spec:updater.registry().studio!,targetName:"android",target:targets.android,phase:"prod" as const};
+    await dispatcher(input);
+    expect(calls[2]![2]).toBe(calls[0]![2]);
+    await dispatcher({...input,commitSha:merged});
+    expect(calls[3]![2]).not.toBe(calls[0]![2]);
+    await expect(dispatcher({...input,job:{...job,commitSha:null}})).rejects.toThrow(/revision/);
+    expect(calls).toHaveLength(4);
+  } finally { cleanup(); }
+});
 
 it("waits for Ship on iOS, merges the worker branch once and follows Apple's release commit", async () => {
   const merge = vi.spyOn(github,"mergeWorkerCandidate").mockResolvedValue(merged);

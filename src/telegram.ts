@@ -1052,7 +1052,7 @@ export class TelegramAdapter {
       if (this.isOwner(message.from?.id)) await this.sendMessage(chatId, "Опишите задачу: помощник ответит сам или подключит подходящего сотрудника.", `bind-help:${update.update_id}`);
       this.store.markTelegramUpdate(update.update_id); return;
     }
-    const binding = this.store.getTelegramChat(chatId);
+    let binding = this.store.getTelegramChat(chatId);
     if (binding?.enabled === false) { this.store.markTelegramUpdate(update.update_id); return; }
     if (Number(chatId) < 0 && !binding?.conversationId) {
       this.store.markTelegramUpdate(update.update_id); return;
@@ -1081,6 +1081,9 @@ export class TelegramAdapter {
     // Words in reply to a waiting card are its answer, for the person the card is for.
     const waitingCard = message.reply_to_message && !contextOnly ? this.messages.cards.waiting(chatId, message.reply_to_message.message_id, message.from?.id) : null;
     const conversation = (waitingCard ? this.store.getConversation(waitingCard.conversationId) : null) ?? replyConversation ?? (binding?.conversationId ? this.store.getConversation(binding.conversationId) : null) ?? this.store.getOrCreateConversation({ channel: "telegram", externalId: chatId, title: message.chat.title ?? "Telegram " + chatId });
+    // Creating the first private history also resolves its implicit binding.
+    // Snapshot it before any asynchronous work so a later reassignment still cancels delivery.
+    if (!binding?.conversationId) binding = this.store.getTelegramChat(chatId);
     this.activeChats.set(chatId, (this.activeChats.get(chatId) ?? 0) + 1);
     const stopTyping = contextOnly ? () => {} : this.startTyping(chatId, message.message_thread_id);
     const externalId = chatId + ":" + String(message.message_id), author = [message.from?.first_name,message.from?.last_name].filter(Boolean).join(" ") || undefined;

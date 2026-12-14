@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { requestId } from "./aigid-queue.js";
 import type {
   AppCodingExecutor,
   AppJob,
@@ -276,7 +277,11 @@ export function createAppUpdaterRunner(
         };
       }
       if (!worker) throw new Error("Project worker is required for Android/Web package builds.");
-      const pkg = await packageProject(worker, spec.repo, job.id, target.packageTarget, commitSha ?? job.commitSha ?? null, signal);
+      const revision = commitSha ?? job.commitSha;
+      if (!revision) throw new Error("Missing candidate revision for the package.");
+      // The worker caches one receipt per UUID, including when a job requests multiple packages.
+      const packageId = requestId(job.proposalId, job.id, spec.repo, `package:${target.packageTarget}:${revision}`);
+      const pkg = await packageProject(worker, spec.repo, packageId, target.packageTarget, revision, signal);
       return {
         status: "completed",
         detail: `Built ${pkg.name} (${Math.round(pkg.size / 1024)} KB)`,
