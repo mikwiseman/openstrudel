@@ -256,7 +256,7 @@ struct SharedHomeView: View {
                         }
                         if !feed.stories.isEmpty {
                             Text(L("Published news")).wai(WAI.Typography.h3).accessibilityAddTraits(.isHeader)
-                            NewsSearchField(query: $query)
+                            WAISearchField(query: $query, prompt: L("Search news"), identifier: "newsSearchField")
                             let matches = feed.news(matching: query)
                             if matches.isEmpty {
                                 Text(L("Ничего не найдено")).wai(WAI.Typography.body).foregroundStyle(WAI.Palette.ink2)

@@ -354,6 +354,44 @@ struct WAICard<Content: View>: View {
     }
 }
 
+struct WAISearchField: View {
+    @Binding var query: String
+    let prompt: String
+    let identifier: String
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(WAI.Palette.ink3)
+                .accessibilityHidden(true)
+            TextField(prompt, text: $query, prompt: Text(prompt).foregroundStyle(WAI.Palette.ink2))
+                .textFieldStyle(.plain)
+                .wai(WAI.Typography.body)
+                .foregroundStyle(WAI.Palette.ink)
+            if !query.isEmpty {
+                Button {
+                    query = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .accessibilityLabel(L("Clear search"))
+                        .font(.system(size: 14))
+                        .foregroundStyle(WAI.Palette.ink3)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.leading, 16)
+        .padding(.trailing, query.isEmpty ? 16 : 2)
+        .frame(minHeight: 44)
+        .background(WAI.Palette.canvas, in: Capsule())
+        .waiRing(Capsule())
+        .accessibilityIdentifier(identifier)
+    }
+}
+
 /// Clean WAI rounded text field with 1 pt ink ring (2 pt ink ring when focused).
 struct WAIField<Content: View>: View {
     let focused: Bool
@@ -387,8 +425,40 @@ struct WAISegmentedControl<Value: Hashable>: View {
     var label: String
     @Namespace private var chosen
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
+        if textSize.isAccessibilitySize {
+            Menu {
+                Picker(label, selection: $selection) {
+                    ForEach(options, id: \.value) { option in
+                        Text(option.title).tag(option.value)
+                    }
+                }
+                .pickerStyle(.inline)
+            } label: {
+                HStack(spacing: 10) {
+                    Text(options.first { $0.value == selection }?.title ?? label)
+                        .wai(WAI.Typography.rowTitle)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.system(size: 16, weight: .semibold))
+                }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 8)
+                .frame(minHeight: 44)
+                .foregroundStyle(WAI.Palette.ink)
+                .background(WAI.Palette.paper, in: RoundedRectangle(cornerRadius: WAI.Radius.l))
+            }
+            .accessibilityLabel(label)
+            .accessibilityValue(options.first { $0.value == selection }?.title ?? "")
+        } else {
+            segments
+        }
+    }
+
+    private var segments: some View {
         HStack(spacing: 2) {
             ForEach(Array(options.enumerated()), id: \.offset) { _, option in
                 let isChosen = option.value == selection

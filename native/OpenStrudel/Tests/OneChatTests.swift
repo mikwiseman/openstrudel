@@ -6,6 +6,32 @@ import Testing
 /// Home still answers as itself.
 @Suite(.serialized)
 @MainActor struct OneChatTests {
+    @Test func aProjectOpensOnItsOwnHomeAndDoesNotCarryAPersonalDraft() throws {
+        let harness = try Harness(OneChatFixture())
+        defer { harness.close() }
+        let library = harness.library(otherHomes: 1)
+        let personal = library.active, work = library.clients[1]
+        let project = ProjectSummary(id: "studio", name: "Studio", repo: "example/studio", defaultBranch: "main", source: "manual",
+            allowedProviders: ["codex"], targets: [], environments: .init(), pendingProposals: [], activeRun: nil, recentRuns: [])
+        let item = HomeProject(homeID: work.id, homeName: "Work", project: project)
+        let original = HomeDrafts.key(home: personal.baseURLString, profile: nil, chat: nil)
+        let target = HomeDrafts.key(home: work.baseURLString, profile: nil, chat: nil)
+        library.saveDraft("Personal draft", for: original)
+        #expect(!library.startProjectChat(item))
+        #expect(library.active === personal)
+        #expect(library.draft(for: original) == "Personal draft")
+        #expect(library.draftContext(for: original) == nil)
+        #expect(library.draftContext(for: target) == nil)
+        library.saveDraft("", for: original)
+        #expect(library.startProjectChat(item))
+        #expect(library.active === work)
+        #expect(library.draftContext(for: original) == nil)
+        #expect(library.draftContext(for: target) == .project(item))
+        let removed = HomeProject(homeID: "removed", homeName: "Removed", project: project)
+        #expect(!library.startProjectChat(removed))
+        #expect(library.draftContext(for: target) == .project(item))
+    }
+
     @Test func theChatOpensOnTheMainAssistantAndKeepsAnEmployeesOldDraft() throws {
         let fixture = OneChatFixture(), harness = try Harness(fixture)
         defer { harness.close() }

@@ -100,6 +100,28 @@ final class DeviceLibrary: ObservableObject {
     /// Moves the chat to another paired Home when nothing is in flight; the previous Home's chat stays readable.
     @discardableResult func changePrimary(to client: HomeClient) -> Bool { select(client) }
 
+    /// A project is an action on its own Home. Never turn a missing or busy
+    /// connection into a project of the chat the user happened to have open.
+    func startProjectChat(_ item: HomeProject) -> Bool {
+        guard let source = visibleClients.first(where: { $0.id == item.homeID }),
+              source.isConfigured, !source.connectionNeedsPairing, !source.homeUnreachable else {
+            active.errorMessage = L("Reconnect to \(item.homeName) to discuss this project.")
+            return false
+        }
+        let key = HomeDrafts.key(home: source.baseURLString, profile: nil, chat: nil)
+        let project = ChatContext.project(item)
+        if let existing = draftContext(for: key), existing != project {
+            active.errorMessage = L("Сначала отправьте или уберите черновик.")
+            return false
+        }
+        guard changePrimary(to: source) else {
+            active.errorMessage = primaryChangeBlocker
+            return false
+        }
+        attach(project)
+        return true
+    }
+
     /// The client, message or story attached to a draft, kept with the draft text so it survives navigation and relaunch.
     @Published private(set) var draftContexts: [String: ChatContext] = [:]
     func draftContext(for key: String) -> ChatContext? { draftContexts[key] }
@@ -213,18 +235,25 @@ final class DeviceLibrary: ObservableObject {
     }
 
     // Keep unsent project requests out of the chat draft list. Each connection owns its own drafts.
-    func projectDraft(home: String, project: String) -> String {
-        defaults.string(forKey: "openstrudel.projectDraft." + home + "." + project) ?? ""
+    func projectDraft(home: String, project: String, repository: String) -> String {
+        let legacy = "openstrudel.projectDraft." + home + "." + project
+        let key = legacy + "." + repository.lowercased()
+        if let text = defaults.string(forKey: key) { return text }
+        // The previous version stored just one draft under this project ID.
+        guard let text = defaults.string(forKey: legacy) else { return "" }
+        defaults.set(text, forKey: key)
+        defaults.removeObject(forKey: legacy)
+        return text
     }
 
-    func saveProjectDraft(_ text: String, home: String, project: String) {
-        let key = "openstrudel.projectDraft." + home + "." + project
+    func saveProjectDraft(_ text: String, home: String, project: String, repository: String) {
+        let key = "openstrudel.projectDraft." + home + "." + project + "." + repository.lowercased()
         if text.isEmpty { defaults.removeObject(forKey: key) } else { defaults.set(text, forKey: key) }
     }
 
-    func finishProjectDraft(_ submitted: String, home: String, project: String) {
-        guard projectDraft(home: home, project: project) == submitted else { return }
-        saveProjectDraft("", home: home, project: project)
+    func finishProjectDraft(_ submitted: String, home: String, project: String, repository: String) {
+        guard projectDraft(home: home, project: project, repository: repository) == submitted else { return }
+        saveProjectDraft("", home: home, project: project, repository: repository)
     }
 
     func add(_ client: HomeClient, select shouldSelect: Bool = true) {

@@ -44,7 +44,7 @@ import { runtimeIssues } from "./operations.js";
 import { newsFeed, newsStamp } from "./news.js";
 import { deletePost, listPosts, requestPost, updatePost } from "./news-posts.js";
 import { ClientsAdapter, ClientsError, clientSourceSchema, clientsRefusal, type ClientRef } from "./clients.js";
-import { resolveMessageContext } from "./message-context.js";
+import { checkProjectRepository, resolveMessageContext } from "./message-context.js";
 import { Correspondence, choosesCorrespondenceModel, configureCorrespondence, correspondenceWebhook } from "./correspondence.js";
 import { GmailPush } from "./gmail-push.js";
 import type { UsageReport } from "./usage.js";
@@ -149,8 +149,9 @@ export class HttpApi {
   }
 
   /** What the app attached to a message. A client needs the owner and the company connector; a quote of this Home is read here. */
-  private async messageContext(body: Record<string, any>, canManageAccount: boolean) {
+  private async messageContext(body: Record<string, any>, canManageAccount: boolean, deviceId?: string) {
     if (body.context === undefined || body.context === null) return undefined;
+    if (body.context.type === "project" && !canManageAccount) throw new HomeError("Проекты доступны владельцу устройства.",403);
     if (typeof body.context === "object" && body.context.type === "client") {
       if (!canManageAccount) throw clientsRefusal("owner_only");
       if (!this.clients) throw new HomeError("Обновите OpenStrudel на этом устройстве, чтобы обсуждать клиентов.", 501);
@@ -161,10 +162,15 @@ export class HttpApi {
       nodeId: this.home.state.nodeId,
       verifyClient: (ref: ClientRef) => this.clients!.verify(ref),
       resolveProject: async (projectId: string) => {
-        if (!canManageAccount || !this.messages.appUpdater) return null;
-        const overview = await this.messages.appUpdater.overview().catch(() => null);
-        const app = overview?.apps.find(a => a.id === projectId);
-        return app ? { projectId: app.id, name: app.name, repo: app.repo, defaultBranch: app.defaultBranch ?? null, targets: (app.targets ?? []).map(t => t.name) } : null;
+        const updater = this.messages.appUpdater;
+        if (!updater) return null;
+        const registry = updater.registry();
+        const app = Object.hasOwn(registry, projectId) ? registry[projectId] : undefined;
+        if (!app) return null;
+        if (!updater.allowsDevice(app, deviceId)) {
+          throw new HomeError("У этого устройства нет доступа к проекту.", 403);
+        }
+        return { projectId, name: app.name ?? projectId, repo: app.repo, defaultBranch: app.defaultBranch, targets: Object.keys(app.targets) };
       },
     });
   }
@@ -499,6 +505,11 @@ export class HttpApi {
         if (!canManageAccount) throw new HomeError("Изменять проекты может владелец устройства.", 403);
         if (!this.messages.appUpdater) throw new HomeError("Project updater unavailable.", 503);
         const body = await this.body(request, 64 * 1024);
+        if (body.repo !== undefined) {
+          const apps = this.messages.appUpdater.registry();
+          const id = projectPropose[1]!;
+          checkProjectRepository(body.repo, Object.hasOwn(apps, id) ? apps[id] : undefined);
+        }
         const mainConv = this.store.getOrCreateConversation({ channel: "api", externalId: "main", title: "OpenStrudel" });
         const conversationId = typeof body.conversationId === "string" && body.conversationId.trim() ? body.conversationId.trim() : mainConv.id;
         const turn = {
@@ -1251,7 +1262,7 @@ export class HttpApi {
         const body = await this.body(request);
         if (body.mode !== undefined && body.mode !== "steer" && body.mode !== "queue") throw new HomeError("Выберите: уточнить сейчас или отправить после ответа.");
         const outputSchema = answerSchema(body.outputSchema), reasoningEffort = appEffort(body.reasoningEffort);
-        const context = await this.messageContext(body, canManageAccount);
+        const context = await this.messageContext(body, canManageAccount, projectDevice);
         const submission = await this.messages.submit({
           mode: body.mode,
           channel: body.channel === "telegram" ? "telegram" : "api",

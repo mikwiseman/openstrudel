@@ -201,14 +201,18 @@ struct ProjectSummary: Codable, Hashable, Identifiable {
     let activeRun: ProjectRun?
     let recentRuns: [ProjectRun]
 
-    var needsAttention: Bool {
-        !pendingProposals.isEmpty || activeRun?.isWaitingForShip == true
+    // The newest job and an older review can both require attention.
+    var activeRuns: [ProjectRun] {
+        let current = recentRuns.filter(\.isActive)
+        if let activeRun, activeRun.isActive, !current.contains(where: { $0.id == activeRun.id }) {
+            return [activeRun] + current
+        }
+        return current
     }
 
-    var isRunning: Bool {
-        guard let activeRun else { return false }
-        return activeRun.isActive && !activeRun.isWaitingForShip
-    }
+    var decisions: Int { pendingProposals.count + activeRuns.filter(\.isWaitingForShip).count }
+    var needsAttention: Bool { decisions > 0 }
+    var isRunning: Bool { activeRuns.contains { !$0.isWaitingForShip } }
 }
 
 struct ProjectsOverview: Codable {
@@ -238,13 +242,35 @@ struct HomeProject: Identifiable, Hashable {
     let project: ProjectSummary
     var id: String { homeID + ":" + project.id }
 
-    // Match aliases before grouping. The same repository on two Homes is two independent choices.
-    static func choices(_ items: [HomeProject], query: String = "") -> [HomeProject] {
-        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        let matching = term.isEmpty ? items : items.filter { item in
-            [item.homeName, item.project.name, item.project.id, item.project.repo]
-                .contains { $0.localizedCaseInsensitiveContains(term) }
+    enum Filter: CaseIterable {
+        case all, waiting, running
+
+        var title: String {
+            switch self {
+            case .all: L("Все")
+            case .waiting: L("Ждут")
+            case .running: L("В работе")
+            }
         }
+    }
+
+    // A project may have a separate release configuration for the same repository.
+    // Keep each one available here. The quick picker below only needs one shortcut.
+    static func list(_ items: [HomeProject], filter: Filter, query: String) -> [HomeProject] {
+        let words = query.lowercased().split(whereSeparator: \.isWhitespace)
+        return items.filter { item in
+            let project = item.project
+            if filter == .waiting && !project.needsAttention { return false }
+            if filter == .running && !project.isRunning { return false }
+            if words.isEmpty { return true }
+            let fields = [item.homeName, project.name, project.id, project.repo] + project.targets.map(\.targetLabel)
+            let text = fields.joined(separator: " ").lowercased()
+            return words.allSatisfy { text.contains($0) }
+        }
+    }
+
+    static func choices(_ items: [HomeProject], query: String = "") -> [HomeProject] {
+        let matching = list(items, filter: .all, query: query)
         let ordered = matching.filter { $0.project.needsAttention || $0.project.isRunning }
             + matching.filter { !$0.project.recentRuns.isEmpty } + matching
         var seen = Set<String>()
@@ -310,11 +336,13 @@ extension HomeClient {
 
     func proposeProjectChange(
         appId: String,
+        repository: String,
         goal: String,
         targets: [String],
         provider: String
     ) async throws -> ProjectProposalEnvelope {
         let payload: [String: Any] = [
+            "repo": repository,
             "goal": goal,
             "targets": targets,
             "provider": provider,
@@ -362,27 +390,35 @@ final class ProjectsModel: ObservableObject {
     @Published private(set) var loaded = false
     @Published private(set) var busyIDs: Set<String> = []
     @Published var errorMessage: String?
+    // A background catalog refresh must not erase the result of an owner's action.
+    struct ActionFailure {
+        let homeID: String
+        let projectID: String
+        let message: String
+    }
+    @Published var actionFailure: ActionFailure?
+    private var refreshID = 0
 
     var attentionCount: Int {
-        items.reduce(0) { sum, item in
-            sum + item.project.pendingProposals.count + (item.project.activeRun?.isWaitingForShip == true ? 1 : 0)
-        }
+        items.reduce(0) { $0 + $1.project.decisions }
     }
 
     var activeBuildCount: Int {
         items.filter { $0.project.isRunning }.count
     }
 
-    var hasActiveWork: Bool {
-        activeBuildCount > 0 || items.contains { $0.project.activeRun?.isActive == true }
-    }
+    var hasActiveWork: Bool { items.contains { $0.project.isRunning } }
 
     func refresh(_ homes: [HomeClient], quiet: Bool = true) async {
+        refreshID += 1
+        let request = refreshID
         if !quiet { loading = true }
-        defer { loading = false; loaded = true }
+        defer { if request == refreshID { loading = false } }
         var collected: [HomeProject] = []
         var firstError: String?
-        for home in homes where home.health != nil && !home.homeUnreachable && !home.isSignedOut {
+        let connected = homes.filter { $0.health != nil && !$0.homeUnreachable && !$0.isSignedOut && !$0.connectionNeedsPairing }
+        if connected.isEmpty && !homes.isEmpty { firstError = L("Check your connection and try again.") }
+        for home in connected {
             do {
                 let overview = try await home.readProjects()
                 for app in overview.apps {
@@ -391,68 +427,62 @@ final class ProjectsModel: ObservableObject {
             } catch {
                 // Older Homes or non-owner devices simply have no Projects catalog.
                 if case HomeClientError.refused = error { continue }
-                if firstError == nil && !quiet { firstError = error.localizedDescription }
+                if firstError == nil { firstError = home.displayName + " · " + error.localizedDescription }
             }
         }
+        guard request == refreshID, !Task.isCancelled else { return }
+        loaded = true
         if items != collected { items = collected }
-        if !collected.isEmpty { errorMessage = nil }
-        else if let firstError { errorMessage = firstError }
+        errorMessage = firstError
     }
 
     func propose(
         on home: HomeClient,
         appId: String,
+        repository: String,
         goal: String,
         targets: [String],
         provider: String,
         allHomes: [HomeClient]
     ) async throws -> ProjectProposal {
-        let key = "propose:" + appId
+        let key = "propose:" + home.id + ":" + appId
         busyIDs.insert(key)
         defer { busyIDs.remove(key) }
-        let env = try await home.proposeProjectChange(appId: appId, goal: goal, targets: targets, provider: provider)
+        let env = try await home.proposeProjectChange(appId: appId, repository: repository, goal: goal, targets: targets, provider: provider)
         await refresh(allHomes, quiet: true)
         return env.proposal
     }
 
-    func decide(
-        on home: HomeClient,
-        proposal: ProjectProposal,
-        action: String,
-        allHomes: [HomeClient]
-    ) async {
-        busyIDs.insert(proposal.id)
-        defer { busyIDs.remove(proposal.id) }
+    func isBusy(on home: HomeClient, id: String) -> Bool { busyIDs.contains(home.id + ":" + id) }
+
+    private func act(on home: HomeClient, projectID: String, id: String, allHomes: [HomeClient],
+                     perform: () async throws -> Void) async {
+        let key = home.id + ":" + id
+        guard busyIDs.insert(key).inserted else { return }
+        defer { busyIDs.remove(key) }
         do {
-            _ = try await home.decideProjectProposal(id: proposal.id, version: proposal.version, action: action)
-            errorMessage = nil
-            await refresh(allHomes, quiet: true)
+            try await perform()
+            await refresh(allHomes)
         } catch {
-            errorMessage = error.localizedDescription
+            actionFailure = ActionFailure(homeID: home.id, projectID: projectID, message: error.localizedDescription)
+        }
+    }
+
+    func decide(on home: HomeClient, proposal: ProjectProposal, action: String, allHomes: [HomeClient]) async {
+        await act(on: home, projectID: proposal.appId, id: proposal.id, allHomes: allHomes) {
+            _ = try await home.decideProjectProposal(id: proposal.id, version: proposal.version, action: action)
         }
     }
 
     func ship(on home: HomeClient, run: ProjectRun, allHomes: [HomeClient]) async {
-        busyIDs.insert(run.id)
-        defer { busyIDs.remove(run.id) }
-        do {
+        await act(on: home, projectID: run.appId, id: run.id, allHomes: allHomes) {
             _ = try await home.shipProjectRun(id: run.id)
-            errorMessage = nil
-            await refresh(allHomes, quiet: true)
-        } catch {
-            errorMessage = error.localizedDescription
         }
     }
 
     func rollback(on home: HomeClient, run: ProjectRun, reason: String, allHomes: [HomeClient]) async {
-        busyIDs.insert(run.id)
-        defer { busyIDs.remove(run.id) }
-        do {
+        await act(on: home, projectID: run.appId, id: run.id, allHomes: allHomes) {
             _ = try await home.rollbackProjectRun(id: run.id, reason: reason)
-            errorMessage = nil
-            await refresh(allHomes, quiet: true)
-        } catch {
-            errorMessage = error.localizedDescription
         }
     }
 }

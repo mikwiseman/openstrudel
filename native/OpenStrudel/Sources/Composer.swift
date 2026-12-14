@@ -141,7 +141,7 @@ struct Composer: View {
             }
         }
         .sheet(isPresented: $choosingProject) {
-            ProjectPicker { item in context = makeProjectContext(item) }.modifier(InterfaceLanguage())
+            ProjectPicker(homeID: client.id) { item in context = .project(item) }.modifier(InterfaceLanguage())
         }
         .onAppear { attachVoice() }
         .task {
@@ -277,19 +277,10 @@ struct Composer: View {
 
     /// A menu draws its own label only with the plain style; borderless hands it to AppKit,
     /// which drops the 32-pt target and the secondary colour.
-    private func makeProjectContext(_ item: HomeProject) -> ChatContext {
-        let remote: ChatContext.Home? = {
-            guard item.homeID != client.id,
-                  let source = library.teamHomes.first(where: { $0.id == item.homeID }),
-                  let homeId = source.health?.homeId else { return nil }
-            return ChatContext.Home(id: source.id, homeId: homeId, nodeId: source.health?.nodeId, name: source.displayName)
-        }()
-        return .project(item, home: remote)
-    }
-
     private var attachmentMenu: some View {
-        Menu {
-            if !projects.items.isEmpty {
+        let hasProjects = projects.items.contains { $0.homeID == client.id }
+        return Menu {
+            if hasProjects {
                 Button(L("Проект"), systemImage: "shippingbox.fill") { choosingProject = true }
                     .accessibilityIdentifier("composerProjectPicker")
                 Divider()
@@ -298,7 +289,7 @@ struct Composer: View {
             Button(L("Прикрепить файл…"), systemImage: "paperclip") { showFiles = true }
         } label: { ControlGlyph(name: "plus", font: ComposerMetrics.glyph, ink: true) }
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
-            .accessibilityLabel(projects.items.isEmpty ? L("Прикрепить фото или файл") : L("Attach a project, photo or file"))
+            .accessibilityLabel(!hasProjects ? L("Прикрепить фото или файл") : L("Attach a project, photo or file"))
             .help(L("Прикрепить фото или файл до 25 МБ"))
             .disabled(importing)
     }

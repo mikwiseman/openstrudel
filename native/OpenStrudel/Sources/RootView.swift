@@ -27,6 +27,7 @@ struct OpenStrudelRootView: View {
     @State private var chosen: HomePlace?
     /// The pages pushed over the home, when the home is the whole screen.
     @State private var path: [HomePlace] = []
+    @State private var projectChatHome: String?
     /// What each page grew out of: a row, a tile or a capsule. Its way back leads there.
     @State private var sources: [HomePlace: AnyHashable] = [:]
     /// Counts the times the chat was opened to write; its composer takes the keyboard on each.
@@ -96,7 +97,13 @@ struct OpenStrudelRootView: View {
 
     private var conversationScreens: some View {
         screens
-        .onChange(of: client.id) { _, _ in path.removeAll(); detailPath.removeAll(); place = .chat }
+        .onChange(of: client.id) { _, next in
+            path.removeAll()
+            detailPath.removeAll()
+            place = .chat
+            if projectChatHome == next { open(.chat, from: AnyHashable("ask"), writing: true) }
+            projectChatHome = nil
+        }
         .onChange(of: activityScope) { _, _ in activity.clear(); limits.clear() }
         .task(id: "\(pollingPhase)-\(client.id)") {
             guard pollingPhase == .active else { return }
@@ -237,7 +244,13 @@ struct OpenStrudelRootView: View {
                 set: { if !$0 { client.errorMessage = nil } }
             )
         ) {
-            Button(L("Понятно"), role: .cancel) {}
+            if let reason = library.primaryChangeBlocker, client.errorMessage == reason {
+                Button(L("Open chat")) { open(.chat) }
+                    .accessibilityIdentifier("openBlockedChat")
+                Button(L("Отмена"), role: .cancel) {}
+            } else {
+                Button(L("Понятно"), role: .cancel) {}
+            }
         } message: {
             Text(UserFacingError.text(client.errorMessage ?? ""))
         }
@@ -341,6 +354,7 @@ struct OpenStrudelRootView: View {
                      open(place, from: source, writing: source == AnyHashable("composer"))
                  },
                  discuss: discuss,
+                 discussProject: discussProject,
                  openSearch: { showHistory = true },
                  openSettings: {
                      #if os(iOS)
@@ -390,15 +404,7 @@ struct OpenStrudelRootView: View {
         case .progress:
             ProgressPage(model: activity, limits: limits, scope: activityScope, refresh: { await refreshActivity(includeLimits: true, force: true) }, openChat: { open(.chat) })
         case .statistics: StatisticsScreen(limit: limits.scope == activityScope ? Shelf.limit(limits.accounts) : nil)
-        case .projects: ProjectsView(onDiscussProject: { item in
-            let remote: ChatContext.Home? = {
-                guard item.homeID != client.id,
-                      let source = library.teamHomes.first(where: { $0.id == item.homeID }),
-                      let homeId = source.health?.homeId else { return nil }
-                return ChatContext.Home(id: source.id, homeId: homeId, nodeId: source.health?.nodeId, name: library.homeTitle(for: source))
-            }()
-            discuss(.project(item, home: remote))
-        })
+        case .projects: ProjectsView(onDiscussProject: discussProject)
         case .news: UnifiedNewsView(
             embedded: false,
             openStory: { route, feed, storyID in
@@ -412,6 +418,14 @@ struct OpenStrudelRootView: View {
             discuss: discuss
         )
         }
+    }
+
+    private func discussProject(_ item: HomeProject) {
+        let wasHere = library.primary.id == item.homeID
+        guard library.startProjectChat(item) else { return }
+        newsroom.hold()
+        if wasHere { open(.chat, from: AnyHashable("ask"), writing: true) }
+        else { projectChatHome = item.homeID }
     }
 
     /// Opens a place. The chat is one page: when it is already under the open pages, the way to it is back.

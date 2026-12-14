@@ -516,11 +516,10 @@ export class AppUpdater {
   }
 
   /** Resolves an app by exact id, alias (e.g. "aigid" -> "ai-gid"), or canonical owner/repo. */
-  resolveAppId(input: string): string | null {
+  resolveAppId(input: string, reg = this.registry()): string | null {
     const needle = input.trim().toLowerCase();
     if (!needle) return null;
-    const reg = this.registry();
-    if (reg[needle]) return needle;
+    if (Object.hasOwn(reg,needle)) return needle;
     const compact = needle.replace(/[^a-z0-9]/g, "");
     for (const [id, spec] of Object.entries(reg)) {
       if (spec.repo.toLowerCase() === needle) return id;
@@ -539,16 +538,22 @@ export class AppUpdater {
   }
 
   canTrigger(appId: string, turn: TelegramToolContext & { forwarded?: boolean; fromAttachment?: boolean }): boolean {
-    const resolved = this.resolveAppId(appId);
-    const spec = resolved ? this.registry()[resolved] : undefined;
-    if (!spec) return false;
+    const registry = this.registry();
+    const resolved = this.resolveAppId(appId, registry);
+    return !!resolved && this.permits(resolved, registry[resolved]!, turn);
+  }
+
+  allowsDevice(spec: AppSpec, deviceId?: string): boolean {
+    return spec.approvers.devices.length === 0 || Boolean(deviceId && spec.approvers.devices.includes(deviceId));
+  }
+
+  private permits(id: string, spec: AppSpec, turn: TelegramToolContext & { forwarded?: boolean; fromAttachment?: boolean }) {
+    const selected = turn.selectedProject;
+    if (selected && (selected.home || selected.projectId !== id || selected.repo.toLowerCase() !== spec.repo.toLowerCase())) return false;
     // Hard guardrail: scheduled jobs, forwarded text, attachments, or revoked access can NEVER trigger code edits or deploys
     if (turn.scheduled || turn.access === false || turn.forwarded || turn.fromAttachment) return false;
     if (turn.channel === "api") {
-      return (
-        turn.byOwner === true &&
-        (spec.approvers.devices.length === 0 || Boolean(turn.deviceId && spec.approvers.devices.includes(turn.deviceId)))
-      );
+      return turn.byOwner === true && this.allowsDevice(spec, turn.deviceId);
     }
     const sender = turn.telegramSenderId ?? "";
     if (!sender) return false;
@@ -1005,9 +1010,13 @@ export class AppUpdater {
     if (this.options.notify) {
       const title = spec.name ?? displayNameFromSlug(proposal.appId);
       const current = this.getJob(jobId)!;
-      const urlLine = current.prodUrl || current.previewUrl || current.pullUrl;
+      const state = current.state === "dispatched" ? "Delivery started"
+        : current.state === "completed" ? "Completed" : "Check the delivery status";
+      const revision = (current.mergedSha ?? current.commitSha)?.slice(0, 7);
+      const headline = [title, state, current.targets.join(", "), revision].filter(Boolean).join(" · ");
+      const link = current.prodUrl || current.previewUrl || current.pullUrl;
       await this.options
-        .notify(proposal.conversationId, `${title}: ${current.state}${urlLine ? `\n${urlLine}` : ""}\n${receipts[0] ?? ""}`.trim())
+        .notify(proposal.conversationId, [headline, receipts[0], link].filter(Boolean).join("\n"))
         .catch(() => undefined);
     }
   }
@@ -1209,21 +1218,22 @@ export class AppUpdater {
     };
   }
 
-  status(conversationId: string, appId?: string) {
-    const resolved = appId ? (this.resolveAppId(appId) ?? appId) : undefined;
-    const proposals = (
-      this.store.db
-        .prepare(
-          `SELECT id FROM app_proposals WHERE conversation_id = ? ${resolved ? "AND app_id = ?" : ""} ORDER BY updated_at DESC LIMIT 10`,
-        )
-        .all(...(resolved ? [conversationId, resolved] : [conversationId])) as Array<{ id: string }>
-    ).map((r) => this.getProposal(r.id)!);
-    const jobs = (
-      this.store.db
-        .prepare(`SELECT id FROM app_jobs ${resolved ? "WHERE app_id = ?" : ""} ORDER BY updated_at DESC LIMIT 10`)
-        .all(...(resolved ? [resolved] : [])) as Array<{ id: string }>
-    ).map((r) => this.getJob(r.id)!);
-    return { registeredApps: Object.keys(this.registry()), proposals, jobs };
+  status(conversationId: string, appId?: string, turn?: TelegramToolContext) {
+    const registry = this.registry();
+    const resolved = appId ? this.resolveAppId(appId,registry) : undefined;
+    const visible = Object.entries(registry).filter(([id,spec]) => !turn || this.permits(id,spec,turn));
+    if (appId && !visible.some(([id]) => id === resolved)) throw new Error("App unavailable.");
+    const scope = JSON.stringify(Object.fromEntries(visible
+      .filter(([id]) => !resolved || id === resolved).map(([id,spec]) => [id,spec.repo.toLowerCase()])));
+    // Apply permissions before taking the most recent rows. An old repository
+    // with the same project ID must never supply another project's history.
+    const allowed = "(app_id, lower(repo)) IN (SELECT key, value FROM json_each(?))";
+    const proposals = this.store.db.prepare(`SELECT id FROM app_proposals
+      WHERE conversation_id = ? AND ${allowed} ORDER BY updated_at DESC LIMIT 10`)
+      .all(conversationId,scope).map(row => this.getProposal(String(row.id))!);
+    const jobs = this.store.db.prepare(`SELECT id FROM app_jobs WHERE ${allowed} ORDER BY updated_at DESC LIMIT 10`)
+      .all(scope).map(row => this.getJob(String(row.id))!);
+    return {registeredApps:visible.map(([id])=>id),proposals,jobs};
   }
 
   /** Rich catalog view for native/web Projects screen (`GET /v1/projects`). */
@@ -1313,8 +1323,10 @@ export class AppUpdater {
 
   /** The unified universal toolset replacing bespoke aigid_* and project_* tools. */
   tools(turn: TelegramToolContext & { forwarded?: boolean; fromAttachment?: boolean }) {
-    const availableApps = Object.keys(this.registry()).filter((id) => this.canTrigger(id, { ...turn, forwarded: false, fromAttachment: false }));
-    const definitions: DynamicTool[] = availableApps.length
+    // Read one snapshot while choosing tools. Each actual call checks fresh permissions.
+    const readTurn = { ...turn, forwarded: false, fromAttachment: false };
+    const available = Object.entries(this.registry()).some(([id,spec]) => this.permits(id,spec,readTurn));
+    const definitions: DynamicTool[] = available
       ? [
           {
             type: "function",
@@ -1398,7 +1410,7 @@ export class AppUpdater {
     return {
       definitions,
       call: async (name: string, args: Record<string, unknown>) => {
-        if (name === "app_status") return this.status(turn.conversationId, typeof args.appId === "string" ? args.appId : undefined);
+        if (name === "app_status") return this.status(turn.conversationId, typeof args.appId === "string" ? args.appId : undefined,readTurn);
         if (name === "app_propose") {
           return this.propose(turn, {
             appId: String(args.appId ?? ""),

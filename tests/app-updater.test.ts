@@ -40,6 +40,47 @@ function withUpdater(options: ConstructorParameters<typeof AppUpdater>[2] = {}) 
   return { store, updater, cleanup };
 }
 
+it("reads the catalog once when exposing tools and checks access again when a tool runs", async () => {
+  const {store,updater,cleanup} = withUpdater();
+  try {
+    const conversation = store.getOrCreateConversation({channel:"api",externalId:"owner"});
+    const turn = {conversationId:conversation.id,messageId:"m",channel:"api" as const,byOwner:true,deviceId:"dev-mik"};
+    const registry = vi.spyOn(updater,"registry");
+    const tools = updater.tools(turn);
+    expect(registry).toHaveBeenCalledTimes(1);
+    expect(tools.definitions).toHaveLength(5);
+    const current = updater.registry().aigid!;
+    updater.registerApp("aigid",{...current,approvers:{...current.approvers,devices:["someone-else"]}});
+    await expect(tools.call("app_status",{appId:"aigid"})).rejects.toThrow(/unavailable/i);
+    expect(await tools.call("app_status",{})).toMatchObject({registeredApps:["openstrudel"]});
+  } finally { cleanup(); }
+});
+
+it("limits project tools, status and approvals to the project selected for this turn", async () => {
+  const {store,updater,cleanup} = withUpdater();
+  try {
+    const conversation = store.getOrCreateConversation({channel:"api",externalId:"owner"});
+    const turn = {conversationId:conversation.id,messageId:"m",channel:"api" as const,byOwner:true,deviceId:"dev-mik"};
+    const chosen = {projectId:"openstrudel",repo:"mikwiseman/openstrudel",home:null};
+    const plan = updater.propose(turn,{appId:"aigid",goal:"Review pending changes",targets:["ios"]});
+    const local = updater.tools({...turn,selectedProject:chosen});
+    expect(await local.call("app_status",{})).toEqual({registeredApps:["openstrudel"],proposals:[],jobs:[]});
+    await expect(local.call("app_propose",{appId:"aigid",goal:"Wrong project",targets:["ios"]})).rejects.toThrow();
+    await expect(local.call("app_approve",{proposalId:plan.id,version:plan.version,action:"cancel"})).rejects.toThrow();
+    expect(updater.getProposal(plan.id)?.status).toBe("pending_approval");
+    const ok = await local.call("app_propose",{appId:"openstrudel",goal:"Fix project search",targets:["home"]}) as any;
+    expect(ok.appId).toBe("openstrudel");
+    const remote = updater.tools({...turn,selectedProject:{...chosen,home:{id:"other",homeId:"other",name:"Team"}}});
+    expect(remote.definitions).toEqual([]);
+    await expect(remote.call("app_propose",{appId:"openstrudel",goal:"Wrong Home",targets:["home"]})).rejects.toThrow();
+    expect(await remote.call("app_status",{})).toEqual({registeredApps:[],proposals:[],jobs:[]});
+    const spec = updater.registry().openstrudel!;
+    updater.registerApp("openstrudel",{...spec,repo:"example/replacement"});
+    await expect(local.call("app_propose",{appId:"openstrudel",goal:"Stale project",targets:["home"]})).rejects.toThrow();
+    expect(await updater.tools(turn).call("app_status",{appId:"openstrudel"})).toMatchObject({proposals:[],jobs:[]});
+  } finally { cleanup(); }
+});
+
 it("coalesces shared checks and leaves capacity for the owner's release checks", async () => {
   const {updater,cleanup} = withUpdater();
   let now = Date.now();
@@ -418,7 +459,9 @@ describe("Project receipts on the phone", () => {
   }
 
   it("correlates a dispatched build once and ignores ambiguous repository-only callbacks", async () => {
+    const notices: string[] = [];
     const {updater,store,cleanup}=withUpdater({
+      notify: async (_conversation, text) => { notices.push(text); },
       executor: async ({goal}) => ({notes:"Built",checks:"passed",touchedPaths:["a"],sandboxMounts:["/work/repo"],commitSha:goal.includes("first")?sha:"b".repeat(40)}),
       dispatcher: async () => ({status:"dispatched",detail:"Queued"}),
     });
@@ -433,6 +476,12 @@ describe("Project receipts on the phone", () => {
         expect((await updater.shipJob(turn,job!.id)).state).toBe("dispatched");
         jobs.push(job!.id);
       }
+      expect(notices).toHaveLength(2);
+      expect(notices[0]).toContain("Delivery started");
+      expect(notices[0]).toContain(sha.slice(0, 7));
+      expect(notices[0]).toContain("android");
+      expect(notices[1]).toContain("bbbbbbb");
+      expect(notices.join(" ")).not.toMatch(/dispatched|completed|published/i);
       const result={repo:"mikwiseman/ai-gid",state:"completed" as const,detail:"Checks passed"};
       expect(updater.ingestDeliveryEvent(result)).toBeNull();
       expect(updater.ingestDeliveryEvent({...result,commitSha:sha})?.id).toBe(jobs[0]);

@@ -4,6 +4,26 @@ import Testing
 
 @Suite("Voice drafts")
 @MainActor struct VoiceCaptureTests {
+    @Test func aSavedProjectRecordingMovesOnceAndNeverPlaysForAReplacementRepository() throws {
+        let legacy = "project:fixture:" + UUID().uuidString
+        let original = legacy + ":example/studio"
+        let replacement = legacy + ":example/new"
+        let previous = VoiceCapture.draftURL(context: legacy)
+        let migrated = VoiceCapture.draftURL(context: original)
+        let fm = FileManager.default
+        try fm.createDirectory(at: previous.deletingLastPathComponent(), withIntermediateDirectories: true)
+        defer { for url in [previous, migrated, VoiceCapture.draftURL(context: replacement)] { try? fm.removeItem(at: url) } }
+        let clip = Data("recording for studio".utf8)
+        try clip.write(to: previous)
+        let voice = VoiceCapture()
+        voice.attach(context: original, legacyContext: legacy) { _, _ in Issue.record("Do not send on restore") }
+        #expect(voice.phase == .saved)
+        #expect(!fm.fileExists(atPath: previous.path))
+        voice.attach(context: replacement, legacyContext: legacy) { _, _ in Issue.record("Do not send to a replacement") }
+        #expect(voice.phase == .idle)
+        #expect(try Data(contentsOf: migrated) == clip)
+    }
+
     @Test func selectedRecognizerDeliversAnEditablePreviewAndRetainsFailedAudio() async throws {
         let context = "speech-preview-" + UUID().uuidString
         let file = VoiceCapture.draftURL(context: context)

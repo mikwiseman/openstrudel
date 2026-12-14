@@ -7790,6 +7790,13 @@
     "es": "Añade la clave privada completa, incluidas las líneas BEGIN y END. Una clave pública no sirve para iniciar sesión.",
     "he": "יש להוסיף את המפתח הפרטי במלואו, כולל שורות BEGIN ו-END. מפתח ציבורי אינו מתאים לכניסה."
   },
+  "Reconnect to {0} to discuss this project.": {
+    "en": "Reconnect to {0} to discuss this project.",
+    "ru": "Чтобы обсудить проект, подключитесь к «{0}» снова.",
+    "es": "Vuelve a conectarte a {0} para hablar de este proyecto.",
+    "fr": "Reconnectez-vous à {0} pour discuter de ce projet.",
+    "he": "יש להתחבר שוב אל {0} כדי לדון בפרויקט הזה."
+  },
   "Message {0}": {
     "en": "Message {0}",
     "fr": "Message à {0}",
@@ -14112,11 +14119,11 @@
     "he": "מוכן לבדיקה"
   },
   "GitHub is still running checks. Try again when they finish.": {
-    "en": "GitHub is still running checks. Try again when they finish.",
-    "ru": "Проверки GitHub ещё идут. Повторите после их завершения.",
-    "fr": "Les vérifications GitHub sont en cours. Réessayez une fois terminées.",
-    "es": "Las comprobaciones de GitHub siguen en curso. Vuelve a intentarlo cuando terminen.",
-    "he": "הבדיקות ב־GitHub עדיין מתבצעות. יש לנסות שוב בסיומן."
+    "en": "GitHub is still checking this pull request. Try publishing again when the checks pass.",
+    "ru": "GitHub ещё проверяет этот пул-реквест. Когда проверки пройдут, повторите публикацию.",
+    "fr": "GitHub vérifie encore cette pull request. Relancez la publication une fois les vérifications réussies.",
+    "es": "GitHub sigue comprobando esta solicitud de cambios. Vuelve a publicar cuando se superen las comprobaciones.",
+    "he": "GitHub עדיין בודק את בקשת המיזוג הזו. אפשר לנסות לפרסם שוב כשהבדיקות יעברו."
   },
   "Checks didn’t pass. Review the pull request before publishing.": {
     "en": "Checks didn’t pass. Review the pull request before publishing.",
@@ -14383,5 +14390,33 @@
     "fr": "L’accès a changé. Rouvrez Personnes pour vérifier la sélection.",
     "es": "El acceso ha cambiado. Abre Personas para revisar la selección.",
     "he": "הגישה השתנתה. יש לפתוח שוב את מסך האנשים ולבדוק את הבחירה."
+  },
+  "Nothing waiting for review": {
+    "en": "Nothing waiting for review",
+    "ru": "Нет задач на проверку",
+    "fr": "Rien à examiner",
+    "es": "Nada pendiente de revisión",
+    "he": "אין מה לבדוק כרגע"
+  },
+  "No builds in progress": {
+    "en": "No builds in progress",
+    "ru": "Сейчас нет активных сборок",
+    "fr": "Aucune compilation en cours",
+    "es": "No hay compilaciones en curso",
+    "he": "אין כרגע תהליכי בנייה פעילים"
+  },
+  "Project unavailable": {
+    "en": "Project unavailable",
+    "ru": "Проект недоступен",
+    "fr": "Projet indisponible",
+    "es": "Proyecto no disponible",
+    "he": "הפרויקט אינו זמין"
+  },
+  "This project changed. Reopen it and check the repository.": {
+    "en": "This project changed. Reopen it and check the repository.",
+    "ru": "Проект изменился. Откройте его заново и проверьте репозиторий.",
+    "fr": "Ce projet a changé. Rouvrez-le et vérifiez le dépôt.",
+    "es": "Este proyecto cambió. Vuelve a abrirlo y comprueba el repositorio.",
+    "he": "הפרויקט השתנה. יש לפתוח אותו מחדש ולבדוק את המאגר."
   }
 }

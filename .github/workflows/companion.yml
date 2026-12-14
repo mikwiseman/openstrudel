@@ -30,4 +30,4 @@ jobs:
           tests/app-delivery.test.ts tests/github.test.ts tests/server-shell.test.ts
           tests/project-delivery.test.ts tests/aigid-cloud-status.test.ts
           tests/model-settings.test.ts tests/providers.test.ts tests/web-routes.test.ts tests/web-access.test.ts
-          tests/web-news.test.ts tests/cards.test.ts
+          tests/web-news.test.ts tests/cards.test.ts tests/message-context.test.ts

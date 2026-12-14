@@ -1021,8 +1021,8 @@
         shipping:"Deploying", dispatched:"Build started", completed:"Выполнено", failed:"Build failed", rolled_back:"Rolled back" };
       return t(labels[status] || (status ? "В работе" : "No runs yet"));
     }
-    function projectWaiting(app) { return app.pendingProposals.length > 0 || app.activeRun?.state === 'awaiting_ship'; }
-    function projectBuilding(app) { return app.activeRun && !['completed','failed','rolled_back','awaiting_ship'].includes(app.activeRun.state); }
+    function projectWaiting(app) { return app.pendingProposals.length > 0 || app.recentRuns.some(run => run.state === 'awaiting_ship'); }
+    function projectBuild(app) { return app.recentRuns.find(run => !['completed','failed','rolled_back','awaiting_ship'].includes(run.state)); }
     async function loadProjects(quiet = true) {
       const request = ++projectsRequest;
       try {
@@ -1058,8 +1058,9 @@
     function updateProjectsDoor() {
       const data = state.projectsData;
       const apps = data?.apps || [];
-      const waiting = (data?.proposals || []).length + apps.filter(a => a.activeRun?.state === 'awaiting_ship').length;
-      const running = apps.filter(projectBuilding).length;
+      const waiting = apps.reduce((total, app) => total + app.pendingProposals.length +
+        app.recentRuns.filter(run => run.state === 'awaiting_ship').length, 0);
+      const running = apps.filter(projectBuild).length;
       const sub = $('projects-door-sub'), badge = $('projects-door-badge');
       sub.textContent = waiting ? t("Ждёт решения: {0}", waiting) : running ? t("Идёт сборка: {0}", running) : apps.length ? t("Проектов: {0}", apps.length) : t("Prompt to ship");
       badge.hidden = !(waiting || running);
@@ -1087,17 +1088,21 @@
       root.append(head, filters, grid);
 
       function showMatches() {
-        const term = state.projectsQuery.trim().toLocaleLowerCase();
+        const words = state.projectsQuery.toLocaleLowerCase().split(/\s+/).filter(Boolean);
         grid.replaceChildren();
         const matches = data.apps.filter(app => {
           if (state.projectsFilter === 'waiting' && !projectWaiting(app)) return false;
-          if (state.projectsFilter === 'running' && !projectBuilding(app)) return false;
-          return [app.name, app.id, app.repo].some(value => value.toLocaleLowerCase().includes(term));
+          if (state.projectsFilter === 'running' && !projectBuild(app)) return false;
+          if (!words.length) return true;
+          const text = [app.name, app.id, app.repo, ...app.targets.map(targetBadge)].join(' ').toLocaleLowerCase();
+          return words.every(word => text.includes(word));
         });
         if (!matches.length) {
           const empty = element('div', '', 'project-card');
           empty.setAttribute('role', 'status');
-          empty.append(element('h3', data.apps.length ? t("Нет проектов по фильтру") : t("Проекты пока не подключены"), 'project-card-title'));
+          const title = !data.apps.length ? t("Проекты пока не подключены") : words.length ? t("Нет проектов по фильтру")
+            : state.projectsFilter === 'running' ? t("No builds in progress") : t("Nothing waiting for review");
+          empty.append(element('h3', title, 'project-card-title'));
           if (!data.apps.length) empty.append(element('div', t("Подключите GitHub App или проект на OpenStrudel Home."), 'project-card-repo'));
           grid.append(empty);
         }
@@ -1105,10 +1110,12 @@
           const row = element('button', '', 'project-entry'); row.type = 'button'; row.dataset.projectId = app.id;
           const info = element('span', '', 'agent-copy');
           info.append(element('span', app.name, 'agent-name'), element('span', app.repo, 'agent-sub'));
-          const status = (app.activeRun || app.recentRuns[0])?.state;
-          const tone = projectWaiting(app) ? 'needs' : projectBuilding(app) ? 'working'
+          const waiting = state.projectsFilter !== 'running' && projectWaiting(app);
+          const building = projectBuild(app);
+          const status = waiting ? 'awaiting_ship' : (building || app.recentRuns[0])?.state;
+          const tone = waiting ? 'needs' : building ? 'working'
             : status === 'completed' ? 'done' : status === 'failed' ? 'failed' : '';
-          const label = app.pendingProposals.length ? t("Ждёт решения") : projectStateName(status);
+          const label = waiting && app.pendingProposals.length ? t("Ждёт решения") : projectStateName(status);
           row.append(info, element('span', label, 'sign-badge ' + tone), icon('chevron', true));
           row.onclick = () => { state.activeProjectId = app.id; state.projectListScroll = root.scrollTop; renderProjects(); root.scrollTop = 0; };
           grid.append(row);
@@ -1232,7 +1239,7 @@
         if (!submitted?.text.trim() || pendingProjects.has(key)) return;
         pendingProjects.add(key); proposeBtn.disabled = true;
         try {
-          await api('/v1/projects/' + encodeURIComponent(app.id) + '/propose', { method:'POST', body: JSON.stringify({ goal:submitted.text.trim(), targets:submitted.targets, provider:submitted.provider }) });
+          await api('/v1/projects/' + encodeURIComponent(app.id) + '/propose', { method:'POST', body: JSON.stringify({ repo:app.repo, goal:submitted.text.trim(), targets:submitted.targets, provider:submitted.provider }) });
           const current = projectDrafts.get(key);
           if (current?.text === submitted.text) current.text = '';
         } catch (error) {
