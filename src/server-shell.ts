@@ -71,7 +71,7 @@ export class ServerShell {
       const record = this.forget(id), waiter = this.waiting.get(id);
       if (waiter) { this.waiting.delete(id); waiter(result); continue; }
       if (!record) continue;
-      if (record.command === "openstrudel-update") {
+      if (/^openstrudel-update(?: --revision [a-f0-9]{40})?$/.test(record.command)) {
         this.onHomeUpdate?.(id, result.exitCode === 0 && !result.timedOut && !result.interrupted);
       }
       try {

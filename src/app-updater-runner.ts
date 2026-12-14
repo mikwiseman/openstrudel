@@ -5,14 +5,17 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import type {
   AppCodingExecutor,
+  AppJob,
+  AppSpec,
   AppRollbackRunner,
   AppTargetDispatcher,
   SandboxExecutionResult,
 } from "./app-updater.js";
 import {
+  checkReleaseWorkflows,
   cloudPackages,
   dispatchAiGidCloud,
-  dispatchGitHubWorkflow,
+  prepareGitHubWorkflow,
   mergeWorkerCandidate,
   publishWorkerPatchPullRequest,
   revertGitHubCommit,
@@ -76,6 +79,7 @@ export function createAppUpdaterRunner(
 ): {
   executor: AppCodingExecutor;
   dispatcher: AppTargetDispatcher;
+  beforeShip: (job:AppJob,spec:AppSpec)=>Promise<void>;
   rollback: AppRollbackRunner;
 } {
   const executor: AppCodingExecutor = async ({ id, appId, spec, goal, provider, readOnly, onPhase }): Promise<SandboxExecutionResult> => {
@@ -237,10 +241,9 @@ export function createAppUpdaterRunner(
     }
 
     if (target.kind === "gh_actions") {
+      const dispatch = await prepareGitHubWorkflow(root, spec.repo, target);
       const mergedSha = await mergeCandidate();
-      const dispatched = await dispatchGitHubWorkflow(root, spec.repo, {
-        workflow: target.workflow,
-        eventType: target.eventType,
+      const dispatched = await dispatch({
         ref: spec.defaultBranch,
         clientPayload: { jobId: job.id, sha: mergedSha },
         ...(target.workflow === "release-macos.yml" && spec.repo === "mikwiseman/openstrudel" ? { inputs:{sha:mergedSha} } : {}),
@@ -339,5 +342,9 @@ export function createAppUpdaterRunner(
     };
   };
 
-  return { executor, dispatcher, rollback };
+  const beforeShip = (job:AppJob, spec:AppSpec) => checkReleaseWorkflows(root,job,job.targets.flatMap(name=>{
+    const target = spec.targets[name];
+    return target?.kind==="gh_actions" ? [target] : [];
+  }));
+  return { executor, beforeShip, dispatcher, rollback };
 }

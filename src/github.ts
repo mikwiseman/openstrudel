@@ -19,7 +19,7 @@ const busy = new Set<string>();
 const identities = new Map<string, Promise<{ name: string; email: string }>>();
 
 interface App { clientId: string; key: string }
-interface Repository { owner: string; name: string; fullName: string; url: string; defaultBranch: string; installation: number }
+interface Repository { owner: string; name: string; fullName: string; url: string; defaultBranch: string; installation: number; isPublic: boolean; actions?: "read" | "write" | "none" }
 export interface GitHubOptions {
   /** Clone and push address of a repository; tests use local repositories. */
   remote?: (fullName: string) => string;
@@ -100,7 +100,8 @@ async function resolveRepository(app: App, input: unknown): Promise<Repository> 
   const [canonicalOwner, canonicalName] = String(metadata.data?.full_name).split("/");
   if (metadata.status !== 200 || !canonicalOwner || !canonicalName || !ownerName.test(canonicalOwner) || !repositoryName.test(canonicalName) || typeof metadata.data?.default_branch !== "string") throw failure("reading the repository", metadata);
   return { owner: canonicalOwner, name: canonicalName, fullName: `${canonicalOwner}/${canonicalName}`, url: `https://github.com/${canonicalOwner}/${canonicalName}`,
-    defaultBranch: metadata.data.default_branch, installation: installation.data.id };
+    defaultBranch: metadata.data.default_branch, installation: installation.data.id, isPublic: metadata.data.private === false,
+    actions: installation.data.permissions ? installation.data.permissions.actions ?? "none" : undefined };
 }
 
 /** Verify an installation and canonical name without minting a source or publication token. */
@@ -545,35 +546,124 @@ export async function publishWorkerPatchPullRequest(
   }
 }
 
-/** Dispatches a repository_dispatch event (e.g. openstrudel-macos-release) or workflow_dispatch on a GitHub repo. */
-export async function dispatchGitHubWorkflow(
-  root: string,
-  fullName: string,
-  input: { workflow: string; eventType?: string; ref?: string; clientPayload?: Record<string, unknown>; inputs?: Record<string, string> },
-): Promise<{ url: string; detail: string; runId?: string }> {
+type WorkflowDispatch = { workflow: string; eventType?: string };
+type WorkflowRequest = { ref?: string; clientPayload?: Record<string, unknown>; inputs?: Record<string, string> };
+
+function requireDispatchAccess(repo:Repository, target:WorkflowDispatch) {
+  if (!target.eventType && repo.actions !== undefined && repo.actions !== "write") {
+    throw new Error("This workflow needs GitHub Actions write access. Check the project's delivery settings.");
+  }
+}
+
+/** Check every selected workflow before the first merge. This project's
+ * Companion workflow runs on every PR, including ones opened by the worker. */
+export async function checkReleaseWorkflows(
+  root:string, job:{repo:string; branch?:string | null; commitSha?:string | null}, workflows:WorkflowDispatch[],
+) {
+  const companion = job.repo.toLowerCase() === "mikwiseman/openstrudel";
+  if (!companion && !workflows.length) return;
+  const app = readApp(root);
+  if (!app) throw new Error("The GitHub App is unavailable.");
+  const repo = await resolveRepository(app,job.repo);
+  for (const target of workflows) requireDispatchAccess(repo,target);
+  if (!companion) return;
+  const access = await actionsReader(app,repo);
+  if (access === null || !job.commitSha || !job.branch || !/^[0-9a-f]{40}$/.test(job.commitSha))
+    throw new Error("Cannot verify checks for the reviewed change. Open the pull request.");
+  const query = new URLSearchParams({head_sha:job.commitSha,event:"pull_request",per_page:"100"});
+  const result = await api(`/repos/${repo.fullName}/actions/workflows/companion.yml/runs?${query}`,access);
+  const runs = result.data?.workflow_runs;
+  if (result.status !== 200 || !Array.isArray(runs) || !runs.length || result.data.total_count !== runs.length ||
+      runs.some(run => run?.path!==".github/workflows/companion.yml" || run.repository?.full_name!==repo.fullName ||
+        run.head_repository?.full_name!==repo.fullName || run.head_sha!==job.commitSha || run.head_branch!==job.branch ||
+        run.event!=="pull_request" || !Number.isSafeInteger(run.id) || run.id<1)) {
+    throw new Error("Couldn’t confirm the checks for this revision. Open the pull request and try again.");
+  }
+  if (runs.some(run=>run.status !== "completed")) throw new Error("GitHub is still running checks. Try again when they finish.");
+  if (runs.some(run=>run.conclusion !== "success")) throw new Error("Checks didn’t pass. Review the pull request before publishing.");
+}
+
+/** Check the configured GitHub App before merging the reviewed change. Repository
+ * events use Contents. Only workflow_dispatch needs permission to write Actions. */
+export async function prepareGitHubWorkflow(root:string, fullName:string, target: WorkflowDispatch) {
   const app = readApp(root);
   if (!app) throw new Error("The GitHub App is unavailable.");
   const repo = await resolveRepository(app, fullName);
-  const access = await token(app, repo.installation, { contents: "write", actions: "write" }, repo.name);
+  requireDispatchAccess(repo,target);
+  const access = await token(app, repo.installation, target.eventType ? {contents:"write"} : {actions:"write"}, repo.name);
   const base = `/repos/${repo.fullName}`;
-  if (input.eventType) {
-    const res = await api(`${base}/dispatches`, access, {
-      method: "POST",
-      body: { event_type: input.eventType, client_payload: input.clientPayload ?? {} },
+  const workflow = encodeURIComponent(target.workflow);
+  const url = `${repo.url}/actions/workflows/${workflow}`;
+  return async (input:WorkflowRequest): Promise<{ url:string; detail:string; runId?:string }> => {
+    if (target.eventType) {
+      const res = await api(`${base}/dispatches`, access, {
+        method:"POST", body:{event_type:target.eventType, client_payload:input.clientPayload ?? {}},
+      });
+      if (res.status !== 204) throw failure(`dispatching ${target.eventType}`, res);
+      return {url,detail:`Dispatched ${target.eventType} (${target.workflow})`};
+    }
+    const res = await api(`${base}/actions/workflows/${workflow}/dispatches`, access, {
+      method:"POST", body:{ref:input.ref ?? repo.defaultBranch, return_run_details:true, ...(input.inputs ? {inputs:input.inputs} : {})},
     });
-    if (res.status !== 204) throw failure(`dispatching ${input.eventType}`, res);
-    return { url: `${repo.url}/actions/workflows/${encodeURIComponent(input.workflow)}`, detail: `Dispatched ${input.eventType} (${input.workflow})` };
+    if (res.status === 200 && Number.isSafeInteger(res.data?.workflow_run_id) && res.data.workflow_run_id > 0) {
+      const runId = String(res.data.workflow_run_id);
+      return {runId, url:`${repo.url}/actions/runs/${runId}`, detail:`Started ${target.workflow} (run ${runId})`};
+    }
+    if (res.status !== 204) throw failure(`starting workflow ${target.workflow}`, res);
+    return {url, detail:`Triggered ${target.workflow} on ${input.ref ?? repo.defaultBranch}`};
+  };
+}
+
+export async function dispatchGitHubWorkflow(root:string, fullName:string, input:WorkflowDispatch & WorkflowRequest) {
+  const dispatch = await prepareGitHubWorkflow(root, fullName, input);
+  return dispatch(input);
+}
+
+/** For an installation without Actions, GitHub still publishes public runs.
+ * Unknown repository visibility always stays on the authenticated path. */
+async function actionsReader(app:App, repo:Repository): Promise<string | null> {
+  if (repo.actions === "none") return repo.isPublic ? "" : null;
+  return token(app, repo.installation, {actions:"read"}, repo.name);
+}
+
+export interface ProjectChecks {
+  repo: string;
+  branch: string;
+  sha?: string;
+  state: "passed" | "running" | "failed" | "incomplete" | "none" | "unavailable";
+  url?: string;
+}
+
+/** A read-only view of push checks on the selected branch. A successful check
+ * is never a release receipt. Only the exact dispatched run can finish a job. */
+export async function readProjectChecks(root:string, fullName:string, branch:string): Promise<ProjectChecks> {
+  const unavailable:ProjectChecks = {repo:fullName,branch,state:"unavailable"};
+  const app = readApp(root);
+  if (!app || !branch || branch.split("/").some(part=>!part || part==="." || part==="..")) return unavailable;
+  const repo = await resolveRepository(app, fullName);
+  if (repo.fullName.toLowerCase() !== fullName.toLowerCase()) return unavailable;
+  const auth = await actionsReader(app,repo);
+  if (auth === null) return unavailable;
+  const contents = await token(app,repo.installation,{contents:"read"},repo.name);
+  const base = `/repos/${repo.fullName}`;
+  const name = branch.split("/").map(encodeURIComponent).join("/");
+  const ref = await api(`${base}/git/ref/heads/${name}`, contents);
+  const sha = ref.data?.object?.sha;
+  if (ref.status!==200 || ref.data?.object?.type!=="commit" || typeof sha!=="string" || !/^[0-9a-f]{40}$/.test(sha)) return unavailable;
+  const search = new URLSearchParams({branch,head_sha:sha,event:"push",per_page:"100"});
+  const result = await api(`${base}/actions/runs?${search}`,auth);
+  const runs:unknown = result.data?.workflow_runs;
+  if (result.status!==200 || !Array.isArray(runs) || result.data.total_count!==runs.length ||
+      runs.some(run => run?.repository?.full_name!==repo.fullName || run.head_repository?.full_name!==repo.fullName ||
+        run.head_sha!==sha || run.head_branch!==branch || run.event!=="push" || !Number.isSafeInteger(run.id) || run.id<1)) {
+    return unavailable;
   }
-  const res = await api(`${base}/actions/workflows/${encodeURIComponent(input.workflow)}/dispatches`, access, {
-    method: "POST",
-    body: { ref: input.ref ?? repo.defaultBranch, return_run_details: true, ...(input.inputs ? { inputs: input.inputs } : {}) },
-  });
-  if (res.status === 200 && Number.isSafeInteger(res.data?.workflow_run_id) && res.data.workflow_run_id > 0) {
-    const runId = String(res.data.workflow_run_id);
-    return { runId, url: `${repo.url}/actions/runs/${runId}`, detail: `Started ${input.workflow} (run ${runId})` };
-  }
-  if (res.status !== 204) throw failure(`starting workflow ${input.workflow}`, res);
-  return { url: `${repo.url}/actions/workflows/${encodeURIComponent(input.workflow)}`, detail: `Triggered ${input.workflow} on ${input.ref ?? repo.defaultBranch}` };
+  const url = runs.length===1 ? `${repo.url}/actions/runs/${runs[0].id}` : `${repo.url}/commit/${sha}/checks`;
+  const state = !runs.length ? "none"
+    : runs.some(run=>["failure","timed_out","startup_failure","action_required"].includes(run.conclusion)) ? "failed"
+    : runs.some(run=>run.status!=="completed") ? "running"
+    : runs.every(run=>run.conclusion==="success") ? "passed" : "incomplete";
+  return {repo:fullName,branch,sha,state,url};
 }
 
 /** Reconcile the exact run returned by dispatch. Never infer a release from the latest run on main. */
@@ -581,7 +671,8 @@ export async function readWorkflowResult(root: string, fullName: string, runId: 
   const app = readApp(root);
   if (!app || !/^[1-9]\d{0,15}$/.test(runId) || !/^[a-f0-9]{40}$/.test(revision)) return null;
   const repo = await resolveRepository(app, fullName);
-  const access = await token(app, repo.installation, {actions:"read"}, repo.name);
+  const access = await actionsReader(app,repo);
+  if (access === null) return null;
   const response = await api(`/repos/${repo.fullName}/actions/runs/${runId}`, access);
   const run = response.data;
   if (response.status !== 200 || String(run?.id) !== runId || run.repository?.full_name !== fullName ||

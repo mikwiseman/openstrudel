@@ -486,6 +486,13 @@ export class HttpApi {
         this.messages.appUpdater.registerApp(appId, spec);
         this.send(response, 200, await this.messages.appUpdater.overview()); return;
       }
+      const projectChecks = path.match(/^\/v1\/projects\/([a-z0-9][a-z0-9-]{0,48})\/checks$/);
+      if (projectChecks && request.method === "GET") {
+        if (!canManageAccount) throw new HomeError("Проекты доступны владельцу устройства.", 403);
+        const checks = await this.messages.appUpdater?.projectChecks(projectChecks[1]!);
+        if (!checks) throw new HomeError("Project not found.", 404);
+        this.send(response, 200, checks); return;
+      }
       const projectPropose = path.match(/^\/v1\/projects\/([a-z0-9][a-z0-9-]{0,48})\/propose$/);
       if (projectPropose && request.method === "POST") {
         if (!canManageAccount) throw new HomeError("Изменять проекты может владелец устройства.", 403);

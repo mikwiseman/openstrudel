@@ -660,6 +660,17 @@ export class Cards {
         outcome = await this.projectDecisionHandler(row.content.projectAction, choice, this.projectTurn(row, by));
       } catch (err) {
         outcome = err instanceof Error ? err.message : String(err);
+        // A pending check can stop release before dispatch. Restore only this
+        // press and only while the project still awaits this exact decision.
+        if (choice === "ship" && this.projectPending?.(row.content.projectAction)) {
+          const restored = this.store.db.prepare(`UPDATE cards SET state='open',answer_json=NULL,answered_at=NULL,told=0
+            WHERE id=? AND state='answered' AND answered_at=?`).run(row.id,row.answer!.at);
+          if (restored.changes) {
+            await this.redraw(this.row(row.id)!,outcome.slice(0,240)).catch(()=>undefined);
+            if (by.via === "app") throw err;
+            return;
+          }
+        }
       }
       const updated = this.keep(row, row.content, outcome.slice(0, 240));
       this.markTold([row.id]);
@@ -741,7 +752,14 @@ export class Cards {
     // What the Home does itself is done before the answer returns; a raiser's turn runs on.
     const waits = !this.needsTurn(settled) || Boolean(settled.interaction_id && this.messages.interactions.get(settled.interaction_id));
     const work = this.carry(settled, by);
-    if (waits) await work.catch(() => undefined); else void work.catch(() => undefined);
+    if (waits) {
+      try { await work; } catch (error) {
+        const current = this.row(id);
+        if (current && this.stillOpen(current)) {
+          return {status:400,card:this.view(current),error:error instanceof Error ? error.message : String(error)};
+        }
+      }
+    } else void work.catch(() => undefined);
     return { status: 200, card: this.view(this.row(id)!) };
   }
 
