@@ -114,7 +114,7 @@ struct HomeView: View {
         }
         .sheet(item: $selectedProject) { item in
             if let home = library.teamHomes.first(where: { $0.id == item.homeID }) {
-                ProjectDetailView(home: home, projectID: item.project.id) {
+                ProjectDetailView(home: home, projectID: item.project.id, repository: item.project.repo) {
                     discussProject(item)
                 }
                 .environmentObject(library)

@@ -34,6 +34,14 @@ const projectRef = z.object({ type: z.literal("project"),
   home: z.object({ id: z.string().min(1).max(160), homeId: z.string().min(1).max(160), nodeId: z.string().min(1).max(160).optional(), name: z.string().max(120).optional().default("") }).nullish(),
   projectId: id, name: z.string().max(200).optional().default(""), repo: z.string().max(300).optional().default(""), defaultBranch: z.string().max(120).nullish(), targets: z.array(z.string().max(80)).max(20).optional() });
 const schema = z.discriminatedUnion("type", [clientRef, quoteRef, projectRef]);
+
+/** Project IDs can be reused. A draft belongs to the repository its author saw. */
+export function checkProjectRepository<T extends { repo: string }>(expected: unknown, current: T | null | undefined): T {
+  if (!current?.repo || typeof expected !== "string" || current.repo.toLowerCase() !== expected.toLowerCase()) {
+    throw new HomeError("This project changed. Reopen it and check the repository.", 409);
+  }
+  return current;
+}
 const invisible = new RegExp("[" + ([[0, 8], [0xb, 0xc], [0xe, 0x1f], [0x7f, 0x9f], [0x200b, 0x200f], [0x2028, 0x202e], [0x2066, 0x2069], [0xfeff, 0xfeff]] as Array<[number, number]>).map(([a, b]) => String.fromCodePoint(a) + "-" + String.fromCodePoint(b)).join("") + "]", "g");
 const clean = (value: string) => value.replace(invisible, "").trim();
 
@@ -49,10 +57,8 @@ export async function resolveMessageContext(raw: unknown, deps: { store: Store; 
   if (value.type === "project") {
     const local = !value.home || (value.home.homeId === deps.homeId && (!value.home.nodeId || !deps.nodeId || value.home.nodeId === deps.nodeId));
     if (local) {
-      const verified = await deps.resolveProject?.(value.projectId);
-      if (!verified || verified.projectId !== value.projectId || !value.repo || verified.repo.toLowerCase() !== value.repo.toLowerCase()) {
-        throw new HomeError("Проект изменился. Откройте его заново и проверьте репозиторий.",409);
-      }
+      const current = await deps.resolveProject?.(value.projectId);
+      const verified = checkProjectRepository(value.repo, current?.projectId === value.projectId ? current : null);
       return { type: "project", home: null, projectId: verified.projectId, name: clean(verified.name).slice(0, 200), repo: clean(verified.repo).slice(0, 300), defaultBranch: verified.defaultBranch ? clean(verified.defaultBranch).slice(0, 120) : null, targets: (verified.targets ?? []).map(t => clean(t).slice(0, 80)).filter(Boolean) };
     }
     const name = clean(value.name).slice(0, 200) || value.projectId;

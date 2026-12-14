@@ -157,6 +157,29 @@ extension ProjectSettingsTests {
 }
 
 @MainActor struct CompanionProjectTests {
+    @Test func aRunningBuildDoesNotHideAnotherReleaseWaitingForReview() {
+        func run(_ state: String) -> ProjectRun {
+            ProjectRun(id: state, proposalId: "plan", proposalVersion: 1, appId: "studio", repo: "org/studio",
+                       provider: "codex", targets: ["website"], state: state, detail: "Updating",
+                       createdAt: "2026-12-09", updatedAt: "2026-12-09")
+        }
+        let current = run("coding"), waiting = run("awaiting_ship")
+        let studio = ProjectSummary(id: "studio", name: "Studio", repo: "org/studio", defaultBranch: "main", source: "manual",
+            allowedProviders: ["codex"], targets: [.init(name: "website", kind: "pages")], environments: .init(),
+            pendingProposals: [], activeRun: current, recentRuns: [current, waiting])
+        #expect(studio.needsAttention)
+        #expect(studio.isRunning)
+        let reviewing = ProjectSummary(id: "studio", name: "Studio", repo: "org/studio", defaultBranch: "main", source: "manual",
+            allowedProviders: ["codex"], targets: [], environments: .init(), pendingProposals: [], activeRun: waiting, recentRuns: [waiting, current])
+        #expect(reviewing.needsAttention)
+        #expect(reviewing.isRunning)
+        let wolf = HomeProject(homeID: "work", homeName: "Wolf Wolf", project: studio)
+        let personal = HomeProject(homeID: "personal", homeName: "WaiClaw", project: reviewing)
+        #expect(HomeProject.list([personal, wolf], filter: .waiting, query: "  WOLF studio pages  ") == [wolf])
+        #expect(HomeProject.list([personal, wolf], filter: .running, query: "wai") == [personal])
+        #expect(HomeProject.list([personal, wolf], filter: .running, query: "other").isEmpty)
+    }
+
     @Test func aProjectDraftSurvivesDismissalAndDoesNotCrossHomesOrProjects() throws {
         let suite = "OpenStrudel.project-draft." + UUID().uuidString
         let defaults = try #require(UserDefaults(suiteName: suite))
@@ -164,14 +187,18 @@ extension ProjectSettingsTests {
         let library = DeviceLibrary(defaults: defaults, clientFactory: { id in
             HomeClient(defaults: defaults, connectionID: id, credentialReader: { _, _ in nil }, credentialWriter: { _, _ in })
         })
-        library.saveProjectDraft("Review the preview", home: "work", project: "studio")
-        #expect(library.projectDraft(home: "private", project: "studio").isEmpty)
-        #expect(library.projectDraft(home: "work", project: "app").isEmpty)
-        #expect(library.projectDraft(home: "work", project: "studio") == "Review the preview")
-        library.finishProjectDraft("Earlier request", home: "work", project: "studio")
-        #expect(library.projectDraft(home: "work", project: "studio") == "Review the preview")
-        library.finishProjectDraft("Review the preview", home: "work", project: "studio")
-        #expect(library.projectDraft(home: "work", project: "studio").isEmpty)
+        defaults.set("Review the preview", forKey: "openstrudel.projectDraft.work.studio")
+        #expect(library.projectDraft(home: "work", project: "studio", repository: "org/site") == "Review the preview")
+        #expect(library.projectDraft(home: "work", project: "studio", repository: "org/another").isEmpty)
+        library.saveProjectDraft("A different change", home: "work", project: "studio", repository: "org/another")
+        #expect(library.projectDraft(home: "work", project: "studio", repository: "ORG/Site") == "Review the preview")
+        #expect(library.projectDraft(home: "private", project: "studio", repository: "org/site").isEmpty)
+        #expect(library.projectDraft(home: "work", project: "app", repository: "org/site").isEmpty)
+        library.finishProjectDraft("Earlier request", home: "work", project: "studio", repository: "org/site")
+        #expect(library.projectDraft(home: "work", project: "studio", repository: "org/site") == "Review the preview")
+        library.finishProjectDraft("Review the preview", home: "work", project: "studio", repository: "org/site")
+        #expect(library.projectDraft(home: "work", project: "studio", repository: "org/site").isEmpty)
+        #expect(library.projectDraft(home: "work", project: "studio", repository: "org/another") == "A different change")
     }
 
     @Test func projectPickerKeepsBothHomesButOnlyOneAliasPerRepository() {

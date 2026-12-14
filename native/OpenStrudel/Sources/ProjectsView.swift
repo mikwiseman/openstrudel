@@ -56,319 +56,155 @@ struct ProjectPicker: View {
 }
 
 struct ProjectsView: View {
-    enum Filter: String, CaseIterable {
-        case all, waiting, running
-        var title: String {
-            switch self {
-            case .all: return L("Все")
-            case .waiting: return L("Ждут")
-            case .running: return L("В работе")
-            }
-        }
-    }
-
     @EnvironmentObject private var library: DeviceLibrary
     @EnvironmentObject private var projects: ProjectsModel
-    @Environment(\.openURL) private var openURL
-    var embedded = false
     var onDiscussProject: ((HomeProject) -> Void)? = nil
-    @State private var filter: Filter = .all
+    @State private var filter: HomeProject.Filter = .all
     @State private var search = ""
-    @FocusState private var searchFocused: Bool
     @State private var selectedItem: HomeProject?
 
-    private var filtered: [HomeProject] {
-        let query = search.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        return projects.items.filter { item in
-            let matchesFilter: Bool = switch filter {
-            case .all: true
-            case .waiting: item.project.needsAttention
-            case .running: item.project.isRunning
-            }
-            guard matchesFilter else { return false }
-            guard !query.isEmpty else { return true }
-            return item.project.name.lowercased().contains(query)
-                || item.project.repo.lowercased().contains(query)
-                || item.project.id.lowercased().contains(query)
-        }
-    }
-
-    private var pendingProposals: [(HomeClient, ProjectSummary, ProjectProposal)] {
-        projects.items.flatMap { item -> [(HomeClient, ProjectSummary, ProjectProposal)] in
-            guard let home = library.teamHomes.first(where: { $0.id == item.homeID }) else { return [] }
-            return item.project.pendingProposals.map { (home, item.project, $0) }
-        }
-    }
-
-    private var awaitingShip: [(HomeClient, ProjectSummary, ProjectRun)] {
-        projects.items.compactMap { item in
-            guard let home = library.teamHomes.first(where: { $0.id == item.homeID }),
-                  let run = item.project.activeRun, run.isWaitingForShip else { return nil }
-            return (home, item.project, run)
-        }
-    }
-
     var body: some View {
+        let matches = HomeProject.list(projects.items, filter: filter, query: search)
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                headerBlock
-                if let error = projects.errorMessage {
-                    WAICard(radius: WAI.Radius.l, fill: WAI.Palette.redTint, stroke: WAI.Palette.red, elevated: false) {
-                        HStack(spacing: 10) {
-                            WAIStatusSign(kind: .failed, size: 16)
-                            Text(UserFacingError.text(error))
-                                .wai(WAI.Typography.small)
-                                .foregroundStyle(WAI.Palette.ink)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        .padding(14)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .leading, spacing: 16) {
+                HStack {
+                    Text(L("Проекты"))
+                        .wai(WAI.Typography.display)
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    Button { Task { await projects.refresh(library.teamHomes, quiet: false) } } label: {
+                        if projects.loading { ProgressView().controlSize(.small) }
+                        else { Image(systemName: "arrow.clockwise") }
                     }
+                    .buttonStyle(.waiIcon)
+                    .disabled(projects.loading)
+                    .accessibilityLabel(L("Обновить проекты"))
+                    .accessibilityIdentifier("refreshProjects")
                 }
-                if !pendingProposals.isEmpty || !awaitingShip.isEmpty {
-                    attentionSection
+                if let error = projects.errorMessage {
+                    Text(UserFacingError.text(error))
+                        .wai(WAI.Typography.small)
+                        .foregroundStyle(WAI.Palette.red)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                controlsRow
-                if filtered.isEmpty {
-                    emptyBlock
+                if projects.items.isEmpty {
+                    if !projects.loaded || projects.loading {
+                        ProgressView(L("Загружаем проекты…"))
+                    } else if projects.errorMessage == nil {
+                        Text(L("Проекты пока не подключены"))
+                            .wai(WAI.Typography.h3)
+                        Text(L("Подключите GitHub App или проект на OpenStrudel Home."))
+                            .wai(WAI.Typography.small)
+                            .foregroundStyle(WAI.Palette.ink2)
+                    }
                 } else {
-                    LazyVStack(alignment: .leading, spacing: 12) {
-                        ForEach(filtered) { item in
-                            Button { selectedItem = item } label: {
-                                ProjectCardRow(item: item, showHome: library.teamHomes.count > 1)
+                    WAISearchField(query: $search, prompt: L("Найти проект или репозиторий"), identifier: "projectsSearch")
+                    WAISegmentedControl(
+                        options: HomeProject.Filter.allCases.map { ($0, $0.title) },
+                        selection: $filter,
+                        label: L("Фильтр проектов")
+                    )
+                    if matches.isEmpty {
+                        VStack(spacing: 12) {
+                            Text(emptyTitle).wai(WAI.Typography.rowTitle)
+                            Button(L("Все проекты")) { filter = .all; search = "" }
+                                .buttonStyle(.waiSecondaryCompact)
+                                .accessibilityIdentifier("resetProjects")
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 32)
+                    } else {
+                        LazyVStack(alignment: .leading, spacing: 0) {
+                            ForEach(matches) { item in
+                                Button { selectedItem = item } label: {
+                                    ProjectListRow(item: item, showHome: library.hasOtherDevices, filter: filter)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityIdentifier("project-" + item.project.id)
+                                if item.id != matches.last?.id { Divider() }
                             }
-                            .buttonStyle(ProjectCardPressStyle())
-                            .accessibilityIdentifier("project-" + item.project.id)
                         }
                     }
                 }
             }
+            .foregroundStyle(WAI.Palette.ink)
             .frame(maxWidth: NewsLayout.column, alignment: .leading)
-            .padding(.horizontal, embedded ? HomeMetrics.margin : 24)
-            .padding(.top, embedded ? 10 : 20)
-            .padding(.bottom, 32)
+            .padding(20)
             .frame(maxWidth: .infinity)
         }
         .background(WAI.Palette.canvas)
-        .scrollIndicators(.hidden)
+        .scrollDismissesKeyboard(.interactively)
         .accessibilityIdentifier("homeProjects")
         .sheet(item: $selectedItem) { item in
             if let home = library.teamHomes.first(where: { $0.id == item.homeID }) {
-                ProjectDetailView(home: home, projectID: item.project.id, onDiscuss: onDiscussProject.map { cb in { cb(item) } })
+                ProjectDetailView(home: home, projectID: item.project.id, repository: item.project.repo,
+                                  onDiscuss: onDiscussProject.map { cb in { cb(item) } })
                     .environmentObject(library)
                     .environmentObject(projects)
                     .modifier(InterfaceLanguage())
             }
         }
-        .task {
-            await projects.refresh(library.teamHomes, quiet: projects.loaded)
-            while !Task.isCancelled {
-                do { try await Task.sleep(for: .seconds(projects.hasActiveWork ? 3 : 12)) } catch { break }
-                await projects.refresh(library.teamHomes, quiet: true)
-            }
-        }
+        // RootView already keeps the catalog current while the app is active.
+        .task { await projects.refresh(library.teamHomes, quiet: projects.loaded) }
     }
 
-    private var headerBlock: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
-                if !embedded {
-                    Text(L("Проекты"))
-                        .wai(WAI.Typography.display)
-                        .foregroundStyle(WAI.Palette.ink)
-                        .accessibilityAddTraits(.isHeader)
-                }
-                Text(L("Меняйте любой проект голосом или текстом — от плана до выкатки"))
-                    .wai(WAI.Typography.small)
-                    .foregroundStyle(WAI.Palette.ink2)
-            }
-            Spacer(minLength: 8)
-            Button {
-                Task { await projects.refresh(library.teamHomes, quiet: false) }
-            } label: {
-                if projects.loading {
-                    ProgressView().controlSize(.small)
-                } else {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 14, weight: .medium))
-                }
-            }
-            .buttonStyle(.waiIcon)
-            .accessibilityLabel(L("Обновить проекты"))
-            .accessibilityIdentifier("refreshProjects")
+    private var emptyTitle: String {
+        if search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            if filter == .running { return L("No builds in progress") }
+            if filter == .waiting { return L("Nothing waiting for review") }
         }
-    }
-
-    private var attentionSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
-                WAIStatusSign(kind: .needsYou, size: 15)
-                Text(L("Ждёт решения"))
-                    .wai(WAI.Typography.rowTitle)
-                    .foregroundStyle(WAI.Palette.ink)
-            }
-            ForEach(pendingProposals, id: \.2.id) { home, app, proposal in
-                ProposalActionBlock(home: home, appName: app.name, proposal: proposal)
-            }
-            ForEach(awaitingShip, id: \.2.id) { home, app, run in
-                ShipActionBlock(home: home, appName: app.name, run: run)
-            }
-        }
-    }
-
-    private var controlsRow: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            WAISegmentedControl(
-                options: Filter.allCases.map { ($0, $0.title) },
-                selection: $filter,
-                label: L("Фильтр проектов")
-            )
-            if projects.items.count > 4 || !search.isEmpty {
-                WAIField(focused: searchFocused, pill: true) {
-                    Image(systemName: "magnifyingglass")
-                        .foregroundStyle(WAI.Palette.ink3)
-                    TextField(L("Найти проект или репозиторий"), text: $search)
-                        .textFieldStyle(.plain)
-                        .focused($searchFocused)
-                        .accessibilityIdentifier("projectsSearch")
-                    if !search.isEmpty {
-                        Button { search = "" } label: {
-                            Image(systemName: "xmark")
-                                .font(.system(size: 12, weight: .medium))
-                                .foregroundStyle(WAI.Palette.ink3)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-            }
-        }
-    }
-
-    private var emptyBlock: some View {
-        WAICard {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(projects.loaded ? L("Проекты пока не подключены") : L("Загружаем проекты…"))
-                    .wai(WAI.Typography.h3)
-                    .foregroundStyle(WAI.Palette.ink)
-                Text(L("Подключите GitHub App или добавьте проект в OpenStrudel Home — он появится здесь автоматически."))
-                    .wai(WAI.Typography.small)
-                    .foregroundStyle(WAI.Palette.ink2)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(20)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
+        return L("Нет проектов по фильтру")
     }
 }
 
-// MARK: - Project Row Card
-
-private struct ProjectCardRow: View {
+private struct ProjectListRow: View {
     let item: HomeProject
     let showHome: Bool
-
-    private var project: ProjectSummary { item.project }
+    let filter: HomeProject.Filter
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
-        WAICard(stroke: project.needsAttention ? WAI.Palette.school : nil) {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(alignment: .center, spacing: 10) {
-                    statusSign
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(project.name)
-                            .wai(WAI.Typography.h3)
-                            .foregroundStyle(WAI.Palette.ink)
-                            .lineLimit(1)
-                        Text(showHome ? "\(project.repo) · \(item.homeName)" : project.repo)
-                            .wai(WAI.Typography.caption)
-                            .foregroundStyle(WAI.Palette.ink3)
-                            .lineLimit(1)
-                    }
-                    Spacer(minLength: 8)
-                }
-
-                // Target chips
-                HStack(spacing: 6) {
-                    ForEach(project.targets.prefix(4)) { target in
-                        Text(target.badgeLabel)
-                            .wai(WAI.Typography.chip)
-                            .foregroundStyle(WAI.Palette.ink2)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 4)
-                            .background(WAI.Palette.paper, in: Capsule())
-                    }
-                    if project.environments.devUrl != nil {
-                        Text("DEV")
-                            .wai(WAI.Typography.micro)
-                            .foregroundStyle(WAI.Palette.blue)
-                            .padding(.horizontal, 8).padding(.vertical, 3)
-                            .background(WAI.Palette.blueTint, in: Capsule())
-                    }
-                    if project.environments.prodUrl != nil {
-                        Text("PROD")
-                            .wai(WAI.Typography.micro)
-                            .foregroundStyle(WAI.Palette.green)
-                            .padding(.horizontal, 8).padding(.vertical, 3)
-                            .background(WAI.Palette.greenTint, in: Capsule())
-                    }
-                }
-
-                if let run = project.activeRun {
-                    HStack(spacing: 8) {
-                        if run.isWaitingForShip {
-                            WAIStatusSign(kind: .needsYou, size: 13)
-                        } else {
-                            WAIWritingDots(dot: 5)
+        let project = item.project
+        let waiting = project.needsAttention && filter != .running
+        let label = waiting ? (project.pendingProposals.isEmpty ? L("Ready for review") : L("Ждёт решения"))
+            : project.activeRuns.first(where: { !$0.isWaitingForShip })?.localizedState ?? project.recentRuns.first?.localizedState
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text(project.name)
+                    .wai(WAI.Typography.rowTitle)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(showHome ? item.homeName + " · " + project.repo : project.repo)
+                    .wai(WAI.Typography.caption)
+                    .foregroundStyle(WAI.Palette.ink2)
+                    .fixedSize(horizontal: false, vertical: true)
+                let targets = project.targets.map(\.badgeLabel).joined(separator: ", ")
+                let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 5))
+                                                        : AnyLayout(HStackLayout(spacing: 10))
+                layout {
+                    if let label {
+                        HStack(spacing: 6) {
+                            if waiting { WAIStatusSign(kind: .needsYou, size: 14) }
+                            else if project.isRunning { WAIStatusSign(kind: .working, size: 12) }
+                            else if project.recentRuns.first?.state == "failed" { WAIStatusSign(kind: .failed, size: 14) }
+                            else if project.recentRuns.first?.state == "completed" { WAIStatusSign(kind: .done, size: 14) }
+                            Text(label).wai(WAI.Typography.chip)
                         }
-                        Text(run.localizedState)
-                            .wai(WAI.Typography.chip)
-                            .foregroundStyle(run.isWaitingForShip ? WAI.Palette.schoolInk : WAI.Palette.blue)
-                        Spacer(minLength: 4)
-                        Text(run.provider.uppercased())
-                            .wai(WAI.Typography.caption)
-                            .foregroundStyle(WAI.Palette.ink3)
+                        .layoutPriority(1)
                     }
-                    .padding(.top, 2)
-                } else if let latest = project.recentRuns.first {
-                    HStack(spacing: 6) {
-                        Text(latest.localizedState)
-                            .wai(WAI.Typography.caption)
-                            .foregroundStyle(latest.state == "failed" ? WAI.Palette.red : WAI.Palette.ink2)
-                        if let diff = latest.diffSummary {
-                            Text("· " + diff)
-                                .wai(WAI.Typography.caption)
-                                .foregroundStyle(WAI.Palette.ink3)
-                                .lineLimit(1)
-                        }
+                    if !targets.isEmpty {
+                        Text(targets).wai(WAI.Typography.caption).foregroundStyle(WAI.Palette.ink2)
                     }
                 }
             }
-            .padding(20)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.forward")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(WAI.Palette.ink3)
+                .accessibilityHidden(true)
         }
-    }
-
-    @ViewBuilder private var statusSign: some View {
-        if project.needsAttention {
-            WAIStatusSign(kind: .needsYou, size: 16)
-        } else if project.isRunning {
-            WAIStatusSign(kind: .working, size: 12)
-        } else if project.recentRuns.first?.state == "failed" {
-            WAIStatusSign(kind: .failed, size: 16)
-        } else if project.recentRuns.first?.state == "completed" {
-            WAIStatusSign(kind: .done, size: 16)
-        } else {
-            Circle()
-                .fill(WAI.Palette.ink)
-                .frame(width: 9, height: 9)
-        }
-    }
-}
-
-private struct ProjectCardPressStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .modifier(WAIPressMotion(pressed: configuration.isPressed))
+        .padding(.vertical, 14)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -381,7 +217,7 @@ private struct ProposalActionBlock: View {
     let appName: String
     let proposal: ProjectProposal
 
-    private var busy: Bool { projects.busyIDs.contains(proposal.id) }
+    private var busy: Bool { projects.isBusy(on: home, id: proposal.id) }
 
     var body: some View {
         WAICard(stroke: WAI.Palette.school) {
@@ -437,7 +273,7 @@ private struct ProjectShipButton: View {
     var body: some View {
         Button(L("Выкатить в прод")) { confirming = true }
             .buttonStyle(.waiPrimaryCompact)
-            .disabled(projects.busyIDs.contains(run.id))
+            .disabled(projects.isBusy(on: home, id: run.id))
             .accessibilityIdentifier("shipRun-" + run.id)
             .confirmationDialog(L("Publish this version?"), isPresented: $confirming, titleVisibility: .visible) {
                 Button(L("Выкатить в прод")) {
@@ -450,55 +286,6 @@ private struct ProjectShipButton: View {
     }
 }
 
-private struct ShipActionBlock: View {
-    @EnvironmentObject private var projects: ProjectsModel
-    @Environment(\.openURL) private var openURL
-    let home: HomeClient
-    let appName: String
-    let run: ProjectRun
-
-    private var busy: Bool { projects.busyIDs.contains(run.id) }
-
-    var body: some View {
-        WAICard(stroke: WAI.Palette.school) {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 8) {
-                    WAIStatusSign(kind: .needsYou, size: 16)
-                    Text(L("\(appName) готов к выкатке"))
-                        .wai(WAI.Typography.h3)
-                        .foregroundStyle(WAI.Palette.ink)
-                }
-                if let diff = run.diffSummary {
-                    Text(diff)
-                        .wai(WAI.Typography.small)
-                        .foregroundStyle(WAI.Palette.ink)
-                }
-                if let checks = run.checksOutput, !checks.isEmpty {
-                    Text(checks)
-                        .wai(WAI.Typography.caption)
-                        .foregroundStyle(WAI.Palette.ink2)
-                        .lineLimit(3)
-                }
-                HStack(spacing: WAI.Control.buttonGap) {
-                    ProjectShipButton(home: home, run: run)
-
-                    if let raw = run.previewUrl, let url = URL(string: raw) {
-                        Button(L("Preview")) { openURL(url) }
-                            .buttonStyle(.waiSecondaryCompact)
-                    }
-                    if let raw = run.pullUrl, let url = URL(string: raw) {
-                        Button("PR") { openURL(url) }
-                            .buttonStyle(.waiQuietCompact)
-                    }
-                    if busy { ProgressView().controlSize(.small) }
-                }
-            }
-            .padding(20)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
-}
-
 // MARK: - Project Detail Sheet (Voice + Text Change Composer & Live Runs)
 
 struct ProjectDetailView: View {
@@ -508,6 +295,7 @@ struct ProjectDetailView: View {
     @Environment(\.openURL) private var openURL
     let home: HomeClient
     let projectID: String
+    let repository: String
     var onDiscuss: (() -> Void)? = nil
 
     @State private var goal = ""
@@ -525,7 +313,7 @@ struct ProjectDetailView: View {
     @FocusState private var goalFocused: Bool
 
     private var project: ProjectSummary? {
-        projects.items.first(where: { $0.homeID == home.id && $0.project.id == projectID })?.project
+        projects.items.first(where: { $0.homeID == home.id && $0.project.id == projectID && $0.project.repo.lowercased() == repository.lowercased() })?.project
     }
 
     var body: some View {
@@ -544,7 +332,7 @@ struct ProjectDetailView: View {
                                 }
                             }
                         }
-                        ForEach(project.recentRuns.filter(\.isActive)) { run in
+                        ForEach(project.activeRuns) { run in
                             ProjectRunCard(home: home, run: run, environments: project.environments) { rollbackTarget = run }
                         }
                         changeComposer(project)
@@ -564,7 +352,14 @@ struct ProjectDetailView: View {
                     .frame(maxWidth: NewsLayout.column, alignment: .leading)
                     .frame(maxWidth: .infinity)
                 } else {
-                    ProgressView().padding(40)
+                    ContentUnavailableView {
+                        Label(L("Project unavailable"), systemImage: "shippingbox")
+                    } description: {
+                        Text(projects.errorMessage ?? L("This project changed. Reopen it and check the repository."))
+                    } actions: {
+                        Button(L("Обновить проекты")) { Task { await projects.refresh(library.teamHomes, quiet: false) } }
+                            .buttonStyle(.waiSecondaryCompact)
+                    }
                 }
             }
             .background(WAI.Palette.canvas)
@@ -578,6 +373,14 @@ struct ProjectDetailView: View {
                 DictationSetupView(speechQuery: home.speechQuery) { Task { await startVoice() } }
                     .environmentObject(home)
                     .modifier(InterfaceLanguage())
+            }
+            .alert("OpenStrudel", isPresented: Binding(
+                get: { projects.actionFailure?.homeID == home.id && projects.actionFailure?.projectID == projectID },
+                set: { if !$0 { projects.actionFailure = nil } }
+            )) {
+                Button(L("Понятно"), role: .cancel) {}
+            } message: {
+                Text(UserFacingError.text(projects.actionFailure?.message ?? ""))
             }
             .alert(
                 L("Откатить выкатку?"),
@@ -609,7 +412,7 @@ struct ProjectDetailView: View {
             }
             .onAppear {
                 if !restoredDraft {
-                    goal = library.projectDraft(home: home.id, project: projectID)
+                    goal = library.projectDraft(home: home.id, project: projectID, repository: repository)
                     restoredDraft = true
                 }
                 if let project {
@@ -623,7 +426,7 @@ struct ProjectDetailView: View {
                 attachVoice()
             }
             .onChange(of: goal) { _, text in
-                if restoredDraft { library.saveProjectDraft(text, home: home.id, project: projectID) }
+                if restoredDraft { library.saveProjectDraft(text, home: home.id, project: projectID, repository: repository) }
             }
             .onChange(of: phase) { _, value in
                 if value == .background && voice.phase == .recording { voice.finish(send: false) }
@@ -821,12 +624,13 @@ struct ProjectDetailView: View {
                 _ = try await projects.propose(
                     on: home,
                     appId: project.id,
+                    repository: repository,
                     goal: trimmed,
                     targets: targets,
                     provider: provider,
                     allHomes: library.teamHomes
                 )
-                library.finishProjectDraft(submitted, home: home.id, project: projectID)
+                library.finishProjectDraft(submitted, home: home.id, project: projectID, repository: repository)
                 if goal == submitted { goal = "" }
             } catch {
                 submitError = error.localizedDescription
@@ -835,7 +639,8 @@ struct ProjectDetailView: View {
     }
 
     private func attachVoice() {
-        voice.attach(context: "project:" + home.id + ":" + projectID) { text, _ in
+        let legacy = "project:" + home.id + ":" + projectID
+        voice.attach(context: legacy + ":" + repository.lowercased(), legacyContext: legacy) { text, _ in
             goal = goal.isEmpty ? text : goal + "\n" + text
             goalFocused = true
         }
@@ -940,7 +745,7 @@ private struct ProjectRunCard: View {
                     if run.canRollback {
                         Button(L("Откатить"), action: onRollback)
                             .buttonStyle(.waiQuietCompact)
-                            .disabled(projects.busyIDs.contains(run.id))
+                            .disabled(projects.isBusy(on: home, id: run.id))
                     }
                 }
 

@@ -354,6 +354,44 @@ struct WAICard<Content: View>: View {
     }
 }
 
+struct WAISearchField: View {
+    @Binding var query: String
+    let prompt: String
+    let identifier: String
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(WAI.Palette.ink3)
+                .accessibilityHidden(true)
+            TextField(prompt, text: $query)
+                .textFieldStyle(.plain)
+                .wai(WAI.Typography.body)
+                .foregroundStyle(WAI.Palette.ink)
+            if !query.isEmpty {
+                Button {
+                    query = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .accessibilityLabel(L("Clear search"))
+                        .font(.system(size: 14))
+                        .foregroundStyle(WAI.Palette.ink3)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.leading, 16)
+        .padding(.trailing, query.isEmpty ? 16 : 2)
+        .frame(minHeight: 44)
+        .background(WAI.Palette.canvas, in: Capsule())
+        .waiRing(Capsule())
+        .accessibilityIdentifier(identifier)
+    }
+}
+
 /// Clean WAI rounded text field with 1 pt ink ring (2 pt ink ring when focused).
 struct WAIField<Content: View>: View {
     let focused: Bool

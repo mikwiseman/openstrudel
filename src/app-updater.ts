@@ -1010,9 +1010,13 @@ export class AppUpdater {
     if (this.options.notify) {
       const title = spec.name ?? displayNameFromSlug(proposal.appId);
       const current = this.getJob(jobId)!;
-      const urlLine = current.prodUrl || current.previewUrl || current.pullUrl;
+      const state = current.state === "dispatched" ? "Delivery started"
+        : current.state === "completed" ? "Completed" : "Check the delivery status";
+      const revision = (current.mergedSha ?? current.commitSha)?.slice(0, 7);
+      const headline = [title, state, current.targets.join(", "), revision].filter(Boolean).join(" · ");
+      const link = current.prodUrl || current.previewUrl || current.pullUrl;
       await this.options
-        .notify(proposal.conversationId, `${title}: ${current.state}${urlLine ? `\n${urlLine}` : ""}\n${receipts[0] ?? ""}`.trim())
+        .notify(proposal.conversationId, [headline, receipts[0], link].filter(Boolean).join("\n"))
         .catch(() => undefined);
     }
   }

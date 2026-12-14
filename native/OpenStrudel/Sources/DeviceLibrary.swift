@@ -235,18 +235,25 @@ final class DeviceLibrary: ObservableObject {
     }
 
     // Keep unsent project requests out of the chat draft list. Each connection owns its own drafts.
-    func projectDraft(home: String, project: String) -> String {
-        defaults.string(forKey: "openstrudel.projectDraft." + home + "." + project) ?? ""
+    func projectDraft(home: String, project: String, repository: String) -> String {
+        let legacy = "openstrudel.projectDraft." + home + "." + project
+        let key = legacy + "." + repository.lowercased()
+        if let text = defaults.string(forKey: key) { return text }
+        // The previous version stored just one draft under this project ID.
+        guard let text = defaults.string(forKey: legacy) else { return "" }
+        defaults.set(text, forKey: key)
+        defaults.removeObject(forKey: legacy)
+        return text
     }
 
-    func saveProjectDraft(_ text: String, home: String, project: String) {
-        let key = "openstrudel.projectDraft." + home + "." + project
+    func saveProjectDraft(_ text: String, home: String, project: String, repository: String) {
+        let key = "openstrudel.projectDraft." + home + "." + project + "." + repository.lowercased()
         if text.isEmpty { defaults.removeObject(forKey: key) } else { defaults.set(text, forKey: key) }
     }
 
-    func finishProjectDraft(_ submitted: String, home: String, project: String) {
-        guard projectDraft(home: home, project: project) == submitted else { return }
-        saveProjectDraft("", home: home, project: project)
+    func finishProjectDraft(_ submitted: String, home: String, project: String, repository: String) {
+        guard projectDraft(home: home, project: project, repository: repository) == submitted else { return }
+        saveProjectDraft("", home: home, project: project, repository: repository)
     }
 
     func add(_ client: HomeClient, select shouldSelect: Bool = true) {

@@ -459,7 +459,9 @@ describe("Project receipts on the phone", () => {
   }
 
   it("correlates a dispatched build once and ignores ambiguous repository-only callbacks", async () => {
+    const notices: string[] = [];
     const {updater,store,cleanup}=withUpdater({
+      notify: async (_conversation, text) => { notices.push(text); },
       executor: async ({goal}) => ({notes:"Built",checks:"passed",touchedPaths:["a"],sandboxMounts:["/work/repo"],commitSha:goal.includes("first")?sha:"b".repeat(40)}),
       dispatcher: async () => ({status:"dispatched",detail:"Queued"}),
     });
@@ -474,6 +476,12 @@ describe("Project receipts on the phone", () => {
         expect((await updater.shipJob(turn,job!.id)).state).toBe("dispatched");
         jobs.push(job!.id);
       }
+      expect(notices).toHaveLength(2);
+      expect(notices[0]).toContain("Delivery started");
+      expect(notices[0]).toContain(sha.slice(0, 7));
+      expect(notices[0]).toContain("android");
+      expect(notices[1]).toContain("bbbbbbb");
+      expect(notices.join(" ")).not.toMatch(/dispatched|completed|published/i);
       const result={repo:"mikwiseman/ai-gid",state:"completed" as const,detail:"Checks passed"};
       expect(updater.ingestDeliveryEvent(result)).toBeNull();
       expect(updater.ingestDeliveryEvent({...result,commitSha:sha})?.id).toBe(jobs[0]);

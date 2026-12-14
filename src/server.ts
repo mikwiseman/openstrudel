@@ -44,7 +44,7 @@ import { runtimeIssues } from "./operations.js";
 import { newsFeed, newsStamp } from "./news.js";
 import { deletePost, listPosts, requestPost, updatePost } from "./news-posts.js";
 import { ClientsAdapter, ClientsError, clientSourceSchema, clientsRefusal, type ClientRef } from "./clients.js";
-import { resolveMessageContext } from "./message-context.js";
+import { checkProjectRepository, resolveMessageContext } from "./message-context.js";
 import { Correspondence, choosesCorrespondenceModel, configureCorrespondence, correspondenceWebhook } from "./correspondence.js";
 import { GmailPush } from "./gmail-push.js";
 import type { UsageReport } from "./usage.js";
@@ -505,6 +505,11 @@ export class HttpApi {
         if (!canManageAccount) throw new HomeError("Изменять проекты может владелец устройства.", 403);
         if (!this.messages.appUpdater) throw new HomeError("Project updater unavailable.", 503);
         const body = await this.body(request, 64 * 1024);
+        if (body.repo !== undefined) {
+          const apps = this.messages.appUpdater.registry();
+          const id = projectPropose[1]!;
+          checkProjectRepository(body.repo, Object.hasOwn(apps, id) ? apps[id] : undefined);
+        }
         const mainConv = this.store.getOrCreateConversation({ channel: "api", externalId: "main", title: "OpenStrudel" });
         const conversationId = typeof body.conversationId === "string" && body.conversationId.trim() ? body.conversationId.trim() : mainConv.id;
         const turn = {

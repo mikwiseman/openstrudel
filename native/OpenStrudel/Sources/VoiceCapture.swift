@@ -25,11 +25,17 @@ import UIKit
     private var recognitionDetail = ""
     static let maximumLevels = 64
 
-    func attach(context: String, deliver: @escaping (String, Bool) -> Void) {
+    func attach(context: String, legacyContext: String? = nil, deliver: @escaping (String, Bool) -> Void) {
         detach()
         self.context = context
         self.deliver = deliver
         file = Self.draftURL(context: context)
+        if let legacyContext, let file, !FileManager.default.fileExists(atPath: file.path) {
+            let previous = Self.draftURL(context: legacyContext)
+            if FileManager.default.fileExists(atPath: previous.path) {
+                try? FileManager.default.moveItem(at: previous, to: file)
+            }
+        }
         if let file, FileManager.default.fileExists(atPath: file.path) {
             phase = .saved
             detail = L("Сохранена голосовая запись. Можно распознать ещё раз.")

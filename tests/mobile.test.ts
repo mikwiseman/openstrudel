@@ -76,7 +76,10 @@ describe("iPhone pairing", () => {
       const post = (path: string, body: unknown) => send(port, "/v1/projects"+path, {method:"POST",token:phone,body});
       const spec = {name:"Demo", repo:"example/demo", defaultBranch:"main", approvers:{owners:[],devices:[device],groups:[]}, targets:{ios:{kind:"xcode_cloud",branchPrefix:"release/testflight-" }}, allowedProviders:["codex"]};
       expect((await post("",{id:"demo",spec})).status).toBe(200);
-      const r = await post("/demo/propose",{goal:"Add a search bar",deviceId:"untrusted"});
+      const stale = await post("/demo/propose", { goal: "Use the old search draft", repo: "example/old" });
+      expect(stale.status).toBe(409);
+      expect((await runtime.messages.appUpdater!.overview()).proposals).toHaveLength(0);
+      const r = await post("/demo/propose",{goal:"Add a search bar",repo:"Example/Demo",deviceId:"untrusted"});
       expect(r.status).toBe(201);
       const path = "/proposals/"+r.body.proposal.id+"/decide";
       for (const body of [{action:"typo",version:1},{action:"approve"},{version:1},{action:"edit",version:0}]) {
