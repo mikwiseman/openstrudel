@@ -233,7 +233,31 @@ it("shares only selected published information with a colleague and revokes ever
     for (const path of ["/v1/projects","/v1/projects/two/checks","/v1/conversations","/v1/mobile/members","/v1/settings","/v1/files","/v1/profiles/one/news"])
       expect((await get(path)).status).toBe(403);
     expect((await get("/v1/shared","POST")).status).toBe(403);
+    const checks = vi.spyOn(runtime.appUpdater,"projectChecks").mockResolvedValue({
+      repo:"example/two",branch:"main",sha:"a".repeat(40),state:"passed",url:"https://github.com/example/two/actions/runs/99",
+    });
+    const allowed = "/v1/shared/projects/two/checks";
+    expect((await get("/v1/shared/projects/one/checks")).status).toBe(403);
+    expect((await get(allowed,"POST")).status).toBe(403);
+    expect(checks).not.toHaveBeenCalled();
+    expect(await get(allowed)).toEqual({status:200,body:{state:"passed"}});
+    checks.mockResolvedValueOnce({repo:"example/secret",branch:"main",state:"failed"});
+    expect((await get(allowed)).status).toBe(403);
+    checks.mockResolvedValueOnce({repo:"example/two",branch:"main",state:"internal" as any});
+    expect((await get(allowed)).body).toEqual({state:"unavailable"});
+    const started = Promise.withResolvers<void>(), finish = Promise.withResolvers<void>();
+    checks.mockImplementationOnce(async () => {
+      started.resolve();
+      await finish.promise;
+      return {repo:"example/two",branch:"main",state:"passed"};
+    });
+    const pending = get(allowed);
+    await started.promise;
     expect((await owner("projects","POST",{id:"two",spec:{repo:"example/different",name:"Private replacement",approvers:{},targets:{source:{kind:"pr_only"}}}})).ok).toBe(true);
+    finish.resolve();
+    expect((await pending).status).toBe(403);
+    expect((await get(allowed)).status).toBe(403);
+    expect(checks).toHaveBeenCalledTimes(4);
     expect((await get("/v1/shared")).body.projects).toEqual([]);
     const current = await (await owner("mobile/members")).json() as any;
     expect(current.members[0].projects).toEqual([]);
@@ -246,7 +270,12 @@ it("shares only selected published information with a colleague and revokes ever
     expect(updated.members[0]).not.toHaveProperty("credentials");
     expect(updated.members[0]).not.toHaveProperty("repositories");
     expect((await get("/v1/shared")).body.projects.map((x:any)=>x.id)).toEqual(["one"]);
-    expect((await owner("mobile/members/"+id,"DELETE")).ok).toBe(true);
+    checks.mockImplementationOnce(async () => {
+      expect((await owner("mobile/members/"+id,"DELETE")).ok).toBe(true);
+      return {repo:"example/one",branch:"main",state:"passed"};
+    });
+    expect((await get("/v1/shared/projects/one/checks")).status).toBe(403);
+    expect((await get(allowed)).status).toBe(401);
     expect((await edit(updated.revision)).status).toBe(409);
     expect((await (await owner("mobile/members")).json() as any).members).toEqual([]);
     expect((await get("/v1/shared")).status).toBe(401);

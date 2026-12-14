@@ -163,6 +163,9 @@ const control = createServer(async (req, res) => {
   if (path.pathname === "/release") holdReply?.();
   // Keep the disposable pairing valid while removing its owner role, so the app exercises real 403 responses.
   if (path.pathname === "/owner" && path.searchParams.get("value") === "0") runtime.store.setSetting("mobile.owners", "[]");
+  if (path.pathname === "/revoke") {
+    for (const device of runtime.api.mobile.status().clients) runtime.api.mobile.revokeClient(device.id);
+  }
   // Read the accepted context from storage, after the Home verified the client's identity and source.
   const sentMessages = runtime.store.listMessages(main.id, 100)
     .filter(message => message.direction === "inbound" && message.id !== seededQuestion.id)

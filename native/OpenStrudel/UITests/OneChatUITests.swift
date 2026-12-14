@@ -7,6 +7,32 @@ final class OneChatUITests: XCTestCase {
     private var control = ""
 
     @MainActor
+    func testReconnectingTheSameHomeLeavesSignIn() async throws {
+        continueAfterFailure = false
+        guard let fixture = ProcessInfo.processInfo.environment["OPENSTRUDEL_ONE_CHAT_FIXTURE"] else {
+            throw XCTSkip("Requires the disposable one-chat Home.")
+        }
+        control = fixture
+        let app = XCUIApplication()
+        app.launch()
+        try await pair(app, fixture: fixture, name: "Studio")
+        let consent = app.buttons["acceptAIDataSharing"]
+        if consent.waitForExistence(timeout: 5) { consent.tap() }
+        let home = app.buttons["homeComposer"]
+        XCTAssertTrue(home.waitForExistence(timeout: 35))
+        app.terminate()
+        _ = try await read("/revoke")
+        app.launch()
+        let email = app.textFields["signInEmail"]
+        XCTAssertTrue(email.waitForExistence(timeout: 30))
+        capture("revoked", app)
+        try await pair(app, fixture: fixture, name: "Studio")
+        XCTAssertTrue(email.waitForNonExistence(timeout: 10), "A replacement key for the same Home must close sign-in")
+        XCTAssertTrue(home.waitForExistence(timeout: 30))
+        capture("reconnected", app)
+    }
+
+    @MainActor
     func testOneChatAndItsReaders() async throws {
         continueAfterFailure = false
         guard let fixture = ProcessInfo.processInfo.environment["OPENSTRUDEL_ONE_CHAT_FIXTURE"] else { throw XCTSkip("Start the first isolated one-chat fixture and pass its control URL.") }

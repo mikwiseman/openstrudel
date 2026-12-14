@@ -1,5 +1,18 @@
 import SwiftUI
 
+struct ProjectCheckSign: View {
+    let state: String
+
+    var body: some View {
+        switch state {
+        case "passed": WAIStatusSign(kind: .done, size: 15)
+        case "failed": WAIStatusSign(kind: .failed, size: 15)
+        case "running": WAIStatusSign(kind: .working, size: 10)
+        default: Image(systemName: "minus.circle").foregroundStyle(WAI.Palette.ink2)
+        }
+    }
+}
+
 /// The Home and composer use the same choice of project, scoped to its source Home.
 struct ProjectPicker: View {
     @Environment(\.dismiss) private var dismiss
@@ -632,12 +645,7 @@ struct ProjectDetailView: View {
             if let link, let checks, let title = checks.label, let sha = checks.sha {
                 Link(destination: link) {
                     HStack(spacing: 7) {
-                        switch checks.state {
-                        case "passed": WAIStatusSign(kind: .done, size: 15)
-                        case "failed": WAIStatusSign(kind: .failed, size: 15)
-                        case "running": WAIStatusSign(kind: .working, size: 10)
-                        default: Image(systemName: "minus.circle").foregroundStyle(WAI.Palette.ink2)
-                        }
+                        ProjectCheckSign(state: checks.state)
                         Text(project.defaultBranch + " · " + title).wai(WAI.Typography.chip)
                         Text(String(sha.prefix(7))).wai(WAI.Typography.caption).foregroundStyle(WAI.Palette.ink2)
                         Image(systemName: "arrow.up.right").font(.caption2).foregroundStyle(WAI.Palette.ink2)

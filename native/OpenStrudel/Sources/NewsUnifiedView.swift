@@ -1,5 +1,41 @@
 import SwiftUI
 
+struct NewsSearchField: View {
+    @Binding var query: String
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(WAI.Palette.ink3)
+                .accessibilityHidden(true)
+            TextField(L("Search news"), text: $query)
+                .textFieldStyle(.plain)
+                .wai(WAI.Typography.body)
+                .foregroundStyle(WAI.Palette.ink)
+            if !query.isEmpty {
+                Button {
+                    query = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .accessibilityLabel(L("Clear search"))
+                        .font(.system(size: 14))
+                        .foregroundStyle(WAI.Palette.ink3)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.leading, 16)
+        .padding(.trailing, query.isEmpty ? 16 : 2)
+        .frame(minHeight: 44)
+        .background(WAI.Palette.canvas, in: Capsule())
+        .waiRing(Capsule())
+        .accessibilityIdentifier("newsSearchField")
+    }
+}
+
 /// Unified AI News & Startups magazine feed across all connected Homes.
 /// Combines real-time radar stories and morning editions into one scannable WAI stream
 /// with category filters, hero images/figures, key numbers, founder takeaways, and 1-tap discuss/post.
@@ -150,7 +186,7 @@ struct UnifiedNewsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 headerBar(unseenCount: snap.unseenCount, totalCount: snap.totalCount)
-                searchBar
+                NewsSearchField(query: $query)
                 if snap.availableCategories.count > 1 {
                     categoryStrip(available: snap.availableCategories, counts: snap.counts)
                 }
@@ -245,34 +281,6 @@ struct UnifiedNewsView: View {
             .accessibilityLabel(L("Обновить новости"))
             .accessibilityIdentifier("refreshNews")
         }
-    }
-
-    private var searchBar: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(WAI.Palette.ink3)
-            TextField(L("Search news"), text: $query)
-                .textFieldStyle(.plain)
-                .wai(WAI.Typography.body)
-                .foregroundStyle(WAI.Palette.ink)
-            if !query.isEmpty {
-                Button {
-                    query = ""
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .accessibilityLabel(L("Clear search"))
-                        .font(.system(size: 14))
-                        .foregroundStyle(WAI.Palette.ink3)
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(.horizontal, 16)
-        .frame(minHeight: 42)
-        .background(WAI.Palette.canvas, in: Capsule())
-        .waiRing(Capsule())
-        .accessibilityIdentifier("newsSearchField")
     }
 
     private func categoryStrip(available: [Category], counts: [Category: Int]) -> some View {
