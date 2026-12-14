@@ -345,6 +345,11 @@ struct EmailSignInView: View {
     @FocusState private var focused: Bool
 
     private var address: String { email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+    // A revoked connection may still have its URL, pinned session and token.
+    // Watch usable identities so a replacement key for the same Home counts.
+    private var signedInHomes: Set<String> {
+        Set(library.visibleClients.filter { $0.isConfigured && !$0.connectionNeedsPairing }.map(\.id))
+    }
     private var disconnected: String? {
         library.visibleClients.first { $0.connectionNeedsPairing && $0.hasToken && !$0.connectionNeedsUnlock }?.displayName
     }
@@ -449,11 +454,11 @@ struct EmailSignInView: View {
             challenge = request.challenge
             if challenge == nil { focused = true }
         }
-        .onChange(of: library.visibleClients.map(\.isConfigured)) { _, configured in
-            if !busy && configured.contains(true) { PendingEmailSignIn.clear(); library.showingEmailSignIn = false }
+        .onChange(of: signedInHomes) { old, current in
+            if !busy && !current.isSubset(of: old) { PendingEmailSignIn.clear(); library.showingEmailSignIn = false }
         }
         .overlay(alignment: .topLeading) {
-            if !busy && library.visibleClients.contains(where: { $0.isConfigured && !$0.connectionNeedsPairing }) {
+            if !busy && !signedInHomes.isEmpty {
                 Button { PendingEmailSignIn.clear(); library.showingEmailSignIn = false } label: { Image(systemName: "xmark") }
                     .buttonStyle(.waiIcon).accessibilityLabel(L("Закрыть")).padding(OnboardingLayout.margin)
             }

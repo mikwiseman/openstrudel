@@ -11,13 +11,18 @@ import type { AddressInfo } from "node:net";
 import type { Store } from "./store.js";
 import { isPeerRoute, readBody } from "./home-api.js";
 import { publicKeyPin } from "./home-transport.js";
-import { authenticatedReader, forgetReaderDevice, readerId, registerReader, sharedContent, sharingEnabled } from "./shared-access.js";
+import { authenticatedReader, forgetReaderDevice, readerId, registerReader, sharedChecks, sharedContent, sharingEnabled } from "./shared-access.js";
+import type { AppUpdater } from "./app-updater.js";
 import { sameOrigin, webAsset, type WebAccess } from "./web-access.js";
 
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 /** Every connection link, the owner's own and a colleague's, lasts a day. */
 const INVITATION_LIFETIME = 86_400_000;
-type Options = { registry?: () => Record<string, { name?:string; repo:string }>; directory?: string; port?: number; host?: string; hostname?: string; advertisedPort?: number; now?: () => number };
+type Options = {
+  registry?: () => Record<string, { name?:string; repo:string }>;
+  projectChecks?: AppUpdater["projectChecks"];
+  directory?: string; port?: number; host?: string; hostname?: string; advertisedPort?: number; now?: () => number;
+};
 type Invitation = { reader?: string; id: string; hash: string; expires: number; owner: boolean; label?: string };
 type Client = { identity?: string; id: string; label?: string; pairedAt: string };
 /** A plain credential kept only to repeat a lost pairing response, by its invitation's key hash. */
@@ -258,6 +263,13 @@ export class MobileAccess {
             try { res.end(JSON.stringify(sharedContent(this.store,reader,this.options.registry?.() ?? {}))); }
             catch { res.writeHead(503).end("{}"); }
             return;
+          }
+          const project = path.match(/^\/v1\/shared\/projects\/([a-z0-9][a-z0-9-]{0,48})\/checks$/);
+          if (project && req.method === "GET" && this.options.registry && this.options.projectChecks) {
+            try {
+              const checks = await sharedChecks(this.store,token,project[1]!,this.options.registry,this.options.projectChecks);
+              if (checks) { res.end(JSON.stringify(checks)); return; }
+            } catch { res.writeHead(503).end("{}"); return; }
           }
           if (req.method === "POST" && path === "/auth/device/logout") {
             forgetReaderDevice(this.store,token); res.end('{"ok":true}'); return;

@@ -192,6 +192,25 @@ struct CurrentProjectTests {
     private let sha = String(repeating: "a", count: 40)
     private let url = "https://github.com/o/r/actions/runs/42"
 
+    @Test func aSharedProjectNeedsOnlyTheCheckState() throws {
+        let current = try JSONDecoder().decode(ProjectCheckStatus.self, from: Data(#"{"state":"passed"}"#.utf8))
+        #expect(current.label == L("Checks passed"))
+        #expect(ProjectCheckStatus(state: "unavailable").label == nil)
+        #expect(ProjectCheckStatus(state: "internal").label == nil)
+    }
+
+    @Test func sharedNewsSearchFindsWordsAcrossFieldsWithoutLosingTheOriginalFeed() throws {
+        let feed = try JSONDecoder().decode(SharedFeed.self, from: Data("""
+        {"projects":[],"stories":[
+          {"id":"a","title":"New model","summary":"Voice","body":"Now supports Greek","section":"Models"},
+          {"id":"b","title":"Голос 5","summary":"Тест","body":"Сравнение с прошлой версией","section":"Research"}]}
+        """.utf8))
+        #expect(feed.news(matching: "  gReeK voice ").map(\.id) == ["a"])
+        #expect(feed.news(matching: "research, ГОЛОС 5").map(\.id) == ["b"])
+        #expect(feed.news(matching: "Greek 5").isEmpty)
+        #expect(feed.news(matching: "").map(\.id) == ["a","b"])
+    }
+
     @Test func onlyChecksForThisBranchAndRepositoryCanBeOpened() throws {
         func result(_ link: String, _ revision: String? = nil, _ state: String = "passed") -> ProjectChecks {
             ProjectChecks(repo: "o/r", branch: "main", sha: revision ?? sha, state: state, url: link)

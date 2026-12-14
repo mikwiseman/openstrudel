@@ -110,6 +110,7 @@ export class HttpApi {
     this.web = new WebAccess(store);
     this.mobile = new MobileAccess(store, (request, response, owner) => { void this.handle(request, response, true, owner); }, {
       registry: () => this.messages.appUpdater?.registry() ?? {},
+      projectChecks: async id => this.messages.appUpdater?.projectChecks(id,"reader") ?? null,
       directory: options.mobileDirectory, port: options.mobilePort,
       hostname:process.env.OPENSTRUDEL_PUBLIC_HOST ?? process.env.RAILWAY_TCP_PROXY_DOMAIN,
       advertisedPort:process.env.OPENSTRUDEL_PUBLIC_PORT || process.env.RAILWAY_TCP_PROXY_PORT ? Number(process.env.OPENSTRUDEL_PUBLIC_PORT ?? process.env.RAILWAY_TCP_PROXY_PORT) : undefined,

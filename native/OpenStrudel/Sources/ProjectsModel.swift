@@ -150,13 +150,9 @@ struct ProjectRun: Codable, Hashable, Identifiable {
     }
 }
 
-/// GitHub's push checks for the selected branch. These are independent of Home releases.
-struct ProjectChecks: Decodable, Equatable {
-    let repo: String
-    let branch: String
-    let sha: String?
+/// The only field a shared project needs from the checks service.
+struct ProjectCheckStatus: Decodable, Equatable {
     let state: String
-    let url: String?
 
     var label: String? {
         switch state {
@@ -168,6 +164,17 @@ struct ProjectChecks: Decodable, Equatable {
         default: nil
         }
     }
+}
+
+/// GitHub's push checks for the selected branch. These are independent of Home releases.
+struct ProjectChecks: Decodable, Equatable {
+    let repo: String
+    let branch: String
+    let sha: String?
+    let state: String
+    let url: String?
+
+    var label: String? { ProjectCheckStatus(state: state).label }
 
     func link(repo: String, branch: String) -> URL? {
         guard self.repo == repo, self.branch == branch, label != nil,
@@ -242,6 +249,22 @@ struct HomeProject: Identifiable, Hashable {
             + matching.filter { !$0.project.recentRuns.isEmpty } + matching
         var seen = Set<String>()
         return ordered.filter { seen.insert($0.homeID + ":" + $0.project.repo.lowercased()).inserted }
+    }
+}
+
+struct SharedFeed: Decodable {
+    struct Project: Decodable, Identifiable { let id, name: String; let state, updatedAt: String? }
+    struct Story: Decodable, Identifiable { let id, title, summary, body, section: String }
+    let projects: [Project]
+    let stories: [Story]
+
+    func news(matching query: String) -> [Story] {
+        let words = NewsDesk.searchWords(query)
+        guard !words.isEmpty else { return stories }
+        return stories.filter { story in
+            let text = [story.title, story.summary, story.section, story.body].joined(separator: " ").lowercased()
+            return words.allSatisfy { text.contains($0) }
+        }
     }
 }
 

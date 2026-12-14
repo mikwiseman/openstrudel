@@ -1,10 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Store } from "../src/store.js";
 import { AppUpdater, validateSandboxBoundary } from "../src/app-updater.js";
 import { summarizeUnifiedPatch } from "../src/github.js";
+import * as github from "../src/github.js";
 import { OpenStrudelRuntime } from "../src/runtime.js";
 import { createEngine } from "../src/codex.js";
 
@@ -38,6 +39,31 @@ function withUpdater(options: ConstructorParameters<typeof AppUpdater>[2] = {}) 
   };
   return { store, updater, cleanup };
 }
+
+it("coalesces shared checks and leaves capacity for the owner's release checks", async () => {
+  const {updater,cleanup} = withUpdater();
+  let now = Date.now();
+  const clock = vi.spyOn(Date,"now").mockImplementation(() => now);
+  const lookup = vi.spyOn(github,"readProjectChecks").mockImplementation(async (_,repo,branch) => ({repo,branch,state:"passed"}));
+  try {
+    const shared = () => updater.projectChecks("openstrudel","reader");
+    const first = await Promise.all([shared(),shared(),updater.projectChecks("openstrudel")]);
+    expect(first.map(r=>r?.state)).toEqual(["passed","passed","passed"]);
+    expect(lookup).toHaveBeenCalledTimes(1);
+    for (let i=1;i<30;i++) {
+      now += 121_000;
+      expect((await shared())?.state).toBe("passed");
+    }
+    expect((await updater.projectChecks("aigid","reader"))?.state).toBe("unavailable");
+    expect(lookup).toHaveBeenCalledTimes(30);
+    expect((await updater.projectChecks("aigid"))?.state).toBe("passed");
+    expect((await updater.projectChecks("aigid","reader"))?.state).toBe("passed");
+    expect(lookup).toHaveBeenCalledTimes(31);
+    now += 121_000;
+    expect((await shared())?.state).toBe("passed");
+    expect(lookup).toHaveBeenCalledTimes(32);
+  } finally { lookup.mockRestore(); clock.mockRestore(); cleanup(); }
+});
 
 describe("Ship 4B: Universal 4-Tool Prompt-to-Ship Engine (Board G)", () => {
   it("exposes the 5 universal app tools replacing 18 bespoke aigid_*/project_* tools", () => {

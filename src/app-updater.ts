@@ -1230,8 +1230,9 @@ export class AppUpdater {
   // The project list may contain hundreds of repositories. Query only the
   // selected project and share a single lookup across foreground clients.
   private checks = new Map<string,{expires:number; value:Promise<ProjectChecks>}>();
+  private readerLookups: number[] = [];
 
-  async projectChecks(appId:string) {
+  async projectChecks(appId:string, audience: "owner" | "reader" = "owner") {
     const spec = this.registry()[appId];
     if (!spec || !spec.repo) return null;
     const {repo,defaultBranch:branch} = spec;
@@ -1240,6 +1241,13 @@ export class AppUpdater {
     const cached = this.checks.get(key);
     if (cached && cached.expires>now) return cached.value;
     for (const [k,v] of this.checks) if (v.expires<=now) this.checks.delete(k);
+    if (audience === "reader") {
+      // Public GitHub Actions allows 60 unauthenticated requests per IP per hour.
+      // Leave at least half the budget outside automatic refreshes on shared phones.
+      this.readerLookups = this.readerLookups.filter(at => at > now - 3_600_000);
+      if (this.readerLookups.length >= 30) return {repo,branch,state:"unavailable"} satisfies ProjectChecks;
+      this.readerLookups.push(now);
+    }
     const value = readProjectChecks(this.root,repo,branch).catch(():ProjectChecks=>({repo,branch,state:"unavailable"}));
     this.checks.set(key,{expires:now+120_000,value});
     return value;

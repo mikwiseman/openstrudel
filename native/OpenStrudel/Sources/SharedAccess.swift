@@ -182,18 +182,55 @@ private struct ShareSelection: View {
     }
 }
 
+private struct SharedProjectRow: View {
+    let project: SharedFeed.Project
+    @EnvironmentObject private var client: HomeClient
+    @State private var checks: ProjectCheckStatus?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            Text(project.name).wai(WAI.Typography.h2)
+            if let checks, let title = checks.label {
+                HStack(spacing: 7) {
+                    ProjectCheckSign(state: checks.state)
+                    Text(title).wai(WAI.Typography.chip)
+                }
+            }
+            if let state = project.state {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(L("Last run · \(ProjectRun.label(for: state))")).wai(WAI.Typography.body)
+                    if let date = project.updatedAt.flatMap(HomeActivity.date) {
+                        Text(date.formatted(date: .abbreviated, time: .shortened)).wai(WAI.Typography.caption)
+                    }
+                }
+                .foregroundStyle(WAI.Palette.ink2)
+            } else if checks?.label == nil {
+                Text(L("No runs yet")).wai(WAI.Typography.body)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(18)
+        .background(WAI.Palette.paper, in: RoundedRectangle(cornerRadius: WAI.Radius.l))
+        .task(id: project.id) {
+            // Only visible rows ask for a status. An older Home still supplies run history.
+            while !Task.isCancelled {
+                let current: ProjectCheckStatus? = try? await client.management("/v1/shared/projects/\(project.id)/checks")
+                guard !Task.isCancelled else { return }
+                checks = current
+                try? await Task.sleep(for: .seconds(300))
+            }
+        }
+    }
+}
+
 /// Read-only sessions have no general Home API. Their data lives only in this view.
 struct SharedHomeView: View {
-    private struct Feed: Decodable {
-        struct Project: Decodable, Identifiable { let id, name: String; let state, updatedAt: String? }
-        struct Story: Decodable, Identifiable { let id, title, summary, body, section: String }
-        let projects: [Project]
-        let stories: [Story]
-    }
     @EnvironmentObject private var client: HomeClient
     @EnvironmentObject private var library: DeviceLibrary
     @Environment(\.scenePhase) private var phase
-    @State private var feed: Feed?
+    @State private var feed: SharedFeed?
+    @State private var query = ""
     @State private var problem: String?
     @State private var opened: String?
 
@@ -214,28 +251,17 @@ struct SharedHomeView: View {
                         if !feed.projects.isEmpty {
                             Text(L("Project status")).wai(WAI.Typography.h3).accessibilityAddTraits(.isHeader)
                             ForEach(feed.projects) { project in
-                                VStack(alignment: .leading, spacing: 7) {
-                                    Text(project.name).wai(WAI.Typography.h2)
-                                    if let state = project.state {
-                                        Text(L("Last run · \(ProjectRun.label(for: state))"))
-                                            .wai(WAI.Typography.body)
-                                    } else {
-                                        Text(L("No runs yet")).wai(WAI.Typography.body)
-                                    }
-                                    if let date = project.updatedAt.flatMap(HomeActivity.date) {
-                                        Text(date.formatted(date: .abbreviated, time: .shortened))
-                                            .wai(WAI.Typography.caption).foregroundStyle(WAI.Palette.ink2)
-                                    }
-                                }
-                                .accessibilityElement(children: .combine)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(18)
-                                .background(WAI.Palette.paper, in: RoundedRectangle(cornerRadius: WAI.Radius.l))
+                                SharedProjectRow(project: project)
                             }
                         }
                         if !feed.stories.isEmpty {
                             Text(L("Published news")).wai(WAI.Typography.h3).accessibilityAddTraits(.isHeader)
-                            ForEach(feed.stories) { story in
+                            NewsSearchField(query: $query)
+                            let matches = feed.news(matching: query)
+                            if matches.isEmpty {
+                                Text(L("Ничего не найдено")).wai(WAI.Typography.body).foregroundStyle(WAI.Palette.ink2)
+                            }
+                            ForEach(matches) { story in
                                 DisclosureGroup(isExpanded: Binding(get: { opened == story.id }, set: { opened = $0 ? story.id : nil })) {
                                     Text(story.body).wai(WAI.Typography.body).padding(.top, 8)
                                 } label: {
@@ -278,7 +304,7 @@ struct SharedHomeView: View {
 
     private func refresh() async {
         do {
-            let result: Feed = try await client.management("/v1/shared")
+            let result: SharedFeed = try await client.management("/v1/shared")
             guard !Task.isCancelled, phase == .active else { return }
             feed = result
             problem = nil

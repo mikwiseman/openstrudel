@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
 import type { Store } from "./store.js";
+import type { ProjectChecks } from "./github.js";
 import { HomeError } from "./home.js";
 
 const key = "mobile.readers.v1";
@@ -46,6 +47,25 @@ export function forgetReaderDevice(store: Store, token: string) {
 
 function grantedProjects(reader: Reader, registry: Catalog) {
   return reader.projects.filter(id => registry[id]?.repo && reader.repositories?.[id] === registry[id]!.repo.toLowerCase());
+}
+
+/** Recheck access after GitHub replies. A grant or the repository behind its ID
+ * can change during the lookup. Only the state belongs on a shared phone. */
+export async function sharedChecks(
+  store: Store, token: string, id: string, catalog: () => Catalog,
+  lookup: (id: string) => Promise<ProjectChecks | null>,
+) {
+  const allowedRepo = () => {
+    const reader = authenticatedReader(store, token);
+    const registry = catalog();
+    return reader && grantedProjects(reader, registry).includes(id) ? registry[id]?.repo.toLowerCase() : undefined;
+  };
+  const repo = allowedRepo();
+  if (!repo) return null;
+  const result = await lookup(id);
+  if (allowedRepo() !== repo || result?.repo.toLowerCase() !== repo) return null;
+  const known = ["passed","running","failed","incomplete","none"];
+  return {state: known.includes(result.state) ? result.state : "unavailable"};
 }
 
 export function manageReaders(store: Store, registry: Catalog, input?: unknown, remove?: string) {
