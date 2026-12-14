@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Update the OpenStrudel Home on this server to the latest main of its repository.
 
-  openstrudel-update
+  openstrudel-update [--revision MERGED_SHA]
 
 Builds the image from a fresh checkout and proves it loads. Then keeps a checked copy of the database, waits until
 no chat is working and no schedule is about to run, switches the Home's Compose service to the new image and checks
@@ -120,19 +120,22 @@ def write_whole(path, text):
     os.replace(temporary, path)
 
 
-def checkout():
-    """The latest main, exactly as published: a shallow fetch into a checkout this script owns."""
+def checkout(revision=None):
+    """Fetch main. An approved project update can only install its exact merge."""
     if not (SOURCE / '.git').is_dir():
         SOURCE.mkdir(parents=True, exist_ok=True)
         run('git', 'init', '--quiet', str(SOURCE))
     git = lambda *args, **options: run('git', '-C', str(SOURCE), *args, **options).strip()
     git('fetch', '--quiet', '--depth', '1', REPOSITORY, BRANCH, timeout=600)
-    git('checkout', '--quiet', '--force', '--detach', 'FETCH_HEAD')
+    fetched = git('rev-parse', 'FETCH_HEAD')
+    if revision is not None and revision != fetched:
+        raise Refused('The default branch changed after review. Review the current revision before updating.')
+    git('checkout', '--quiet', '--force', '--detach', fetched)
     git('clean', '--quiet', '-fdx')
     return git('rev-parse', 'HEAD'), git('log', '-1', '--format=%s')
 
 
-def update(container):
+def update(container, revision=None):
     held = open(LOCK, 'a')
     try:
         fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -151,7 +154,7 @@ def update(container):
     database = next(pathlib.Path(m['Source']) for m in before['Mounts'] if m['Destination'] == '/data') / '.data/openstrudel.sqlite'
     was = health(container)  # the same check must pass before it is trusted afterwards
 
-    commit, subject = checkout()
+    commit, subject = checkout(revision)
     target = f"{base.split(':')[0]}:main-{commit[:12]}"
     if base == target:
         say(f'Already on the latest main: {commit[:7]} "{subject}".')
@@ -224,8 +227,10 @@ def update(container):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--container', default='openstrudel-home-1', help='the Home container on this server')
+    parser.add_argument('--revision', help='require this exact merge SHA at the tip of main')
+    args = parser.parse_args()
     try:
-        update(parser.parse_args().container)
+        update(args.container, args.revision)
     except Refused as refusal:
         say(f'Not updated, nothing changed: {refusal}')
         sys.exit(2)

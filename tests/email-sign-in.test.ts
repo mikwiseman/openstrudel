@@ -206,7 +206,7 @@ it("shares only selected published information with a colleague and revokes ever
     expect((await share(["invalid"])).ok).toBe(false);
     const result = await share(["two"]);
     expect(result.ok).toBe(true);
-    const { members } = await result.json() as any;
+    const { members, revision } = await result.json() as any;
     const id = members[0].id;
     const { pin } = await mobile.endpoint();
     const address = {...home, host:"127.0.0.1", port:mobile.port!, keyPin:pin, members:true};
@@ -230,12 +230,25 @@ it("shares only selected published information with a colleague and revokes ever
     });
     expect((await get("/health")).body.sharedVersion).toBe(1);
     expect((await get("/v1/shared")).body).toEqual({projects:[{id:"two",name:"two",state:null,updatedAt:null}],stories:[]});
-    for (const path of ["/v1/projects","/v1/conversations","/v1/mobile/members","/v1/settings","/v1/files","/v1/profiles/one/news"])
+    for (const path of ["/v1/projects","/v1/projects/two/checks","/v1/conversations","/v1/mobile/members","/v1/settings","/v1/files","/v1/profiles/one/news"])
       expect((await get(path)).status).toBe(403);
     expect((await get("/v1/shared","POST")).status).toBe(403);
-    expect((await share(["one"])).ok).toBe(true);
+    expect((await owner("projects","POST",{id:"two",spec:{repo:"example/different",name:"Private replacement",approvers:{},targets:{source:{kind:"pr_only"}}}})).ok).toBe(true);
+    expect((await get("/v1/shared")).body.projects).toEqual([]);
+    const current = await (await owner("mobile/members")).json() as any;
+    expect(current.members[0].projects).toEqual([]);
+    expect(revision).toMatch(/^[a-f0-9]{64}$/);
+    const edit = (value:string) => owner("mobile/members","POST",{email:colleague,projects:["one"],news:[],revision:value});
+    expect((await edit(revision)).status).toBe(409);
+    expect((await get("/v1/shared")).body.projects).toEqual([]);
+    const updated = await (await edit(current.revision)).json() as any;
+    expect(updated.members[0].devices).toBe(1);
+    expect(updated.members[0]).not.toHaveProperty("credentials");
+    expect(updated.members[0]).not.toHaveProperty("repositories");
     expect((await get("/v1/shared")).body.projects.map((x:any)=>x.id)).toEqual(["one"]);
     expect((await owner("mobile/members/"+id,"DELETE")).ok).toBe(true);
+    expect((await edit(updated.revision)).status).toBe(409);
+    expect((await (await owner("mobile/members")).json() as any).members).toEqual([]);
     expect((await get("/v1/shared")).status).toBe(401);
     expect((await redeem(address.port,ticket)).status).toBe(401);
   } finally { await runtime.stop(); vi.unstubAllEnvs(); await rm(root,{recursive:true,force:true}); }

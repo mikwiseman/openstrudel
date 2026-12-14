@@ -497,6 +497,7 @@ struct ProjectDetailView: View {
 
     @State private var goal = ""
     @State private var restoredDraft = false
+    @State private var checks: ProjectChecks?
     @Environment(\.scenePhase) private var phase
     @State private var selectedTargets: Set<String> = []
     @State private var provider = "codex"
@@ -518,7 +519,6 @@ struct ProjectDetailView: View {
                 if let project {
                     VStack(alignment: .leading, spacing: 20) {
                         projectHeader(project)
-                        changeComposer(project)
                         if !project.pendingProposals.isEmpty {
                             VStack(alignment: .leading, spacing: 10) {
                                 Text(L("Ожидают одобрения"))
@@ -529,12 +529,17 @@ struct ProjectDetailView: View {
                                 }
                             }
                         }
-                        if !project.recentRuns.isEmpty {
+                        ForEach(project.recentRuns.filter(\.isActive)) { run in
+                            ProjectRunCard(home: home, run: run, environments: project.environments) { rollbackTarget = run }
+                        }
+                        changeComposer(project)
+                        let history = project.recentRuns.filter { !$0.isActive }
+                        if !history.isEmpty {
                             VStack(alignment: .leading, spacing: 12) {
-                                Text(L("Сборки и выкатки"))
+                                Text(L("Run history"))
                                     .wai(WAI.Typography.rowTitle)
                                     .foregroundStyle(WAI.Palette.ink)
-                                ForEach(project.recentRuns) { run in
+                                ForEach(history) { run in
                                     ProjectRunCard(home: home, run: run, environments: project.environments) { rollbackTarget = run }
                                 }
                             }
@@ -577,6 +582,16 @@ struct ProjectDetailView: View {
                     Text(run.releaseSummary(home: library.homeTitle(for: home), rollback: true) + "\n\n" + consequence)
                 }
             }
+            .task(id: phase == .active ? project?.repo : nil) {
+                guard phase == .active, project != nil else { return }
+                repeat {
+                    let result: ProjectChecks? = try? await home.projectSettings("/v1/projects/\(projectID)/checks")
+                    guard !Task.isCancelled else { return }
+                    checks = result
+                    guard result?.sha != nil else { return }
+                    try? await Task.sleep(for: .seconds(120))
+                } while !Task.isCancelled
+            }
             .onAppear {
                 if !restoredDraft {
                     goal = library.projectDraft(home: home.id, project: projectID)
@@ -610,9 +625,30 @@ struct ProjectDetailView: View {
             Text(project.name)
                 .wai(WAI.Typography.display)
                 .foregroundStyle(WAI.Palette.ink)
-            Text("\(project.repo) · \(project.defaultBranch)")
+            let link = checks?.link(repo: project.repo, branch: project.defaultBranch)
+            Text(link == nil ? "\(project.repo) · \(project.defaultBranch)" : project.repo)
                 .wai(WAI.Typography.caption)
-                .foregroundStyle(WAI.Palette.ink3)
+                .foregroundStyle(WAI.Palette.ink2)
+            if let link, let checks, let title = checks.label, let sha = checks.sha {
+                Link(destination: link) {
+                    HStack(spacing: 7) {
+                        switch checks.state {
+                        case "passed": WAIStatusSign(kind: .done, size: 15)
+                        case "failed": WAIStatusSign(kind: .failed, size: 15)
+                        case "running": WAIStatusSign(kind: .working, size: 10)
+                        default: Image(systemName: "minus.circle").foregroundStyle(WAI.Palette.ink2)
+                        }
+                        Text(project.defaultBranch + " · " + title).wai(WAI.Typography.chip)
+                        Text(String(sha.prefix(7))).wai(WAI.Typography.caption).foregroundStyle(WAI.Palette.ink2)
+                        Image(systemName: "arrow.up.right").font(.caption2).foregroundStyle(WAI.Palette.ink2)
+                    }
+                    .foregroundStyle(WAI.Palette.ink)
+                    .frame(minHeight: 36)
+                    .contentShape(Rectangle())
+                }
+                .accessibilityLabel("GitHub · " + project.defaultBranch + " · " + title + " · " + String(sha.prefix(7)))
+                .accessibilityIdentifier("projectChecks")
+            }
             if project.environments.devUrl != nil || project.environments.prodUrl != nil || onDiscuss != nil {
                 HStack(spacing: 8) {
                     if let onDiscuss {

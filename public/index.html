@@ -320,6 +320,13 @@
     .projects-view { flex: 1; min-height: 0; overflow-y: auto; padding: 28px max(var(--gutter), calc((100% - 760px) / 2)) 56px; display: flex; flex-direction: column; gap: 20px; }
     .projects-head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--space-4); }
     .projects-head h1 { margin: 0; font: var(--t-display); letter-spacing: var(--t-display-tracking); }
+    .project-check { display: inline-flex; gap: 7px; align-items: center; min-height: 36px; font: var(--t-chip); color: var(--ink); text-decoration: none; }
+    .project-check:hover { text-decoration: underline; }
+    .project-check span { color: var(--ink-2); font: var(--t-small); white-space: nowrap; }
+    .project-check::before { content: ''; width: 7px; height: 7px; flex: none; background: var(--ink-3); border-radius: 50%; }
+    .project-check[data-result=passed]::before { background: var(--green); }
+    .project-check[data-result=failed]::before { background: var(--red); }
+    .project-check[data-result=running]::before { background: var(--blue); }
     .projects-head p { margin: 6px 0 0; color: var(--ink-2); font: var(--t-small); }
     .projects-filters { display: inline-flex; flex-wrap: wrap; gap: 3px; padding: 3px; background: var(--paper); box-shadow: var(--ring-soft); border-radius: var(--r-pill); width: fit-content; max-width: 100%; }
     .projects-filters button { height: 32px; padding: 0 14px; border-radius: var(--r-pill); font: var(--t-chip); color: var(--ink-2); transition: background-color var(--dur-1) var(--ease), color var(--dur-1) var(--ease), box-shadow var(--dur-1) var(--ease); }
@@ -1010,7 +1017,7 @@
     const projectDrafts = new Map(), pendingProjects = new Set();
     function projectStateName(status) {
       const labels = { queued:"В очереди", cloning:"Checking out source", coding:"Writing code", verifying:"Running checks",
-        pr_opened:"Pull request open", preview_deploying:"Deploying preview", awaiting_ship:"Ready to ship",
+        pr_opened:"Pull request open", preview_deploying:"Deploying preview", awaiting_ship:"Ready for review",
         shipping:"Deploying", dispatched:"Build started", completed:"Выполнено", failed:"Build failed", rolled_back:"Rolled back" };
       return t(labels[status] || (status ? "В работе" : "No runs yet"));
     }
@@ -1022,7 +1029,13 @@
         const data = await api('/v1/projects');
         if (request !== projectsRequest) return;
         // A background poll must never replace a field being edited or reset list position.
-        if (quiet && JSON.stringify(state.projectsData?.apps) === JSON.stringify(data.apps)) return;
+        if (quiet && JSON.stringify(state.projectsData?.apps) === JSON.stringify(data.apps)) {
+          if (state.activeProjectId && latestChecks?.expires <= Date.now()) {
+            const active = data.apps.find(app => app.id === state.activeProjectId);
+            if (active) showProjectChecks(active, $('project-checks'));
+          }
+          return;
+        }
         state.projectsData = data;
         updateProjectsDoor();
         renderComposerContext();
@@ -1134,10 +1147,42 @@
       link.href = url.href; link.target = '_blank'; link.rel = 'noreferrer';
       row.append(link);
     }
+    let latestChecks;
+    async function showProjectChecks(app, row) {
+      if (!row || state.view !== 'projects' || state.activeProjectId !== app.id) return;
+      const key = JSON.stringify([app.id, app.repo, app.defaultBranch]);
+      if (latestChecks?.key !== key || latestChecks.expires <= Date.now()) {
+        const request = api('/v1/projects/' + encodeURIComponent(app.id) + '/checks').catch(() => null);
+        latestChecks = {key, expires: Date.now() + 120000, request};
+      }
+      const current = latestChecks, result = await current.request;
+      if (current !== latestChecks || !row.isConnected || state.activeProjectId !== app.id) return;
+      const labels = {passed: "Checks passed", failed: "Checks failed", running: "Checks running",
+        incomplete: "Checks incomplete", none: "No checks for this commit"};
+      const base = 'https://github.com/' + app.repo;
+      const run = base + '/actions/runs/';
+      if (!result || result.repo !== app.repo || result.branch !== app.defaultBranch ||
+          !Object.hasOwn(labels, result.state) || !/^[0-9a-f]{40}$/.test(result.sha) ||
+          !/^[a-z0-9-]+\/[a-z0-9_.-]+$/i.test(app.repo) || typeof result.url !== 'string' ||
+          !(result.url === base + '/commit/' + result.sha + '/checks' ||
+            result.url.startsWith(run) && /^[1-9][0-9]*$/.test(result.url.slice(run.length)))) {
+        row.previousElementSibling.textContent = app.repo + ' · ' + app.defaultBranch;
+        row.replaceChildren(); return;
+      }
+      row.previousElementSibling.textContent = app.repo;
+      const link = element('a', app.defaultBranch + ' · ' + t(labels[result.state]), 'project-check');
+      link.href = result.url;
+      link.target = '_blank'; link.rel = 'noreferrer';
+      link.dataset.result = result.state;
+      link.append(element('span', result.sha.slice(0,7) + ' ↗'));
+      row.replaceChildren(link);
+    }
     function renderProjectDetail(root, app) {
       const backBtn = element('button', '← ' + t("Все проекты"), 'secondary'); backBtn.onclick = () => { state.activeProjectId = null; renderProjects(); root.scrollTop = state.projectListScroll || 0; };
       const head = element('div', '', 'projects-head');
       const titleBox = element('div'); titleBox.append(element('h1', app.name), element('p', app.repo + ' · ' + app.defaultBranch));
+      const checks = element('div'); checks.id = 'project-checks'; titleBox.append(checks);
+      showProjectChecks(app, checks);
       head.append(titleBox, backBtn); root.append(head);
 
       if (app.environments?.devUrl || app.environments?.prodUrl) {
@@ -1206,7 +1251,7 @@
       composer.append(goalInput, targetRow);
       if (providers.length > 1) composer.append(provRow);
       composer.append(proposeBtn);
-      root.append(composer);
+      const history = document.createDocumentFragment();
 
       for (const p of app.pendingProposals || []) {
         const card = element('div', '', 'project-card attention');
@@ -1225,12 +1270,17 @@
         const top = element('div', '', 'project-card-top');
         top.append(element('h3', projectStateName(run.state) + ' · ' + run.provider.toUpperCase(), 'project-card-title'), element('span', run.targets.join(', '), 'project-card-repo'));
         card.append(top);
+        const finished = new Date(run.updatedAt || run.createdAt);
+        if (!isNaN(finished)) {
+          const stamp = element('time', finished.toLocaleString(i18n.language, {dateStyle:'medium', timeStyle:'short'}), 'project-card-repo');
+          stamp.dateTime = finished.toISOString(); card.append(stamp);
+        }
         let detail = run.detail || '';
         if (run.state === 'failed') {
           if (/The worker subscription has changed|The release subscription changed/.test(detail)) {
             detail = t("The build account changed. Check the account on the build server and try again.");
           } else if (detail.includes("Sign in with ChatGPT on the build server")) {
-            detail = t("The build server was signed out. Sign in there and try again.");
+            detail = t("The build server was signed out during this run.");
           } else if (detail.includes("not authorized")) {
             detail = t("This account needs project access.");
           } else if (/file:\/\/\/|\n    at /.test(detail) || detail.length > 240) {
@@ -1273,8 +1323,11 @@
           details.append(element('pre', logText, 'project-log'));
           card.append(details);
         }
-        root.append(card);
+        if (['completed','failed','rolled_back'].includes(run.state)) history.append(card);
+        else root.append(card);
       }
+      root.append(composer);
+      if (history.childElementCount) root.append(element('h2', t("Run history"), 'project-card-title'), history);
     }
     $('projects-door').onclick = () => { state.view = 'projects'; state.activeProjectId = null; syncView(); void loadProjects(false); };
     $('news-door').onclick = () => { state.view = 'news'; syncView(); void loadNews(false); };

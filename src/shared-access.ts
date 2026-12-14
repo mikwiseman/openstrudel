@@ -10,7 +10,10 @@ const grant = z.object({
   projects: z.array(z.string().max(64)).max(250),
   news: z.array(z.string().max(80)).max(32),
 }).strict();
-type Reader = z.infer<typeof grant> & { id: string; credentials: string[] };
+// Keep the selected repository with each project ID. The registry may reuse
+// a slug after a rename, a removal or an installation change.
+type Reader = z.infer<typeof grant> & { id: string; credentials: string[]; repositories?: Record<string,string> };
+const edit = grant.extend({revision:z.string().regex(/^[a-f0-9]{64}$/).optional()});
 type Catalog = Record<string, { name?: string; repo: string }>;
 
 export const sharingEnabled = () => !!process.env.OPENSTRUDEL_EMAIL_SIGNER && process.env.OPENSTRUDEL_MEMBER_EMAIL === "1";
@@ -41,20 +44,35 @@ export function forgetReaderDevice(store: Store, token: string) {
   save(store, readers(store).map(r => ({...r, credentials:r.credentials.filter(c => c !== digest)})));
 }
 
+function grantedProjects(reader: Reader, registry: Catalog) {
+  return reader.projects.filter(id => registry[id]?.repo && reader.repositories?.[id] === registry[id]!.repo.toLowerCase());
+}
+
 export function manageReaders(store: Store, registry: Catalog, input?: unknown, remove?: string) {
   if (!sharingEnabled()) throw new HomeError("Email sharing is unavailable on this Home.", 403);
   const projects = Object.entries(registry).map(([id, app]) => ({id, name:app.name ?? id, repo:app.repo}));
   const news = store.db.prepare(`SELECT DISTINCT c.id, p.name FROM conversations c JOIN employee_profiles p ON p.id=c.profile_id
     WHERE EXISTS (SELECT 1 FROM messages WHERE conversation_id=c.id AND story_json IS NOT NULL AND hidden=0)`).all() as {id:string; name:string}[];
   const items = readers(store);
+  // Device activity must not invalidate an owner's open form. Scope changes,
+  // revocation and replacing a project must invalidate it.
+  const revision = () => hash(JSON.stringify([
+    projects.map(p=>[p.id,p.repo]).sort(), news.map(n=>n.id).sort(),
+    items.map(({id,projects,news,repositories})=>[id,projects,news,repositories]),
+  ]));
   if (input !== undefined) {
-    const parsed = grant.safeParse(input);
+    const parsed = edit.safeParse(input);
     if (!parsed.success) throw new HomeError("Check the email address and selection.");
+    if (parsed.data.revision !== undefined && parsed.data.revision !== revision())
+      throw new HomeError("Access changed. Reopen People to review the current selection.",409);
     const {email, projects: selected, news: desks} = parsed.data;
     if ((!selected.length && !desks.length) || selected.some(id=>!projects.some(p=>p.id===id)) || desks.some(id=>!news.some(n=>n.id===id)))
       throw new HomeError("Select an available project or news feed.");
     const current = items.find(r=>r.email===email);
-    const scopes = {projects:[...new Set(selected)],news:[...new Set(desks)]};
+    const scopes = {
+      projects:[...new Set(selected)], news:[...new Set(desks)],
+      repositories:Object.fromEntries(selected.map(id=>[id,registry[id]!.repo.toLowerCase()])),
+    };
     if (current) Object.assign(current,scopes);
     else items.push({id:randomBytes(16).toString("hex"),email,...scopes,credentials:[]});
     save(store,items);
@@ -65,12 +83,15 @@ export function manageReaders(store: Store, registry: Catalog, input?: unknown, 
     items.splice(index,1);
     save(store,items);
   }
-  return {projects,news,members:items.map(({credentials,...member})=>({...member,devices:credentials.length}))};
+  return {projects,news,revision:revision(),members:items.map(reader=>({
+    id:reader.id,email:reader.email,devices:reader.credentials.length,
+    projects:grantedProjects(reader,registry),news:reader.news.filter(id=>news.some(desk=>desk.id===id)),
+  }))};
 }
 
 /** Explicit projection only. Never return prompts, chat replies, files, goals, build logs, tokens or private URLs. */
 export function sharedContent(store: Store, reader: Reader, registry: Catalog) {
-  const projects = reader.projects.flatMap(id=>{
+  const projects = grantedProjects(reader,registry).flatMap(id=>{
     const app = registry[id];
     if (!app) return [];
     const latest = store.db.prepare("SELECT state, updated_at AS updatedAt FROM app_jobs WHERE app_id=? AND repo=? ORDER BY updated_at DESC LIMIT 1").get(id,app.repo);

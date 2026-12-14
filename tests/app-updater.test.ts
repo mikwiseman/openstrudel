@@ -102,7 +102,7 @@ describe("Ship 4B: Universal 4-Tool Prompt-to-Ship Engine (Board G)", () => {
         definitions: [{ type: "function", name: "run_server_command", description: "", inputSchema: {} }],
         call: async (args: Record<string, unknown>) => {
           shellCommands.push(String(args.command));
-          return { started: true };
+          return { started: true, id:"fake-home-run" };
         },
       }),
     } as any;
@@ -119,7 +119,7 @@ describe("Ship 4B: Universal 4-Tool Prompt-to-Ship Engine (Board G)", () => {
       }),
       dispatcher: async ({ job, targetName, target }) => {
         dispatched.push({ appId: job.appId, target: targetName, kind: target.kind });
-        return { status: "dispatched", detail: `Dispatched ${target.kind}` };
+        return { status: "dispatched", detail: `Dispatched ${target.kind}`, mergedSha: "b".repeat(40) };
       },
     });
 
@@ -155,7 +155,7 @@ describe("Ship 4B: Universal 4-Tool Prompt-to-Ship Engine (Board G)", () => {
       const osRelease = await updater.shipJob(mikDm, osApproved.job.id);
       expect(osRelease.state).toBe("dispatched");
       expect(osRelease.detail).toContain("openstrudel-review-home-1");
-      expect(shellCommands).toEqual(["openstrudel-update"]);
+      expect(shellCommands).toEqual(["openstrudel-update --revision " + "b".repeat(40)]);
       expect(dispatched).toEqual([
         { appId: "aigid", target: "ios", kind: "xcode_cloud" },
         { appId: "aigid", target: "android", kind: "gh_actions" },
@@ -323,6 +323,11 @@ describe("Ship 4B: Universal 4-Tool Prompt-to-Ship Engine (Board G)", () => {
       expect(regRes.status).toBe(200);
       const list = (await regRes.json()) as any;
       expect(list.apps.some((a: any) => a.id === "aigid")).toBe(true);
+      const checks = await fetch(base+"/v1/projects/aigid/checks",{headers});
+      expect(checks.status).toBe(200);
+      expect(await checks.json()).toEqual({repo:"mikwiseman/ai-gid",branch:"main",state:"unavailable"});
+      expect((await fetch(base+"/v1/projects/unknown/checks",{headers})).status).toBe(404);
+      expect((await fetch(base+"/v1/projects/aigid/checks")).status).toBe(401);
 
       const propRes = await fetch(`${base}/v1/projects/aigid/propose`, {
         method: "POST",
@@ -462,14 +467,14 @@ describe("Project receipts on the phone", () => {
 });
 
 describe("Project decisions from a phone", () => {
-  async function fixture(noChange = false) {
+  async function fixture(noChange = false, beforeShip?: () => Promise<void>) {
     const dir = mkdtempSync(join(tmpdir(), "strudel-review-flow-"));
     const store = new Store(":memory:");
     const { MessageService } = await import("../src/messages.js");
     const messages = new MessageService(store, createEngine({ mode:"mock" }), dir);
     const calls: string[] = [];
     const updater = new AppUpdater(store, dir, {
-      cards: messages.cards,
+      cards: messages.cards, beforeShip,
       executor: async () => noChange ? {
         notes:"Already works",checks:"passed",touchedPaths:[],sandboxMounts:["/work/repo"],
         baseSha:"a".repeat(40),commitSha:"a".repeat(40),previousRevision:"a".repeat(40),
@@ -489,6 +494,30 @@ describe("Project decisions from a phone", () => {
     const cleanup = async () => { await messages.close(); store.close(); rmSync(dir,{recursive:true,force:true}); };
     return {turn,updater,calls,cards:messages.cards,propose,cleanup,store};
   }
+
+  it("keeps a phone review actionable if publishing cannot start", async () => {
+    let ready = false;
+    const {turn,updater,calls,cards,propose,cleanup} = await fixture(false,async () => {
+      if (!ready) throw new Error("Checks are still running.");
+    });
+    try {
+      const plan = propose();
+      const {job} = await updater.approveOrCancel(turn,{proposalId:plan.id,version:plan.version,action:"approve"});
+      const review = cards.list().open[0]!;
+      const publish = () => cards.answerFromApp(review.id,{choice:"ship"},"phone");
+      expect(await publish()).toMatchObject({status:400,error:"Checks are still running."});
+      expect(calls).toEqual([]);
+      expect(updater.getJob(job!.id)?.state).toBe("awaiting_ship");
+      expect(cards.list().open.map(c=>c.id)).toEqual([review.id]);
+      expect(cards.list().recent.find(c=>c.id===review.id)).toBeUndefined();
+      ready = true;
+      expect((await publish()).status).toBe(200);
+      expect(cards.list().open).toEqual([]);
+      expect(calls).toEqual(["prod/web"]);
+      expect((await publish()).status).toBe(409);
+      expect(calls).toEqual(["prod/web"]);
+    } finally { await cleanup(); }
+  });
 
   it("hides stale waiting cards left by an earlier release without answering again", async () => {
     const {cards,propose,cleanup,store} = await fixture();
@@ -550,7 +579,7 @@ describe("Project decisions from a phone", () => {
       expect(job?.state).toBe("awaiting_ship");
       const [review] = cards.list().open;
       expect(review!.content.details).toEqual(expect.arrayContaining([
-        {label:"Targets",value:"web"}, {label:"Revision",value:"ddddddd"},
+        {label:"Targets",value:"web"}, {label:"Revision",value:"ddddddd"}, {label:"Build tests",value:"3 checks passed"},
       ]));
       expect(review!.content.details?.some(f=>f.value.startsWith("https://"))).toBe(false);
       expect(review!.choices).toContainEqual({id:"changes",role:"link",label:"PR #7",url:job!.pullUrl});

@@ -8,7 +8,7 @@ import type { ServerShell } from "./server-shell.js";
 import type { TelegramToolContext } from "./telegram-tools.js";
 import type { Cards, ProjectCardAction } from "./cards.js";
 import { projectWorker } from "./project-worker.js";
-import { listInstalledRepositories, readWorkflowResult } from "./github.js";
+import { listInstalledRepositories, readProjectChecks, readWorkflowResult, type ProjectChecks } from "./github.js";
 
 /**
  * Universal Prompt-to-Ship Project Engine (OpenStrudel Projects + Personal BBF Platform).
@@ -262,6 +262,7 @@ export class AppUpdater {
     private readonly options: {
       executor?: AppCodingExecutor;
       dispatcher?: AppTargetDispatcher;
+      beforeShip?: (job:AppJob, spec:AppSpec) => Promise<void>;
       rollback?: AppRollbackRunner;
       shell?: ServerShell;
       cards?: Cards;
@@ -644,7 +645,7 @@ export class AppUpdater {
       { label: ru ? "Куда" : "Targets", value: job.targets.join(", ") },
       ...(job.commitSha ? [{ label: ru ? "Версия" : "Revision", value: job.commitSha.slice(0,7) }] : []),
       ...(job.diffSummary ? [{ label: ru ? "Изменения" : "Changes", value: job.diffSummary }] : []),
-      ...(job.checksOutput ? [{ label: ru ? "Проверки" : "Checks", value: job.checksOutput.slice(0, 280) }] : []),
+      ...(job.checksOutput ? [{ label: ru ? "На сервере" : "Build tests", value: job.checksOutput.slice(0, 280) }] : []),
     ];
     const choices: Array<{ id: string; label: string; role: "primary" | "plain" | "link"; url?: string }> = [
       { id: "ship", label: ru ? "Выпустить" : "Publish", role: "primary" },
@@ -655,7 +656,7 @@ export class AppUpdater {
     void this.options.cards
       .raiseProjectCard({
         conversationId,
-        title: ru ? `${appName} готов к выпуску` : `${appName} ready to publish`,
+        title: ru ? `Проверьте изменения в ${appName}` : `Review changes to ${appName}`,
         reason: (job.detail || proposal?.goal || "").slice(0, 200),
         url: job.previewUrl ?? job.pullUrl ?? undefined,
         details,
@@ -899,7 +900,7 @@ export class AppUpdater {
           this.store.db.prepare(`UPDATE app_jobs SET preview_url = ? WHERE id = ?`).run(previewUrl, jobId);
         }
         this.updateJob(jobId, "awaiting_ship", previewReceipts.join("\n"));
-        this.addEvent(jobId, "awaiting_ship", previewUrl ? `Preview live at ${previewUrl}. Waiting for Ship to prod.` : "Checks passed. Waiting for Ship to prod.");
+        this.addEvent(jobId, "awaiting_ship", previewUrl ? `Preview live at ${previewUrl}. Waiting for Ship to prod.` : "Review the changes before publishing.");
         this.raiseShipCard(this.getJob(jobId)!, spec);
         return;
       }
@@ -954,9 +955,12 @@ export class AppUpdater {
         this.store.db.prepare("UPDATE app_jobs SET merged_sha=? WHERE id=?").run(d.mergedSha, jobId);
       }
       if (target.kind === "openstrudel_update" && shellTools) {
-        const command = await shellTools.call({ command: "openstrudel-update", background: true, timeoutSeconds: 3600 });
-        if ("id" in command) runId = command.id;
-        receipts.push(`home: openstrudel-update dispatched (preserving ${target.preserveContainers.join(", ")})`);
+        const revision = d.mergedSha ?? job.mergedSha;
+        if (!revision || !/^[a-f0-9]{40}$/.test(revision)) throw new Error("Missing verified merge revision for the Home update.");
+        const command = await shellTools.call({ command: `openstrudel-update --revision ${revision}`, background: true, timeoutSeconds: 3600 });
+        if (!("id" in command) || !command.id) throw new Error("The server did not queue the Home update.");
+        runId = command.id;
+        receipts.push(`Home update queued for ${revision.slice(0,7)} (preserving ${target.preserveContainers.join(", ")})`);
       } else {
         receipts.push(`${targetName}: ${d.detail}`);
         if (d.previewUrl) previewUrl = d.previewUrl;
@@ -1021,7 +1025,15 @@ export class AppUpdater {
       throw new Error("The approved version no longer matches this preview.");
     }
     this.checkDelivery(proposal, spec);
-    this.updateJob(jobId, "shipping", "Promoting verified candidate to production.");
+    if (this.options.beforeShip) {
+      // Keep the review actionable on a pending CI result or an unavailable integration.
+      await this.options.beforeShip(job,spec);
+      const current = this.registry()[job.appId];
+      if (!current || !this.canTrigger(job.appId, turn)) throw new Error("Project access changed during verification.");
+      if (this.getJob(jobId)?.state !== "awaiting_ship") throw new Error("This release has already been handled.");
+      this.checkDelivery(proposal,current);
+    }
+    this.updateJob(jobId, "shipping", "Publishing the reviewed change.");
     this.options.cards?.resolveProjectCard({kind:"ship", id:job.id, appId:job.appId}, "ship", turn);
     try {
       await this.dispatchProdTargets(jobId, proposal, spec, turn, [job.detail], job.commitSha ?? undefined);
@@ -1215,6 +1227,24 @@ export class AppUpdater {
   }
 
   /** Rich catalog view for native/web Projects screen (`GET /v1/projects`). */
+  // The project list may contain hundreds of repositories. Query only the
+  // selected project and share a single lookup across foreground clients.
+  private checks = new Map<string,{expires:number; value:Promise<ProjectChecks>}>();
+
+  async projectChecks(appId:string) {
+    const spec = this.registry()[appId];
+    if (!spec || !spec.repo) return null;
+    const {repo,defaultBranch:branch} = spec;
+    const key = JSON.stringify([repo,branch]);
+    const now = Date.now();
+    const cached = this.checks.get(key);
+    if (cached && cached.expires>now) return cached.value;
+    for (const [k,v] of this.checks) if (v.expires<=now) this.checks.delete(k);
+    const value = readProjectChecks(this.root,repo,branch).catch(():ProjectChecks=>({repo,branch,state:"unavailable"}));
+    this.checks.set(key,{expires:now+120_000,value});
+    return value;
+  }
+
   async overview() {
     if (Date.now() - this.lastDeliveryCheck > 20_000) {
       this.lastDeliveryCheck = Date.now();
@@ -1223,16 +1253,22 @@ export class AppUpdater {
     await this.refreshCatalog(false);
     const reg = this.registry();
     const allProposals = (
-      this.store.db.prepare(`SELECT id FROM app_proposals WHERE status = 'pending_approval' ORDER BY updated_at DESC LIMIT 40`).all() as Array<{ id: string }>
+      this.store.db.prepare(`SELECT id FROM app_proposals WHERE status = 'pending_approval' ORDER BY updated_at DESC, rowid DESC`).all() as Array<{ id: string }>
     ).map((r) => this.getProposal(r.id)!);
     const allJobs = (
-      this.store.db.prepare(`SELECT id FROM app_jobs ORDER BY updated_at DESC LIMIT 40`).all() as Array<{ id: string }>
+      // A busy repository cannot displace another project's open review or last run.
+      this.store.db.prepare(`SELECT id FROM (
+        SELECT id, state, updated_at, rowid AS seq,
+          row_number() OVER (PARTITION BY app_id ORDER BY updated_at DESC, rowid DESC) AS position
+        FROM app_jobs
+      ) WHERE position <= 5 OR state NOT IN ('completed','failed','rolled_back')
+      ORDER BY updated_at DESC, seq DESC`).all() as Array<{ id: string }>
     ).map((r) => this.getJob(r.id)!);
 
     const apps = Object.entries(reg)
       .map(([id, spec]) => {
         const pendingProposals = allProposals.filter((p) => p.appId === id);
-        const recentRuns = allJobs.filter((j) => j.appId === id).slice(0, 5);
+        const recentRuns = allJobs.filter((j) => j.appId === id && j.repo === spec.repo);
         const activeRun = recentRuns.find((j) => !["completed", "failed", "rolled_back"].includes(j.state)) ?? null;
         const lastCompleted = recentRuns.find((j) => j.state === "completed") ?? null;
         return {

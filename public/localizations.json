@@ -13999,12 +13999,54 @@
     "es": "Transcribiendo…",
     "he": "מתבצע תמלול…"
   },
-  "The build server was signed out. Sign in there and try again.": {
-    "en": "The build server was signed out. Sign in there and try again.",
-    "ru": "Сервер сборки вышел из аккаунта. Войдите на сервере и повторите попытку.",
-    "fr": "La session du serveur de compilation a expiré. Reconnectez-vous sur le serveur et réessayez.",
-    "es": "La sesión del servidor de compilación caducó. Vuelve a iniciarla e inténtalo de nuevo.",
-    "he": "השרת יצא מהחשבון. היכנסו בשרת ונסו שוב."
+  "The build server was signed out during this run.": {
+    "en": "The build server was signed out during this run.",
+    "ru": "Во время этого запуска на сервере сборки не было входа в аккаунт.",
+    "fr": "Le serveur de compilation était déconnecté lors de cette exécution.",
+    "es": "El servidor de compilación no tenía una sesión iniciada durante esta ejecución.",
+    "he": "בזמן ההרצה הזו שרת הבנייה לא היה מחובר לחשבון."
+  },
+  "Checks passed": {
+    "en": "Checks passed",
+    "ru": "Проверки пройдены",
+    "fr": "Vérifications réussies",
+    "es": "Comprobaciones superadas",
+    "he": "הבדיקות עברו"
+  },
+  "Checks failed": {
+    "en": "Checks failed",
+    "ru": "Проверки не пройдены",
+    "fr": "Échec des vérifications",
+    "es": "Fallaron las comprobaciones",
+    "he": "הבדיקות נכשלו"
+  },
+  "Checks running": {
+    "en": "Checks running",
+    "ru": "Идут проверки",
+    "fr": "Vérifications en cours",
+    "es": "Comprobaciones en curso",
+    "he": "הבדיקות מתבצעות"
+  },
+  "Checks incomplete": {
+    "en": "Checks incomplete",
+    "ru": "Не все проверки завершены",
+    "fr": "Vérifications incomplètes",
+    "es": "Comprobaciones incompletas",
+    "he": "הבדיקות לא הושלמו"
+  },
+  "No checks for this commit": {
+    "en": "No checks for this commit",
+    "ru": "Для этого коммита нет проверок",
+    "fr": "Aucune vérification pour ce commit",
+    "es": "Sin comprobaciones para este commit",
+    "he": "אין בדיקות לשינוי הזה"
+  },
+  "Run history": {
+    "en": "Run history",
+    "ru": "История запусков",
+    "fr": "Historique des exécutions",
+    "es": "Historial de ejecuciones",
+    "he": "היסטוריית הרצות"
   },
   "This account needs project access.": {
     "en": "This account needs project access.",
@@ -14062,12 +14104,40 @@
     "es": "Publicando vista previa",
     "he": "פריסת תצוגה מקדימה"
   },
-  "Ready to ship": {
-    "en": "Ready to ship",
-    "ru": "Готово к релизу",
-    "fr": "Prêt à publier",
-    "es": "Listo para publicar",
-    "he": "מוכן לפרסום"
+  "Ready for review": {
+    "en": "Ready for review",
+    "ru": "На проверке",
+    "fr": "À vérifier",
+    "es": "Listo para revisar",
+    "he": "מוכן לבדיקה"
+  },
+  "GitHub is still running checks. Try again when they finish.": {
+    "en": "GitHub is still running checks. Try again when they finish.",
+    "ru": "Проверки GitHub ещё идут. Повторите после их завершения.",
+    "fr": "Les vérifications GitHub sont en cours. Réessayez une fois terminées.",
+    "es": "Las comprobaciones de GitHub siguen en curso. Vuelve a intentarlo cuando terminen.",
+    "he": "הבדיקות ב־GitHub עדיין מתבצעות. יש לנסות שוב בסיומן."
+  },
+  "Checks didn’t pass. Review the pull request before publishing.": {
+    "en": "Checks didn’t pass. Review the pull request before publishing.",
+    "ru": "Проверки не пройдены. Откройте запрос на слияние перед публикацией.",
+    "fr": "Les vérifications ont échoué. Vérifiez la demande de fusion avant de publier.",
+    "es": "Las comprobaciones fallaron. Revisa la solicitud de cambios antes de publicar.",
+    "he": "הבדיקות נכשלו. יש לבדוק את בקשת המיזוג לפני הפרסום."
+  },
+  "Couldn’t confirm the checks for this revision. Open the pull request and try again.": {
+    "en": "Couldn’t confirm the checks for this revision. Open the pull request and try again.",
+    "ru": "Не удалось проверить эту версию. Откройте запрос на слияние и попробуйте ещё раз.",
+    "fr": "Vérifications indisponibles pour cette version. Ouvrez la demande de fusion et réessayez.",
+    "es": "No se pudieron confirmar las comprobaciones. Abre la solicitud de cambios y vuelve a intentarlo.",
+    "he": "לא ניתן לאמת את הבדיקות לגרסה זו. יש לפתוח את בקשת המיזוג ולנסות שוב."
+  },
+  "This workflow needs GitHub Actions write access. Check the project's delivery settings.": {
+    "en": "This workflow needs GitHub Actions write access. Check the project's delivery settings.",
+    "ru": "Для запуска нужен доступ на запись в GitHub Actions. Проверьте настройки проекта.",
+    "fr": "Ce processus nécessite un accès en écriture à GitHub Actions. Vérifiez les paramètres du projet.",
+    "es": "Este flujo necesita permiso de escritura en GitHub Actions. Revisa los ajustes del proyecto.",
+    "he": "נדרשת הרשאת כתיבה ב־GitHub Actions. יש לבדוק את הגדרות הפרויקט."
   },
   "Deploying": {
     "en": "Deploying",
@@ -14306,5 +14376,12 @@
     "fr": "Vérifiez votre connexion et réessayez.",
     "es": "Comprueba tu conexión e inténtalo de nuevo.",
     "he": "בדקו את החיבור ונסו שוב."
+  },
+  "Access changed. Reopen People to review the current selection.": {
+    "en": "Access changed. Reopen People to review the current selection.",
+    "ru": "Доступ изменился. Откройте раздел «Люди» снова и проверьте, что выбрано.",
+    "fr": "L’accès a changé. Rouvrez Personnes pour vérifier la sélection.",
+    "es": "El acceso ha cambiado. Abre Personas para revisar la selección.",
+    "he": "הגישה השתנתה. יש לפתוח שוב את מסך האנשים ולבדוק את הבחירה."
   }
 }

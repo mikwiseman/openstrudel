@@ -1,20 +1,5 @@
 import SwiftUI
 
-/// The owner edits grants for one Home. A device never supplies its own scope.
-private struct SharingOptions: Decodable {
-    struct Choice: Decodable, Identifiable {
-        let id, name: String
-        let repo: String?
-    }
-    struct Person: Decodable, Identifiable {
-        let id, email: String
-        let news, projects: [String]
-        let devices: Int
-    }
-    let news, projects: [Choice]
-    let members: [Person]
-}
-
 struct PeopleView: View {
     @EnvironmentObject private var client: HomeClient
     @Environment(\.dismiss) private var dismiss
@@ -41,6 +26,10 @@ struct PeopleView: View {
                                 } label: {
                                     VStack(alignment: .leading, spacing: 5) {
                                         Text(member.email).wai(WAI.Typography.body)
+                                        let scope = options.selection(projects: Set(member.projects), news: Set(member.news))
+                                        if !scope.isEmpty {
+                                            Text(scope).wai(WAI.Typography.caption).lineLimit(2)
+                                        }
                                         Text(member.devices == 0 ? L("Waiting for sign-in") : L("Signed in"))
                                             .wai(WAI.Typography.caption).foregroundStyle(WAI.Palette.ink2)
                                     }
@@ -52,6 +41,7 @@ struct PeopleView: View {
                             Text(L("People sign in with their own email. Only the items you choose here are visible."))
                         }
                     }
+                    .refreshable { await load() }
                     .navigationDestination(isPresented: $editing) {
                         ShareSelection(options: options, person: person) { self.options = $0 }
                     }
@@ -93,11 +83,13 @@ private struct ShareSelection: View {
     @State private var confirmRemoval = false
 
     private var filtered: [SharingOptions.Choice] {
-        options.projects.filter { query.isEmpty || ($0.name + " " + ($0.repo ?? "")).localizedCaseInsensitiveContains(query) }
+        options.projectChoices(selected: Set(person?.projects ?? []), query: query)
     }
     private var address: String { email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
     private var valid: Bool {
-        !busy && PendingEmailSignIn.validAddress(address) && (!news.isEmpty || !projects.isEmpty)
+        guard !busy, PendingEmailSignIn.validAddress(address), !news.isEmpty || !projects.isEmpty else { return false }
+        guard let person else { return true }
+        return news != Set(person.news) || projects != Set(person.projects)
     }
 
     var body: some View {
@@ -120,7 +112,7 @@ private struct ShareSelection: View {
             if let person {
                 Section {
                     Button(L("Remove access"), role: .destructive) { confirmRemoval = true }
-                        .confirmationDialog(L("Remove access for \(person.email) on every device?"), isPresented: $confirmRemoval) {
+                        .confirmationDialog(L("Remove access for \(person.email) on every device?"), isPresented: $confirmRemoval, titleVisibility: .visible) {
                             Button(L("Remove access"), role: .destructive) { save(remove: person.id) }
                         }
                 }
@@ -142,8 +134,9 @@ private struct ShareSelection: View {
             VStack(alignment: .leading, spacing: 6) {
                 if let problem { Text(problem).foregroundStyle(AppTheme.warning) }
                 Text(L("Selected • \(news.count + projects.count)")).wai(WAI.Typography.chip)
-                Text((options.news.filter { news.contains($0.id) } + options.projects.filter { projects.contains($0.id) })
-                    .map(\.name).joined(separator: " · ")).lineLimit(3).wai(WAI.Typography.caption)
+                if !projects.isEmpty || !news.isEmpty {
+                    Text(options.selection(projects: projects, news: news)).lineLimit(3).wai(WAI.Typography.caption)
+                }
             }.frame(maxWidth: .infinity, alignment: .leading).padding().background(.bar)
         }
         .onAppear {
@@ -178,7 +171,8 @@ private struct ShareSelection: View {
         Task {
             defer { busy = false }
             do {
-                let payload: [String: Any] = ["email": address, "projects": projects.sorted(), "news": news.sorted()]
+                var payload: [String: Any] = ["email": address, "projects": projects.sorted(), "news": news.sorted()]
+                if let revision = options.revision { payload["revision"] = revision }
                 let result: SharingOptions = try await client.management("/v1/mobile/members" + (remove.map { "/" + $0 } ?? ""),
                     method: remove == nil ? "POST" : "DELETE", payload: remove == nil ? payload : nil)
                 saved(result)

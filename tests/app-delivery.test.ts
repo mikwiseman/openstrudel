@@ -1,5 +1,5 @@
 import { createHmac } from "node:crypto";
-import { mkdirSync, readdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
@@ -59,7 +59,7 @@ it("only passes verified production results from the registered workflow to the 
 const candidate = "a".repeat(40), merged = "b".repeat(40), build = "c".repeat(40);
 const repo = "example/studio", workerId = "1b33977f-78e2-44aa-a0b1-29ad484e152a";
 
-async function review(targets: AppSpec["targets"], dispatcher?: AppTargetDispatcher, homeUpdate = false) {
+async function review(targets: AppSpec["targets"], dispatcher?: AppTargetDispatcher, homeUpdate = false, beforeShip?: () => Promise<void>) {
   const root = mkdtempSync(join(tmpdir(),"app-review-"));
   const store = new Store(":memory:");
   const runner = createAppUpdaterRunner(root);
@@ -72,7 +72,7 @@ async function review(targets: AppSpec["targets"], dispatcher?: AppTargetDispatc
   const updater = new AppUpdater(store,root,{
     executor:async () => ({notes:"Project search", checks:"passed", touchedPaths:["src/Picker.swift"], sandboxMounts:["/work"],
       branch:"wolf/project-"+workerId, commitSha:candidate, baseSha:"e".repeat(40), ...(targets.preview ? {} : {pullNumber:7, pullUrl:"https://github.com/"+repo+"/pull/7"})}),
-    dispatcher:dispatcher ?? runner.dispatcher, rollback:runner.rollback, shell,
+    dispatcher:dispatcher ?? runner.dispatcher, rollback:runner.rollback, shell, beforeShip,
   });
   const conversation = store.primaryConversation();
   const turn = {channel:"api" as const,scope:"personal",conversationId:conversation.id,messageId:"draft",byOwner:true,deviceId:"phone"};
@@ -185,6 +185,8 @@ it.each([0,1])("restores the Home update result after restart, exit %s, without 
     expect((await updater.shipJob(turn,job.id)).state).toBe("dispatched");
     const requests = readdirSync(join(spool,"requests"));
     expect(requests).toHaveLength(1);
+    const command = JSON.parse(readFileSync(join(spool,"requests",requests[0]!),"utf8"));
+    expect(command.command).toBe("openstrudel-update --revision "+merged);
     const shell = new ServerShell(store,root,async()=>{});
     const restarted = new AppUpdater(store,root,{shell});
     writeFileSync(join(spool,"results",requests[0]!),JSON.stringify({exitCode,seconds:4,output:"private runner output"}));
@@ -250,4 +252,66 @@ it("keeps an unconfirmed build out of the live environment", async () => {
     updater.ingestDeliveryEvent({repo,commitSha:merged,targetKind:"pages",state:"completed",detail:"Online",url:"https://example.org"});
     expect((await updater.overview()).apps.find(a=>a.id==="studio")!.environments.prodUrl).toBe("https://example.org");
   } finally {cleanup();}
+});
+
+it("retains a review while CI is pending, then ships the reviewed candidate at most once", async () => {
+  const ready = vi.fn(async (): Promise<void> => { throw Error("Checks running"); });
+  const dispatcher = vi.fn(async () => ({status:"completed" as const,detail:"Done",mergedSha:merged}));
+  const {updater,turn,job,cleanup} = await review({web:{kind:"pages"}},dispatcher,false,ready);
+  try {
+    expect(job.events.map(event=>event.message).join(" ")).not.toContain("Checks passed.");
+    await expect(updater.shipJob(turn,job.id)).rejects.toThrow("Checks running");
+    expect(updater.getJob(job.id)?.state).toBe("awaiting_ship");
+    expect(dispatcher).not.toHaveBeenCalled();
+    ready.mockImplementation(async () => undefined);
+    const results = await Promise.allSettled([updater.shipJob(turn,job.id),updater.shipJob(turn,job.id)]);
+    expect(results.filter(result=>result.status==="fulfilled")).toHaveLength(1);
+    expect(dispatcher).toHaveBeenCalledOnce();
+    expect(updater.getJob(job.id)?.state).toBe("completed");
+  } finally { cleanup(); }
+});
+
+it("rechecks permission when access changes during GitHub verification", async () => {
+  const ready = vi.fn(async () => undefined);
+  const dispatcher = vi.fn(async () => ({status:"completed" as const,detail:"Done",mergedSha:merged}));
+  const {updater,turn,job,cleanup} = await review({web:{kind:"pages"}},dispatcher,false,ready);
+  try {
+    ready.mockImplementation(async () => {
+      const current = updater.registry().studio!;
+      updater.registerApp("studio",{...current,approvers:{owners:[],devices:["another-phone"],groups:[]}});
+    });
+    await expect(updater.shipJob(turn,job.id)).rejects.toThrow(/access|authorized/i);
+    expect(dispatcher).not.toHaveBeenCalled();
+    expect(updater.getJob(job.id)?.state).toBe("awaiting_ship");
+  } finally { cleanup(); }
+});
+
+it("retains quiet project history and outstanding approvals after other projects have 40 newer runs", async () => {
+  const {updater,turn,job,store,cleanup} = await review({web:{kind:"pages"}});
+  try {
+    const plan = updater.propose(turn,{appId:"studio",goal:"Another change",targets:["web"]});
+    updater.registerApp("busy",{...updater.registry().studio!,repo:"example/busy"});
+    for(let i=0;i<41;i++){
+      const newer=updater.propose(turn,{appId:"busy",goal:"Update "+i,targets:["web"]});
+      const time = new Date(Date.now()+60_000+i).toISOString();
+      store.db.prepare("UPDATE app_proposals SET updated_at=? WHERE id=?").run(time,newer.id);
+      store.db.prepare("INSERT INTO app_jobs(id,proposal_id,proposal_version,app_id,repo,provider,targets_json,state,created_at,updated_at) VALUES (?,?,1,'busy','example/busy','codex','[]','completed',?,?)")
+        .run("b"+i, newer.id,time,time);
+    }
+    const overview = await updater.overview();
+    const studio = overview.apps.find(app=>app.id==="studio")!;
+    expect(studio.pendingProposals.map(p=>p.id)).toContain(plan.id);
+    expect(studio.activeRun?.id).toBe(job.id);
+    expect(overview.apps.find(app=>app.id==="busy")?.recentRuns).toHaveLength(5);
+  } finally { cleanup(); }
+});
+
+it.each([undefined,"short"])("never queues a Home update without a verified merge revision (%s)",async revision=>{
+  const {updater,turn,job,cleanup,spool} = await review({
+    home:{kind:"openstrudel_update",preserveContainers:["review"]},
+  },async()=>({status:"completed",detail:"Ready",mergedSha:revision}),true);
+  try {
+    await expect(updater.shipJob(turn,job.id)).rejects.toThrow(/revision/);
+    expect(readdirSync(join(spool,"requests"))).toEqual([]);
+  } finally { cleanup(); }
 });

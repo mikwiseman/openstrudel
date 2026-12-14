@@ -7,7 +7,7 @@ The server shell changes this for one owner on one server. After you install it,
 ## What it gives
 
 - `run_server_command`. The assistant runs a shell command as root on the server and gets back the exit code and the end of the output. A command can also run in the background. Its result then arrives in the chat as a message when the command ends, even if the Home restarted in between.
-- `openstrudel-update`. This command updates the Home to the latest `main` of this repository. The assistant runs it in the background when the owner asks for an update, for example after a pull request is merged.
+- `openstrudel-update`. This command updates the Home to the latest `main` of this repository. The assistant runs it in the background when the owner asks for an update, for example after a pull request is merged. Projects sends `openstrudel-update --revision <merged-sha>` after approval. If another change reached main in the meantime, the updater stops before building. Update the installed `update.py` with the Home so it recognizes this argument.
 
 ## Who can use it
 

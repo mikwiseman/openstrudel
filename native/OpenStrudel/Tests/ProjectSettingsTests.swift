@@ -151,6 +151,7 @@ extension ProjectSettingsTests {
                              createdAt: "2026-12-09", updatedAt: "2026-12-09")
         #expect(!run.canRollback)
         #expect(!run.summary.contains("file:"))
+        #expect(run.summary == L("The build server was signed out during this run."))
         #expect(!run.summary.isEmpty)
     }
 }
@@ -183,5 +184,46 @@ extension ProjectSettingsTests {
         #expect(HomeProject.choices(all, query: "").map(\.id) == ["Work:app", "Personal:app"])
         #expect(HomeProject.choices(all, query: "  personal  ").map(\.id) == ["Personal:app"])
         #expect(HomeProject.choices(all, query: "alias").map(\.id) == ["Work:Alias"])
+    }
+}
+
+@Suite("Current project checks")
+struct CurrentProjectTests {
+    private let sha = String(repeating: "a", count: 40)
+    private let url = "https://github.com/o/r/actions/runs/42"
+
+    @Test func onlyChecksForThisBranchAndRepositoryCanBeOpened() throws {
+        func result(_ link: String, _ revision: String? = nil, _ state: String = "passed") -> ProjectChecks {
+            ProjectChecks(repo: "o/r", branch: "main", sha: revision ?? sha, state: state, url: link)
+        }
+        let current = result(url)
+        #expect(current.label == L("Checks passed"))
+        #expect(current.link(repo: "o/r", branch: "main")?.absoluteString == url)
+        #expect(current.link(repo: "o/r", branch: "test") == nil)
+        #expect(current.link(repo: "other/r", branch: "main") == nil)
+        for link in ["https://example.test/o/r/actions/runs/42", "https://github.com/o/r/actions/runs/42?redirect=x",
+                     "https://github.com/other/r/actions/runs/42", "https://github.com/o/r/commit/wrong/checks"] {
+            #expect(result(link).link(repo: "o/r", branch: "main") == nil)
+        }
+        #expect(result(url, "abc").link(repo: "o/r", branch: "main") == nil)
+        #expect(result(url, nil, "unknown").link(repo: "o/r", branch: "main") == nil)
+        let summary = "https://github.com/o/r/commit/" + sha + "/checks"
+        #expect(result(summary, nil, "running").link(repo: "o/r", branch: "main")?.absoluteString == summary)
+    }
+}
+
+@Suite("Share a Home")
+struct PeopleChoicesTests {
+    @Test func oneRowPerRepositoryPreservesTheExistingGrantAndMatchesEitherAlias() throws {
+        let options = try JSONDecoder().decode(SharingOptions.self, from: Data("""
+        {"revision":"v1","members":[],"news":[],"projects":[
+          {"id":"source","name":"Source","repo":"example/studio"},
+          {"id":"studio","name":"Studio","repo":"Example/Studio"},
+          {"id":"two","name":"Second","repo":"example/other"}]}
+        """.utf8))
+        #expect(options.projectChoices(selected: [], query: "").map(\.id) == ["source", "two"])
+        #expect(options.projectChoices(selected: ["studio"], query: "Source").map(\.id) == ["studio"])
+        #expect(options.projectChoices(selected: ["two"], query: "").map(\.id) == ["two", "source"])
+        #expect(options.projectChoices(selected: ["studio"], query: "  other ").map(\.id) == ["two"])
     }
 }

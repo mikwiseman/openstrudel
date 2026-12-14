@@ -394,3 +394,115 @@ it("applies a phone change to a review branch, then reverts its Git merge while 
   expect(git(origin,"rev-parse","main")).toBe(undone.revertSha);
   expect(git(origin,"show","main:README.md")).toBe("# Fixture");
 });
+
+describe("Project checks on the phone", () => {
+  function checksFixture(isPrivate: boolean) {
+    const {root,cloud,tokens} = fixture();
+    const api = globalThis.fetch;
+    const run = {id:123,repository:{full_name:"o/r"},head_repository:{full_name:"o/r"},head_sha:cloud.main,
+      head_branch:"main",event:"push",status:"completed",conclusion:"success",html_url:"https://example.test/untrusted"};
+    const runs = [run];
+    const reads: URL[] = [];
+    vi.stubGlobal("fetch",async (address:string, init:RequestInit={})=>{
+      const url = new URL(address);
+      if (url.pathname==="/repos/o/r/installation") return Response.json({id:7,permissions:{metadata:"read",contents:"write"}});
+      if (url.pathname==="/repos/o/r") return Response.json({full_name:"o/r",default_branch:"main",private:isPrivate});
+      if (url.pathname.includes("/actions/runs")) {
+        expect(new Headers(init.headers).has("authorization")).toBe(false);
+        reads.push(url);
+        return Response.json(url.pathname.endsWith("/123") ? run : {total_count:runs.length,workflow_runs:runs});
+      }
+      return api(address,init);
+    });
+    return {root,cloud,tokens,run,runs,reads};
+  }
+
+  it("uses the current branch revision even when the last Home build is old", async () => {
+    const {root,cloud,tokens,reads,run,runs} = checksFixture(false);
+    const {readProjectChecks,readWorkflowResult} = await import("../src/github.js");
+    const check = () => readProjectChecks(root,"o/r","main");
+    expect(await check()).toEqual({repo:"o/r",branch:"main",sha:cloud.main,state:"passed",url:"https://github.com/o/r/actions/runs/123"});
+    expect(Object.fromEntries(reads[0]!.searchParams)).toMatchObject({branch:"main",head_sha:cloud.main,event:"push"});
+    expect(await readWorkflowResult(root,"o/r","123",cloud.main)).toMatchObject({state:"completed"});
+    expect(tokens.some(t=>t.permissions.actions)).toBe(false);
+    runs.push({...run,id:124,status:"queued",conclusion:""});
+    expect(await check()).toMatchObject({state:"running",url:"https://github.com/o/r/commit/"+cloud.main+"/checks"});
+    run.conclusion="failure";
+    expect((await check()).state).toBe("failed");
+    runs.pop();
+    run.conclusion="skipped";
+    expect((await check()).state).toBe("incomplete");
+    runs.pop();
+    expect((await check()).state).toBe("none");
+  });
+
+  it("never shows a green check for another project, revision, branch, trigger or fork", async () => {
+    const {root,run,runs,cloud} = checksFixture(false);
+    const {readProjectChecks} = await import("../src/github.js");
+    for (const change of [{repository:{full_name:"o/s"}}, {head_repository:{full_name:"o/s"}}, {head_sha:cloud.head},
+      {head_branch:"release"}, {event:"pull_request"}, {id:-1}]) {
+      runs[0] = {...run,...change};
+      expect((await readProjectChecks(root,"o/r","main")).state).toBe("unavailable");
+    }
+  });
+
+  it("keeps an ungranted private repository private, and never asks for unnecessary rights", async () => {
+    const {root,reads,tokens,cloud} = checksFixture(true);
+    const {readProjectChecks,readWorkflowResult} = await import("../src/github.js");
+    expect((await readProjectChecks(root,"o/r","main")).state).toBe("unavailable");
+    expect(await readWorkflowResult(root,"o/r","123",cloud.main)).toBeNull();
+    expect(reads).toEqual([]);
+    expect(tokens.some(t=>t.permissions.actions)).toBe(false);
+  });
+
+  it("uses Contents alone to send an approved repository event and checks ordinary workflow access up front",async()=>{
+    const {root,tokens} = checksFixture(true);
+    const {dispatchGitHubWorkflow,prepareGitHubWorkflow} = await import("../src/github.js");
+    const api = globalThis.fetch;
+    let sent:unknown;
+    vi.stubGlobal("fetch",async (address:string, init:RequestInit={})=>{
+      if (new URL(address).pathname==="/repos/o/r/dispatches") {
+        sent=JSON.parse(String(init.body));
+        return new Response(null,{status:204});
+      }
+      return api(address,init);
+    });
+    await dispatchGitHubWorkflow(root,"o/r",{workflow:"example.yml",eventType:"qa",clientPayload:{example:1}});
+    expect(sent).toEqual({event_type:"qa",client_payload:{example:1}});
+    expect(tokens.at(-1)?.permissions).toEqual({contents:"write"});
+    await expect(prepareGitHubWorkflow(root,"o/r",{workflow:"example.yml"})).rejects.toThrow(/Actions/);
+    expect(tokens.some(t=>t.permissions.actions)).toBe(false);
+  });
+});
+
+it("checks the exact pull request branch, commit and Companion workflow before a Home release", async () => {
+  const {root,cloud} = fixture();
+  const {checkReleaseWorkflows} = await import("../src/github.js");
+  const original = globalThis.fetch;
+  const repo = "mikwiseman/openstrudel", branch="wolf/project-"+cloud.id;
+  const run = {id:123,head_repository:{full_name:repo},repository:{full_name:repo},status:"completed",conclusion:"success",
+    head_sha:cloud.head,head_branch:branch,event:"pull_request",path:".github/workflows/companion.yml"};
+  let entries = [run];
+  vi.stubGlobal("fetch",async (address:string, init:RequestInit={})=>{
+    const url = new URL(address);
+    if(url.pathname==="/repos/"+repo+"/installation") return Response.json({id:7,permissions:{contents:"write"}});
+    if(url.pathname==="/repos/"+repo) return Response.json({full_name:repo,default_branch:"main",private:false});
+    if(url.pathname==="/repos/"+repo+"/actions/workflows/companion.yml/runs") {
+      expect(url.searchParams.get("head_sha")).toBe(cloud.head);
+      expect(url.searchParams.get("event")).toBe("pull_request");
+      return Response.json({workflow_runs:entries,total_count:entries.length});
+    }
+    return original(address,init);
+  });
+  const check = () => checkReleaseWorkflows(root,{repo,branch,commitSha:cloud.head},[]);
+  await expect(check()).resolves.toBeUndefined();
+  for(const changed of [{head_sha:cloud.main},{head_branch:"another"},{event:"push"},{path:".github/workflows/another.yml"},
+    {status:"in_progress"},{conclusion:"failure"},{head_repository:{full_name:"another/fork"}}]) {
+    entries=[{...run,...changed}];
+    await expect(check()).rejects.toThrow(/checks/i);
+  }
+  entries=[];
+  await expect(check()).rejects.toThrow(/checks/i);
+  entries=[run];
+  await expect(checkReleaseWorkflows(root,{repo,branch,commitSha:cloud.head},[{workflow:"release-macos.yml"}])).rejects.toThrow(/Actions/);
+});

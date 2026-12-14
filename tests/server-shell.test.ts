@@ -143,3 +143,33 @@ it("rolls an update back for lost data, not for a setting that normal work remov
   expect(missing({ messages: 10, settings: 5 }, { messages: 9, settings: 6 })).toEqual({ messages: [10, 9] });
   expect(missing({ conversations: 2 }, {})).toEqual({ conversations: [2, 0] });
 });
+
+it("refuses a newer default branch instead of installing an unreviewed revision", () => {
+  const root = mkdtempSync(join(tmpdir(),"home-release-"));
+  try {
+    const remote = join(root,"origin");
+    const git = (...args:string[]) => execFileSync("git",["-C",remote,"-c","user.name=Test","-c","user.email=qa@example.org",
+      "-c","commit.gpgsign=false",...args],{encoding:"utf8"}).trim();
+    mkdirSync(remote);
+    git("init","-q","-b","main");
+    git("commit","-qm","reviewed","--allow-empty");
+    const first = git("rev-parse","HEAD");
+    const checkout = (expected?:string) => execFileSync("python3",["-I","-B","-c",`
+import importlib.util, pathlib, sys
+spec = importlib.util.spec_from_file_location('updater', 'deploy/server-shell/update.py')
+updater = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(updater)
+updater.REPOSITORY = pathlib.Path(sys.argv[1]).as_uri()
+updater.SOURCE = pathlib.Path(sys.argv[2])
+try:
+    print(updater.checkout(*sys.argv[3:])[0])
+except updater.Refused:
+    print('refused')
+`,remote,join(root,"checkout"),...(expected ? [expected] : [])],{encoding:"utf8"}).trim();
+    expect(checkout(first)).toBe(first);
+    git("commit","-qm","later work","--allow-empty");
+    expect(checkout(first)).toBe("refused");
+    expect(execFileSync("git",["-C",join(root,"checkout"),"rev-parse","HEAD"],{encoding:"utf8"}).trim()).toBe(first);
+    expect(checkout()).toBe(git("rev-parse","HEAD"));
+  } finally { rmSync(root,{recursive:true,force:true}); }
+});

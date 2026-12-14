@@ -120,7 +120,7 @@ struct ProjectRun: Codable, Hashable, Identifiable {
             return L("The build account changed. Check the account on the build server and try again.")
         }
         if detail.contains("Sign in with ChatGPT on the build server") {
-            return L("The build server was signed out. Sign in there and try again.")
+            return L("The build server was signed out during this run.")
         }
         if detail.contains("not authorized") { return L("This account needs project access.") }
         if detail.contains("file:///") || detail.contains("\n    at ") || detail.count > 240 {
@@ -139,7 +139,7 @@ struct ProjectRun: Codable, Hashable, Identifiable {
         case "verifying": return L("Running checks")
         case "pr_opened": return L("Pull request open")
         case "preview_deploying": return L("Deploying preview")
-        case "awaiting_ship": return L("Ready to ship")
+        case "awaiting_ship": return L("Ready for review")
         case "shipping": return L("Deploying")
         case "dispatched": return L("Build started")
         case "completed": return L("Выполнено")
@@ -147,6 +147,37 @@ struct ProjectRun: Codable, Hashable, Identifiable {
         case "rolled_back": return L("Rolled back")
         default: return state
         }
+    }
+}
+
+/// GitHub's push checks for the selected branch. These are independent of Home releases.
+struct ProjectChecks: Decodable, Equatable {
+    let repo: String
+    let branch: String
+    let sha: String?
+    let state: String
+    let url: String?
+
+    var label: String? {
+        switch state {
+        case "passed": L("Checks passed")
+        case "failed": L("Checks failed")
+        case "running": L("Checks running")
+        case "incomplete": L("Checks incomplete")
+        case "none": L("No checks for this commit")
+        default: nil
+        }
+    }
+
+    func link(repo: String, branch: String) -> URL? {
+        guard self.repo == repo, self.branch == branch, label != nil,
+              let sha, sha.range(of: "^[0-9a-f]{40}$", options: .regularExpression) != nil,
+              let url, repo.range(of: "^[A-Za-z0-9-]+/[A-Za-z0-9_.-]+$", options: .regularExpression) != nil else { return nil }
+        let base = "https://github.com/" + repo
+        let prefix = base + "/actions/runs/"
+        let isRun = url.hasPrefix(prefix) && String(url.dropFirst(prefix.count)).range(of: "^[1-9][0-9]*$", options: .regularExpression) != nil
+        guard isRun || url == base + "/commit/" + sha + "/checks" else { return nil }
+        return URL(string: url)
     }
 }
 
@@ -211,6 +242,39 @@ struct HomeProject: Identifiable, Hashable {
             + matching.filter { !$0.project.recentRuns.isEmpty } + matching
         var seen = Set<String>()
         return ordered.filter { seen.insert($0.homeID + ":" + $0.project.repo.lowercased()).inserted }
+    }
+}
+
+/// The owner edits grants for one Home. A device never supplies its own scope.
+struct SharingOptions: Decodable {
+    struct Choice: Decodable, Identifiable {
+        let id, name: String
+        let repo: String?
+    }
+    struct Person: Decodable, Identifiable {
+        let id, email: String
+        let news, projects: [String]
+        let devices: Int
+    }
+    let news, projects: [Choice]
+    let members: [Person]
+    let revision: String?
+
+    /// Prefer the granted entry if a repository also appears under a different name.
+    func projectChoices(selected: Set<String>, query: String) -> [Choice] {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        func key(_ item: Choice) -> String { item.repo?.lowercased() ?? item.id }
+        let matches = Set(projects.filter { item in
+            term.isEmpty || [item.name, item.id, item.repo ?? ""].contains { $0.localizedCaseInsensitiveContains(term) }
+        }.map(key))
+        let ordered = projects.filter { selected.contains($0.id) } + projects
+        var seen = Set<String>()
+        return ordered.filter { matches.contains(key($0)) && seen.insert(key($0)).inserted }
+    }
+
+    func selection(projects ids: Set<String>, news desks: Set<String>) -> String {
+        (news.filter { desks.contains($0.id) } + projects.filter { ids.contains($0.id) })
+            .map(\.name).joined(separator: " · ")
     }
 }
 
