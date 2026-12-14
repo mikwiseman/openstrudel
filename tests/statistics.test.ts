@@ -131,6 +131,28 @@ it("counts executed requests by the owner's local day and week, with their sourc
   expect(statistics).toMatchObject({ firstDay: "2026-11-07", usageSince: "2026-11-07", timeZone: "Europe/Moscow" });
 });
 
+it("keeps a timed out task separate from an interrupted run and a saved reply with no delivery receipt", () => {
+  const { store, main } = setup();
+  const scheduler = new Scheduler(store, new MessageService(store, new MockCodexEngine()));
+  const now = new Date("2026-11-08T12:00:00.000Z");
+  const task = scheduler.save({ conversationId: main, name: "Sales summary", prompt: "Check", cron: "30 8 * * *", timezone: "UTC" }, now);
+  const run = (day: number, status: string, error: string | null, message: string | null = null) => {
+    const time = `2026-11-0${day}T08:30:00.000Z`;
+    store.db.prepare("INSERT INTO schedule_runs(id,schedule_id,conversation_id,scheduled_for,status,created_at,error,message_id) VALUES(?,?,?,?,?,?,?,?)")
+      .run("test" + day, task.id, main, time, status, time, error, message);
+    return readScheduleOverview(store, scheduler, true, now).schedules[0]!;
+  };
+  const since = "2026-11-04T08:30:00.000Z";
+  expect.soft(run(4, "failed", "Расписание остановлено: выполнение заняло больше 30 минут."))
+    .toMatchObject({ latestFinishedRun: since, failure: { since, code: "timeout" } });
+  expect.soft(run(5, "uncertain", "Выполнение прервано. Проверьте результат в чате перед повтором."))
+    .toMatchObject({ latestFinishedRun: "2026-11-05T08:30:00.000Z", failure: { since, code: "interrupted" } });
+  expect.soft(run(6, "uncertain", "Ответ сохранён. Подтверждение Telegram не получено; проверьте чат перед повтором.", "saved"))
+    .toMatchObject({ latestFinishedRun: "2026-11-06T08:30:00.000Z", failure: { since, code: "delivery" } });
+  expect.soft(run(7, "quiet", null)).toMatchObject({ latestFinishedRun: "2026-11-07T08:30:00.000Z", failure: null });
+  expect(run(8, "running", null)).toMatchObject({ latestFinishedRun: "2026-11-07T08:30:00.000Z", failure: null });
+});
+
 it("lists every recurring schedule with its chat and this week's runs and cost, for the owner only", () => {
   const { store, main } = setup();
   const messages = new MessageService(store, { async run() { return { threadId: "t", response: "Готово", events: [] }; } });
@@ -230,5 +252,50 @@ it("switches a schedule from the owner's overview without losing its poll, deliv
   await fetch(`${base}/v1/conversations/${main}/schedules`, { method: "POST", headers: owner, body: JSON.stringify(asApp(first!, true)) });
   expect((await overview())[0]).toMatchObject({ enabled: true, poll, nextRunAt: expect.any(String) });
   const member = await runtime.api.homeLink.execute({ id: randomUUID(), request: { method: "GET", path: "/v1/schedules", owner: false } });
+  expect(member.status).toBe(403);
+}, 20_000);
+
+it("keeps local Home screen polls independent of the device catalog and still routes targeted requests", async () => {
+  const root = mkdtempSync(join(tmpdir(), "openstrudel-polls-")); roots.push(root);
+  const runtime = new OpenStrudelRuntime({ dbPath: join(root, "home.sqlite"), rootDirectory: root, startTelegram: false, engine: new MockCodexEngine(), apiToken: "test-owner", mobilePort: 0 }); runtimes.push(runtime);
+  const address = await runtime.api.listen("127.0.0.1", 0);
+  const get = async (path: string) => {
+    const response = await fetch("http://127.0.0.1:" + address.port + path, { headers: { authorization: "Bearer test-owner" } });
+    await response.text();
+    return response.status;
+  };
+  const inventory = vi.spyOn(runtime.api.home, "inventory");
+  for (const path of ["/health", "/v1/activity", "/v1/cards", "/v1/projects", "/v1/statistics", "/v1/schedules?view=status"]) {
+    expect(await get(path)).toBe(200);
+  }
+  expect.soft(inventory).not.toHaveBeenCalled();
+  inventory.mockClear();
+  expect(await get("/v1/schedules?view=status&deviceId=missing")).toBe(404);
+  expect(await get("/v1/profiles")).toBe(200);
+  expect(await get("/v1/conversations")).toBe(200);
+  expect(inventory).toHaveBeenCalledTimes(3);
+}, 20_000);
+
+it("returns only the run information Team needs without loading a task's instructions or chat history", async () => {
+  const root = mkdtempSync(join(tmpdir(), "openstrudel-task-status-")); roots.push(root);
+  const runtime = new OpenStrudelRuntime({ dbPath: join(root, "home.sqlite"), rootDirectory: root, startTelegram: false, engine: new MockCodexEngine(), apiToken: "test-owner", mobilePort: 0 }); runtimes.push(runtime);
+  const address = await runtime.api.listen("127.0.0.1", 0);
+  const endpoint = "/v1/schedules?view=status";
+  const client = () => fetch("http://127.0.0.1:" + address.port + endpoint, { headers: { authorization: "Bearer test-owner" } });
+  const store = runtime.store, main = store.primaryConversation().id;
+  const task = runtime.scheduler.save({ conversationId: main, name: "Leads", prompt: "Private instructions", cron: "30 8 * * *", timezone: "UTC" });
+  runtime.scheduler.save({ conversationId: main, name: "Paused", prompt: "Other", enabled: false, cron: "15 9 * * *", timezone: "UTC" });
+  const at = "2026-11-08T08:30:00.000Z";
+  store.db.prepare("INSERT INTO schedule_runs(id,schedule_id,conversation_id,scheduled_for,status,created_at,error) VALUES(?,?,?,?,'failed',?,?)")
+    .run("one", task.id, main, at, at, "Private error details");
+  const queries = vi.spyOn(store.db, "prepare");
+  const response = await client();
+  expect(response.status).toBe(200);
+  const data = await response.json();
+  expect.soft(queries.mock.calls.map(([sql]) => sql).filter(sql => /\bFROM\s+(messages|turn_usage)\b/i.test(sql))).toEqual([]);
+  expect.soft(data.schedules).toHaveLength(1);
+  expect.soft(data.schedules[0]).toMatchObject({ name: "Leads", profileId: null, latestFinishedRun: at, failure: { since: at, code: "execution" } });
+  expect.soft(JSON.stringify(data)).not.toMatch(/prompt|Private|chatId|conversationId|week|poll|tokens|costUsd|reason/i);
+  const member = await runtime.api.homeLink.execute({ id: randomUUID(), request: { method: "GET", path: endpoint, owner: false } });
   expect(member.status).toBe(403);
 }, 20_000);

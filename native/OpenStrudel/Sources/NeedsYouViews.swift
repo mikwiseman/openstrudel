@@ -110,9 +110,10 @@ struct NeedCardView: View {
             Text(card.title).font(AppTypography.serif(20, .title2)).displayTracking(-0.3).foregroundStyle(.primary)
                 .lineLimit(lead ? 3 : nil).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
             if let text = card.text {
-                // The Home writes where a card comes from as a link: «Chat with Ivan» reads as its words, never its address.
-                Text(NeedsYou.linked(text)).font(.subheadline).foregroundStyle(AppTheme.secondaryText).tint(.primary).lineSpacing(2)
-                    .lineLimit(lead ? 3 : nil).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                // Schedule names are plain text. Always show the instruction to check for a saved reply.
+                Text(card.kind == .failed ? AttributedString(text) : NeedsYou.linked(text))
+                    .font(.subheadline).foregroundStyle(AppTheme.secondaryText).tint(.primary).lineSpacing(2)
+                    .lineLimit(lead && card.kind != .failed ? 3 : nil).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
             }
             if let next = card.nextTry {
                 Text(L("Следующая попытка \(TeamWords().moment(next))")).font(.subheadline).foregroundStyle(AppTheme.secondaryText)

@@ -86,6 +86,51 @@ import Testing
         #expect(other.title == "Не получается с 07:15" && other.text == nil)
     }
 
+    @Test func aMissedTaskIsNotAnEmployeeOutage() throws {
+        let suite = "OpenStrudel.runs." + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        defaults.set("http://127.0.0.1:57712", forKey: "openstrudel.homeURL")
+        let client = HomeClient(defaults: defaults, connectionID: "home", credentialReader: { _, _ in nil }, credentialWriter: { _, _ in })
+        let sales = try member("p1", "Sales")
+        let words = TeamWords(language: .english, calendar: Self.moscow)
+        func task(_ id: String, _ hour: Int, _ code: String?, backup: String? = nil) throws -> ScheduleStatus {
+            var data: [String: Any] = [
+                "id": id, "conversationId": "c", "name": id, "prompt": "private instructions", "profileId": "p1",
+                "cron": "30 8 * * *", "timezone": "UTC", "enabled": true, "nextRunAt": "2026-11-11T08:30:00.000Z",
+                "chat": ["title": "C", "kind": "employee"], "week": ["runs": 1, "quiet": 0, "failed": 1, "tokens": 0],
+                "latestFinishedRun": "2026-11-10T0\(hour):30:00.000Z",
+            ]
+            data["backupOf"] = backup
+            if let code {
+                data["failure"] = ["since": "2026-11-07T04:30:00.000Z", "code": code, "reason": "private server error"]
+            }
+            return try JSONDecoder().decode(ScheduleStatus.self, from: JSONSerialization.data(withJSONObject: data))
+        }
+        let failures = TeamFailures()
+        func notice(_ tasks: [ScheduleStatus]) -> NeedCard {
+            failures.take(tasks, from: client)
+            return NeedsYou.failing(sales, failure: failures.failure("p1", on: client), words: words, now: Self.now)
+        }
+        let missed = try task("Daily leads", 5, "timeout")
+        let card = notice([missed, try task("Weekly report", 7, nil)])
+        #expect(card.title == "Scheduled task timed out")
+        #expect(card.text?.contains("Daily leads") == true && card.text?.contains("tomorrow") == true)
+        #expect(card.at == Self.instant("2026-11-10T05:30:00.000Z"))
+        let backup = try task("Backup", 6, nil, backup: "Daily leads")
+        let saved = try task("Recap", 4, "delivery")
+        let check = notice([saved, missed, backup])
+        #expect(check.title == "Telegram delivery unconfirmed")
+        #expect(check.text?.contains("Recap") == true && check.text?.contains("Check Telegram") == true)
+        #expect(check.text?.contains("private") == false && check.text?.contains("Daily leads") == false)
+        #expect(check.actions.map(\.id) == [NeedsYou.open, NeedsYou.later])
+        let interrupted = notice([try task("Calendar", 8, "interrupted"), saved])
+        #expect(interrupted.title == "Scheduled task interrupted")
+        #expect(interrupted.text?.contains("Telegram") == false)
+        failures.take([backup, missed], from: client)
+        #expect(failures.failure("p1", on: client) == nil)
+    }
+
     @Test func aShortQuestionIsAnsweredWhereItIsSeenAndALongOneInItsChat() throws {
         let choice = try interaction(#"{"id":"i1","conversationId":"c","messageId":"m","title":"Письмо в «Клён» готово","detail":"Отправлю его сегодня.\n\n{\"to\":\"reader@example.com\"}","url":null,"questions":[{"id":"decision","question":"","options":["Отправить","Не сейчас"]}]}"#)
         let short = NeedsYou.question(choice, home: "home", assistant: "OpenStrudel")

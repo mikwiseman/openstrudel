@@ -25,7 +25,7 @@ jobs:
       - name: Test phone access, news, dictation and project delivery
         run: >
           npm test -- --maxWorkers=2 tests/mobile.test.ts tests/email-sign-in.test.ts
-          tests/news-telegram.test.ts tests/news.test.ts tests/scheduler.test.ts
+          tests/news-telegram.test.ts tests/news.test.ts tests/scheduler.test.ts tests/statistics.test.ts
           tests/app-updater.test.ts tests/project-worker.test.ts tests/project-build-reply.test.ts tests/speech.test.ts
           tests/app-delivery.test.ts tests/github.test.ts tests/server-shell.test.ts
           tests/project-delivery.test.ts tests/aigid-cloud-status.test.ts

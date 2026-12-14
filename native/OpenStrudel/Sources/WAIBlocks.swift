@@ -367,6 +367,10 @@ struct WAISearchField: View {
                 .accessibilityHidden(true)
             TextField(prompt, text: $query, prompt: Text(prompt).foregroundStyle(WAI.Palette.ink2))
                 .textFieldStyle(.plain)
+                .autocorrectionDisabled()
+                #if os(iOS)
+                .textInputAutocapitalization(.never)
+                #endif
                 .wai(WAI.Typography.body)
                 .foregroundStyle(WAI.Palette.ink)
             if !query.isEmpty {

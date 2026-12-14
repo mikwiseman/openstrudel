@@ -164,7 +164,7 @@ struct OpenStrudelRootView: View {
             while !Task.isCancelled {
                 var unanswered = false
                 for source in library.teamHomes {
-                    do { failures.take(try await source.readScheduleOverview().schedules, from: source) }
+                    do { failures.take(try await source.readScheduleStatus(), from: source) }
                     // A connection that is no longer its owner's forgets what only the owner may read. A Home out of
                     // reach keeps its last word, and is asked again soon: until it answers, its rows cannot say why.
                     catch StatisticsReadError.ownerOnly, StatisticsReadError.unsupported { failures.take([], from: source) }

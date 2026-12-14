@@ -1390,10 +1390,20 @@ final class HomeClient: ObservableObject, Identifiable {
 
     /// Every recurring schedule of this Home with this week's runs and cost; owner only, absent on an older Home.
     func readScheduleOverview() async throws -> ScheduleOverview {
+        try await readSchedules("/v1/schedules")
+    }
+
+    func readScheduleStatus() async throws -> [ScheduleStatus] {
+        struct Status: Decodable { let schedules: [ScheduleStatus] }
+        let response: Status = try await readSchedules("/v1/schedules?view=status")
+        return response.schedules
+    }
+
+    private func readSchedules<T: Decodable>(_ path: String) async throws -> T {
         var refusal: Int?
         do {
-            let data = try await requestData("/v1/schedules", refused: { refusal = $0 })
-            return try JSONDecoder().decode(ScheduleOverview.self, from: data)
+            let data = try await requestData(path, refused: { refusal = $0 })
+            return try JSONDecoder().decode(T.self, from: data)
         } catch {
             if refusal == 404 { throw StatisticsReadError.unsupported }
             if refusal == 403 { throw StatisticsReadError.ownerOnly }

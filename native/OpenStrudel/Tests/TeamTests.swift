@@ -159,11 +159,12 @@ import Testing
         #expect(russian.cause("sign_in") == "Нужен вход в аккаунт модели" && english.cause("sign_in") == "Needs a model sign-in")
         #expect(russian.cause("limit") == "Закончился лимит модели" && english.cause("limit") == "Model limit reached")
         #expect(russian.cause("connection") == "Нет связи с моделью" && english.cause("connection") == "No connection to the model")
+        #expect(russian.cause("delivery") == "Доставка в Telegram не подтверждена" && english.cause("delivery") == "Telegram delivery unconfirmed")
         for language in AppLanguage.allCases {
-            for code in ["sign_in", "limit", "connection"] { #expect(TeamWords(language: language).cause(code)?.isEmpty == false) }
+            for code in ["sign_in", "limit", "connection", "delivery", "timeout", "interrupted"] { #expect(TeamWords(language: language).cause(code)?.isEmpty == false) }
         }
         // Any other cause, a later one this version does not know, and none at all: the row says only that it did not work.
-        for code in ["account", "resources", "tools", "connector", "execution", "voice", "delivery", "something-newer", nil] as [String?] {
+        for code in ["account", "resources", "tools", "connector", "execution", "voice", "something-newer", nil] as [String?] {
             #expect(russian.cause(code) == nil)
         }
         // The page keeps since when. A named cause replaces the run's own sentence, a cause without short words leaves
@@ -433,8 +434,8 @@ import Testing
         defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
         defaults.set("http://127.0.0.1:57712", forKey: "openstrudel.homeURL")
         let client = HomeClient(defaults: defaults, connectionID: "team", credentialReader: { _, _ in nil }, credentialWriter: { _, _ in })
-        func listed(_ id: String, profile: String?, failure: String?) throws -> HomeSchedule {
-            try JSONDecoder().decode(HomeSchedule.self, from: Data("""
+        func listed(_ id: String, profile: String?, failure: String?) throws -> ScheduleStatus {
+            try JSONDecoder().decode(ScheduleStatus.self, from: Data("""
             {"id":"\(id)","conversationId":"c","name":"Run \(id)","prompt":"Check","cron":"30 18 * * *","timezone":"UTC","enabled":true,"nextRunAt":"2026-11-11T18:30:00.000Z","telegramChatId":null,
              "chat":{"title":"Chat","employee":null,"kind":"employee"},"week":{"runs":3,"quiet":0,"failed":2,"tokens":0,"costUsd":null}\(profile.map { ",\"profileId\":\"\($0)\"" } ?? "")\(failure.map { ",\"failure\":" + $0 } ?? "")}
             """.utf8))

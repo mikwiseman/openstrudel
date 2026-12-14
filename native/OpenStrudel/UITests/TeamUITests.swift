@@ -89,11 +89,11 @@ final class TeamUITests: XCTestCase {
         XCTAssertLessThan(failing.frame.minY, working.frame.minY, "Whoever has something waiting comes first")
         for row in [rows[0], rows[1], fresh] { XCTAssertLessThan(working.frame.minY, row.frame.minY, "Then whoever is working") }
 
-        // 2a. Two Homes make one list, and a phone names none of them: the person reads a team, not its machines.
-        // Nothing filters the list. An employee pinned from its menu stands right under the chat.
+        // 2a. One list. Only a teammate from another Home needs a destination on the row.
         let gardener = app.buttons["teamMember-" + (try id("gardener"))]
         XCTAssertTrue(gardener.waitForExistence(timeout: 10), app.debugDescription)
-        XCTAssertFalse(value(gardener).contains("Дачный Mac"), value(gardener))
+        XCTAssertTrue(value(gardener).contains("Дачный Mac"), value(gardener))
+        XCTAssertFalse(value(failing).contains("Тестовый Mac"), value(failing))
         XCTAssertFalse(app.buttons["teamHome-all"].exists, app.debugDescription)
         capture("home-team", app)
         bring(fresh, in: app)
@@ -212,7 +212,7 @@ final class TeamUITests: XCTestCase {
         // The main chat keeps its own conversation and draft.
         open(lead, in: app)
         XCTAssertTrue(app.buttons["openEmployeeDetails"].waitForExistence(timeout: 10), app.debugDescription)
-        try await expectValue(app.buttons["openEmployeeDetails"], "OpenStrudel")
+        try await expectValue(app.buttons["openEmployeeDetails"], "Тестовый Mac")
         XCTAssertFalse(app.staticTexts["Принято: Сколько минут завтра?"].exists, app.debugDescription)
         back(app)
 
@@ -220,7 +220,8 @@ final class TeamUITests: XCTestCase {
         open(failing, in: app)
         let failure = app.buttons["readerFailing"]
         XCTAssertTrue(failure.waitForExistence(timeout: 15), app.debugDescription)
-        XCTAssertTrue(failure.label.contains("Не получается с") && failure.label.contains("нужен вход в аккаунт модели.") && !failure.label.contains("Войдите"), failure.label)
+        XCTAssertTrue(failure.label.contains("Слова на вечер") && failure.label.contains("Нужен вход в аккаунт модели")
+                      && failure.label.contains("вчера") && !failure.label.contains("Войдите"), failure.label)
         capture("employee-failing", app)
         back(app)
 

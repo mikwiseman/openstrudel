@@ -116,14 +116,20 @@ enum NeedsYou {
     /// The buttons the app itself carries out, on what an older Home can already tell.
     static let open = "open", later = "later", option = "option:"
 
-    /// An employee whose runs keep failing. The card says why when the Home does, and since when: a cause the Home
-    /// names in the interface's own words, the run's own sentence only from a Home that names none.
+    /// Name the task and its last attempt. Older Homes may supply only a start time or an error.
     static func failing(_ member: TeamMember, failure: TeamFailures.Failure?, words: TeamWords = TeamWords(), now: Date = .now) -> NeedCard {
-        let reason = failure?.code == nil ? failure?.reason.map { Shelf.clipped($0, to: 120) } : words.cause(failure?.code)
-        let since = words.failure(since: failure?.since, reason: nil, now: now).trimmingCharacters(in: CharacterSet(charactersIn: "."))
+        let title: String, text: String?
+        if let failure, let notice = words.runNotice(failure, now: now) {
+            (title, text) = (notice.title, notice.detail)
+        } else {
+            let reason = failure?.code == nil ? failure?.reason.map { Shelf.clipped($0, to: 120) } : words.cause(failure?.code)
+            let since = words.failure(since: failure?.since, reason: nil, now: now).trimmingCharacters(in: CharacterSet(charactersIn: "."))
+            title = reason ?? since
+            text = reason == nil ? nil : since + "."
+        }
         return NeedCard(id: "failing:" + member.route.id, home: member.route.connectionID, kind: .failed, origin: .failing(member.route),
                         profileID: member.profile.id, employee: member.profile.name,
-                        title: reason ?? since, text: reason == nil ? nil : since + ".", at: failure?.since, cause: failure?.code,
+                        title: title, text: text, at: failure?.latest ?? failure?.since, cause: failure?.code,
                         actions: [.init(id: open, label: L("Открыть"), role: .primary), .init(id: later, label: L("Завтра"))])
     }
 

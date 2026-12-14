@@ -125,13 +125,13 @@ struct EmployeeHeader: View {
     @State private var runs: [ScheduleRun] = []
 
     /// What the Home says wins; a Home that does not say is read from the runs themselves.
-    private var failure: (since: Date?, reason: String?, code: String?)? {
+    private var failure: TeamFailures.Failure? {
         guard !client.isOffline(profile) else { return nil }
+        if profile.failing == false { return nil }
+        if let told = failures.failure(profile.id, on: client) { return told }
         let found = Team.failure(runs, schedules: schedules)
         guard profile.failing ?? (found != nil) else { return nil }
-        // The cause is the Home's own word for it, as the team list has it.
-        let told = failures.failure(profile.id, on: client)
-        return (found?.since ?? told?.since, found?.reason ?? told?.reason, told?.code)
+        return TeamFailures.Failure(since: found?.since, reason: found?.reason)
     }
 
     var body: some View {
@@ -160,10 +160,14 @@ struct EmployeeHeader: View {
                 // Since when it has not worked, and why. The way to its schedules is one press away.
                 Button(action: openDetails) {
                     TimelineView(.everyMinute) { timeline in
-                        Label(TeamWords().failure(since: failure.since, reason: failure.reason, code: failure.code, now: timeline.date), systemImage: "exclamationmark.triangle")
+                        let words = TeamWords()
+                        let notice = words.runNotice(failure, now: timeline.date)
+                        let summary = notice.map { $0.title + "\n" + $0.detail }
+                            ?? words.failure(since: failure.since, reason: failure.reason, code: failure.code, now: timeline.date)
+                        Label(summary, systemImage: "exclamationmark.triangle")
                             .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                     }
-                    .frame(minHeight: 24).contentShape(Rectangle())
+                    .frame(minHeight: controlTarget).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(AppTheme.warning)
