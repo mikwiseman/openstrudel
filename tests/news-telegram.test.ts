@@ -471,6 +471,78 @@ describe("multi-image visual stories via Codex image_gen", () => {
 });
 
 describe("daily Telegram cap, digest disable, and compact app feed", () => {
+  const images = ["hero", "detail"].map(name => ({ url: "https://example.com/" + name + ".png", path: null, caption: name }));
+
+  it("counts simultaneous alerts against one daily budget and keeps overflow in the app", async () => {
+    const d = desk();
+    try {
+      d.store.setSetting("news.telegramMode", "alerts_only");
+      const results = await Promise.all([1, 2, 3, 4].map(n => d.publish({
+        storyId: "release-" + n, title: "Release " + n, telegram: "alert",
+        sources: [{ title: "Release", url: "https://example.com/release/" + n, role: "Primary", publishedAt: null }],
+      })));
+      expect(d.calls).toHaveLength(3);
+      expect(d.calls.filter(call => !call.body.disable_notification)).toHaveLength(2);
+      expect(results.filter(result => result.telegram?.sent)).toHaveLength(3);
+      expect(newsBudgetToday(d.store, d.conversation.id, "-100")).toMatchObject({ telegramSent: 3, telegramRemaining: 0, appPublished: 4 });
+    } finally { await d.close(); }
+  });
+
+  it("holds the last alert for an unconfirmed post without reporting it as delivered", async () => {
+    const d = desk();
+    try {
+      d.store.setSetting("news.telegramMode", "alerts_only");
+      d.store.setSetting("news.telegramDailyCap", "1");
+      const post = (id: string) => d.publish({
+        storyId: id, title: id, telegram: "alert",
+        sources: [{ title: "Release", url: "https://example.com/" + id, role: "Primary", publishedAt: null }],
+      });
+      d.refusing.add("sendMessage");
+      expect((await post("refused")).telegram).toMatchObject({ sent: false, reason: expect.stringMatching(/refused/) });
+      d.refusing.clear();
+      expect(newsBudgetToday(d.store, d.conversation.id, "-100").telegramRemaining).toBe(1);
+      vi.mocked(fetch).mockRejectedValueOnce(new Error("Lost response"));
+      expect((await post("uncertain")).telegram).toMatchObject({ sent: false, reason: expect.stringMatching(/did not confirm/) });
+      expect(newsBudgetToday(d.store, d.conversation.id, "-100")).toMatchObject({ telegramSent: 0, telegramRemaining: 0 });
+      expect((await post("other")).telegram).toMatchObject({ sent: false });
+      expect(fetch).toHaveBeenCalledTimes(2);
+      vi.setSystemTime(new Date("2026-11-10T21:05:00Z"));
+      expect((await post("tomorrow")).telegram).toMatchObject({ sent: true, kind: "card" });
+      expect(d.calls.at(-1)?.body.disable_notification).toBe(true);
+    } finally { await d.close(); }
+  });
+
+  it("checks duplicate sources across parallel alerts, including while photos load", async () => {
+    const d = desk();
+    try {
+      d.store.setSetting("news.telegramMode", "alerts_only");
+      const photo = () => new Response(new Uint8Array([1]), { headers: { "content-type": "image/png" } });
+      vi.mocked(fetch).mockResolvedValueOnce(photo()).mockResolvedValueOnce(photo());
+      const results = await Promise.all([
+        d.publish({ storyId: "album", telegram: "alert", images }),
+        d.publish({ storyId: "another-name", telegram: "alert" }),
+      ]);
+      expect(d.calls).toHaveLength(1);
+      expect(results.filter(result => result.telegram?.sameSourceAs)).toHaveLength(1);
+    } finally { await d.close(); }
+  });
+
+  it.each([
+    ["telegram.paused.-100", "true", /paused/, 3],
+    ["news.telegramMode", "app_only", /policy/, 0],
+  ] as const)("rechecks %s during photo preparation and keeps the story in the reader", async (key, value, reason, remaining) => {
+    const d = desk();
+    try {
+      d.store.setSetting("news.telegramMode", "alerts_only");
+      vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 404 })).mockResolvedValueOnce(new Response(null, { status: 404 }));
+      const result = d.publish({ telegram: "alert", images });
+      d.store.setSetting(key, value);
+      expect((await result).telegram).toMatchObject({ sent: false, reason: expect.stringMatching(reason) });
+      expect(d.calls).toHaveLength(0);
+      expect(newsBudgetToday(d.store, d.conversation.id, "-100")).toMatchObject({ appPublished: 1, telegramRemaining: remaining });
+    } finally { await d.close(); }
+  });
+
   it("keeps picks, updates and editions in the app and only delivers distinct major alerts up to the configured ceiling", async () => {
     const d = desk();
     try {

@@ -231,16 +231,40 @@ export function dailyTelegramCap(store: Store): number {
   return mode === "app_only" ? 0 : mode === "alerts_only" ? Math.min(cap, 3) : cap;
 }
 
+/** sendToChat records a running message before its first await. Reserve that slot until
+ * Telegram confirms or explicitly refuses delivery, including across a lost response. */
+function storyUsage(store: Store, conversationId: string, chatId: string | null, now: Date, zone: string | null) {
+  const posts = telegramTimes(store, conversationId, chatId);
+  const day = localDate(now, zone);
+  const recent = new Date(now.getTime() - 48 * 3_600_000).toISOString();
+  const today = new Set<string>();
+  for (const [id, at] of posts) if (at >= recent && localDate(new Date(at), zone) === day) today.add(id);
+  const confirmed = today.size;
+  if (chatId) {
+    const prefix = storyPost(chatId, conversationId, "");
+    const rows = store.db.prepare(`SELECT id, external_id AS post, status, created_at AS at FROM messages
+      WHERE channel='telegram' AND direction='outbound' AND status IN ('running','failed')
+        AND external_id>=? AND external_id<? AND created_at>=?`)
+      .all(prefix, prefix + "\uffff", new Date(now.getTime() - SAME_SOURCE_DAYS * 86_400_000).toISOString());
+    for (const row of rows) {
+      const id = String(row.post).slice(prefix.length);
+      if (id.includes(":")) continue; // Updates are replies, not new stories.
+      const key = `${chatId}:reply:${row.id}:`;
+      if (row.status === "failed" && !store.db.prepare(`SELECT 1 FROM telegram_outbox WHERE key>=? AND key<?
+        AND status IN ('sending','unknown','delivered') LIMIT 1`).get(key, key + "\uffff")) continue;
+      posts.set(id, String(row.at));
+      if (localDate(new Date(String(row.at)), zone) === day) today.add(id);
+    }
+  }
+  return { posts, today, confirmed };
+}
+
 /** Distinct stories delivered to Telegram and published to the App on the owner's current local date. */
 export function newsBudgetToday(store: Store, conversationId: string, chatId: string | null, now = new Date()) {
   const zone = ownerTimezone(store);
   const today = localDate(now, zone);
   const cap = dailyTelegramCap(store);
-  const sent = telegramTimes(store, conversationId, chatId);
-  let telegramSent = 0;
-  for (const at of sent.values()) {
-    if (localDate(new Date(at), zone) === today) telegramSent++;
-  }
+  const usage = storyUsage(store, conversationId, chatId, now, zone);
   const since = new Date(now.getTime() - 48 * 3_600_000).toISOString();
   const rows = store.db.prepare(
     "SELECT story_id AS id, created_at AS at FROM messages WHERE conversation_id=? AND story_json IS NOT NULL AND hidden=0 AND created_at>=?",
@@ -252,77 +276,86 @@ export function newsBudgetToday(store: Store, conversationId: string, chatId: st
   return {
     date: today,
     zone: zone ?? "UTC",
-    telegramSent,
+    telegramSent: usage.confirmed,
     telegramCap: cap,
-    telegramRemaining: Math.max(0, cap - telegramSent),
+    telegramRemaining: Math.max(0, cap - usage.today.size),
     appPublished: appStories.size,
     appTarget: store.getSetting("news.telegramMode") === "alerts_only" ? 160 : APP_DAILY_TARGET_DEFAULT,
   };
 }
 
 /** Sound is for the day's first must-know stories, in the owner's daytime. */
-function loud(desk: NewsDesk, chatId: string, zone: string | null, now: Date): boolean {
+function loud(desk: NewsDesk, today: Set<string>, zone: string | null, now: Date): boolean {
   const hour = Number(new Intl.DateTimeFormat("en-GB", { timeZone: zone ?? "UTC", hour: "2-digit", hourCycle: "h23" }).format(now));
   if (hour < 8 || hour >= 22) return false;
-  const today = localDate(now, zone), sent = telegramTimes(desk.store, desk.conversationId, chatId);
   const alerts = new Set((desk.store.db.prepare("SELECT story_id AS id FROM messages WHERE conversation_id=? AND story_json IS NOT NULL AND hidden=0 AND json_extract(story_json,'$.telegram')='alert' AND created_at>=?")
     .all(desk.conversationId, new Date(now.getTime() - 2 * 86_400_000).toISOString()) as Array<{ id: string }>).map(row => row.id));
-  return [...sent].filter(([story, at]) => alerts.has(story) && localDate(new Date(at), zone) === today).length < ALERTS_A_DAY;
+  return [...today].filter(id => alerts.has(id)).length < ALERTS_A_DAY;
 }
 
-/** Another story whose first source is the same page and which already went out this week: the same event under a second name. */
-function sameSource(desk: NewsDesk, chatId: string, story: NewsStory, now: Date): string | null {
+/** Another story already sent or in flight with the same primary source this week. */
+function sameSource(desk: NewsDesk, posts: Map<string, string>, story: NewsStory, now: Date): string | null {
   const first = page(story.sources[0]!.url), since = now.getTime() - SAME_SOURCE_DAYS * 86_400_000;
-  const sent = new Map([...telegramTimes(desk.store, desk.conversationId, chatId)].filter(([id, at]) => id !== story.id && Date.parse(at) >= since));
+  const sent = new Map([...posts].filter(([id, at]) => id !== story.id && Date.parse(at) >= since));
   if (!first || !sent.size) return null;
   const rows = desk.store.db.prepare("SELECT story_id AS id, json_extract(story_json,'$.sources[0].url') AS url FROM messages WHERE conversation_id=? AND story_json IS NOT NULL AND hidden=0 AND created_at>=?")
     .all(desk.conversationId, new Date(since - 86_400_000).toISOString()) as Array<{ id: string; url: string | null }>;
   return rows.find(row => sent.has(row.id) && row.url && page(row.url) === first)?.id ?? null;
 }
 
+/** Decide again after loading photos. No await separates the final check from the
+ * Telegram adapter recording its outbound message, even for simultaneous tool calls. */
+function firstPost(desk: NewsDesk, chatId: string, story: NewsStory, messageId: string, now: Date) {
+  const zone = ownerTimezone(desk.store);
+  const usage = storyUsage(desk.store, desk.conversationId, chatId, now, zone);
+  const same = sameSource(desk, usage.posts, story, now);
+  if (same) return { sent: false, sameSourceAs: same, reason: `Story ${same} already used this primary source this week. Keep developments under that storyId.` } as const;
+  const cap = dailyTelegramCap(desk.store);
+  if (usage.today.size >= cap) {
+    const appOnly: NewsStory = { ...story, telegram: null };
+    desk.store.db.prepare("UPDATE messages SET story_json=? WHERE id=? AND conversation_id=?").run(JSON.stringify(appOnly), messageId, desk.conversationId);
+    return { sent: false, reason: `Daily Telegram cap (${usage.today.size}/${cap}) reached for today. Story saved to the OpenStrudel App only; publish remaining stories with telegram: null.` } as const;
+  }
+  return { zone, alert: story.telegram === "alert" && loud(desk, usage.today, zone, now) };
+}
+
 /** Sends the published version of a story as the editor asked: its first post, or a reply under it for a development. Null when
  * the version stays in the app. Never throws for a refused or unreachable Telegram: the story is published either way. */
-export async function deliverStory(desk: NewsDesk, messageId: string, now = new Date()): Promise<NewsDelivery | null> {
+export async function deliverStory(desk: NewsDesk, messageId: string, now?: Date): Promise<NewsDelivery | null> {
   const message = desk.store.getMessage(desk.conversationId, messageId), story = message?.story;
   if (!message || !story?.telegram) return null;
-  const alertsOnly = desk.store.getSetting("news.telegramMode") === "alerts_only";
-  if (alertsOnly && story.telegram !== "alert") return { sent: false, reason: "Saved to the app. Only major alerts go to Telegram." };
-  if (desk.store.getSetting("news.telegramMode") === "app_only") {
-    return { sent: false, reason: "News lives in OpenStrudel App (zero Telegram news spam). Open the Morning Brief link to read." };
-  }
+  const mode = desk.store.getSetting("news.telegramMode");
+  if (mode === "alerts_only" && story.telegram !== "alert") return { sent: false, reason: "Saved to the app. Only major alerts go to Telegram." };
+  if (mode === "app_only") return { sent: false, reason: "News stays in OpenStrudel." };
   const target = destination(desk);
   if ("reason" in target) return { sent: false, reason: target.reason };
-  const { chatId } = target, zone = ownerTimezone(desk.store);
-  const first = desk.store.findMessageByExternal("telegram", storyPost(chatId, desk.conversationId, story.id));
-  if (first && alertsOnly) return { sent: false, already: first.createdAt, reason: "Updates stay with the original story in the app." };
+  const { chatId } = target;
+  const externalId = storyPost(chatId, desk.conversationId, story.id);
+  const first = desk.store.findMessageByExternal("telegram", externalId);
+  if (first && mode === "alerts_only") return { sent: false, already: first.createdAt, reason: "Updates stay with the original story in the app." };
   try {
     if (!first) {
-      const same = sameSource(desk, chatId, story, now);
-      if (same) return { sent: false, sameSourceAs: same, reason: `Story ${same} with the same first source went out this week. Publish a development under that storyId, with change, instead.` };
-      const cap = dailyTelegramCap(desk.store);
-      const sentToday = [...telegramTimes(desk.store, desk.conversationId, chatId).values()].filter(at => localDate(new Date(at), zone) === localDate(now, zone)).length;
-      if (sentToday >= cap) {
-        // Demote stored telegram flag so the app's Top filter reflects only stories that actually went to Telegram.
-        const appOnly: NewsStory = { ...story, telegram: null };
-        desk.store.db.prepare("UPDATE messages SET story_json=? WHERE id=? AND conversation_id=?").run(JSON.stringify(appOnly), messageId, desk.conversationId);
-        return { sent: false, reason: `Daily Telegram cap (${sentToday}/${cap}) reached for today. Story saved to the OpenStrudel App only; publish remaining stories with telegram: null.` };
-      }
-      const alert = story.telegram === "alert" && loud(desk, chatId, zone, now);
-      const visuals = storyVisuals(story), externalId = storyPost(chatId, desk.conversationId, story.id);
+      let decision = firstPost(desk, chatId, story, messageId, now ?? new Date());
+      if (decision.sent === false) return decision;
+      const visuals = storyVisuals(story);
       const needsUpload = visuals.length >= 2 || visuals.some(u => u.startsWith(HOME_FILE_PREFIX));
+      const photos = needsUpload ? await resolveStoryPhotos(desk, visuals) : [];
       if (needsUpload) {
-        const photos = await resolveStoryPhotos(desk, visuals);
-        if (photos.length >= 2) {
-          return outcome(await desk.telegram!.sendToChat({ chatId, text: fitAlbumCaption(story, zone), files: photos, externalId, silent: !alert, album: true }), alert ? "alert" : "card");
+        const current = destination(desk);
+        if ("reason" in current) return { sent: false, reason: current.reason };
+        if (current.chatId !== chatId || desk.store.getSetting("news.telegramMode") !== mode || desk.store.findMessageByExternal("telegram", externalId)) {
+          return { sent: false, reason: "The destination, policy or first post changed while loading photos. Saved to the app." };
         }
-        if (photos.length === 1) {
-          return outcome(await desk.telegram!.sendToChat({ chatId, text: fitAlbumCaption(story, zone), files: photos, externalId, silent: !alert, photo: true }), alert ? "alert" : "card");
-        }
+        decision = firstPost(desk, chatId, story, messageId, now ?? new Date());
+        if (decision.sent === false) return decision;
       }
-      const rich = pictureCard(story, zone);
-      return outcome(await desk.telegram!.sendToChat({ chatId, text: storyCard(story, zone), files: [], externalId,
-        silent: !alert, ...rich ? { rich } : {} }), alert ? "alert" : "card");
+      const { alert, zone } = decision;
+      const rich = photos.length ? undefined : pictureCard(story, zone);
+      return outcome(await desk.telegram!.sendToChat({ chatId, externalId, silent: !alert, files: photos,
+        text: photos.length ? fitAlbumCaption(story, zone) : storyCard(story, zone),
+        ...photos.length ? { album: photos.length >= 2, photo: photos.length === 1 } : rich ? { rich } : {} }), alert ? "alert" : "card");
     }
+    const zone = ownerTimezone(desk.store);
     const parts = desk.store.db.prepare("SELECT status, message_id AS id FROM telegram_outbox WHERE key>=? AND key<? ORDER BY key")
       .all(`${chatId}:reply:${first.id}:`, `${chatId}:reply:${first.id}:￿`) as Array<{ status: string; id: string | null }>;
     const card = parts.find(part => part.status === "delivered");
