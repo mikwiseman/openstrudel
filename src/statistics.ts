@@ -247,37 +247,67 @@ export function readStatistics(store: Store, owner: boolean, now = new Date()): 
   };
 }
 
+type ScheduledFailure = { since: string; reason: string | null; code: FailureCode | "timeout" | "interrupted" | null };
+
 export interface ScheduleOverview {
   checkedAt: string;
   /** Every recurring schedule on this Home with its chat and what it ran and spent this week (from Monday). One-time reminders are left out. */
   schedules: Array<Schedule & { chat: ChatInfo; week: { runs: number; quiet: number; failed: number; tokens: number; costUsd: number | null };
     /** Whose schedule it is; null for the main assistant's. */
     profileId: string | null;
-    /** An enabled schedule whose latest finished run failed: since which run, and the first line of what the latest one said. */
-    failure: { since: string; reason: string | null; /** The cause, for a client to word in its own language. */ code: FailureCode | null } | null }>;
+    /** Scheduled time of the last finished attempt. A later successful backup can cover a missed main run. */
+    latestFinishedRun: string | null;
+    /** A streak starts with the first miss. Its cause and reason belong to the latest attempt. */
+    failure: ScheduledFailure | null }>;
+}
+
+function scheduledTasks(store: Store, scheduler: Pick<Scheduler, "list"> | undefined, owner: boolean) {
+  if (owner !== true) throw new HomeError("Расписания устройства видит владелец.", 403);
+  const list = (scheduler?.list() ?? []).filter(schedule => !schedule.cron.startsWith("@once "));
+  // Since when an enabled schedule has not worked and what its latest failure said: the runs that failed after the
+  // last one that worked. The owner reads the same errors on the schedule's own page.
+  const finished = list.length ? store.db.prepare("SELECT status,scheduled_for,error,message_id FROM schedule_runs WHERE schedule_id=? AND status IN ('completed','quiet','failed','uncertain') ORDER BY scheduled_for DESC LIMIT 100") : null;
+  type Attempt = { status: string; scheduled_for: string; error: string | null; message_id: string | null };
+  function failure(runs: Attempt[]): ScheduledFailure | null {
+    const [last] = runs;
+    if (!last || !["failed", "uncertain"].includes(last.status)) return null;
+    let since = last.scheduled_for;
+    for (const run of runs) {
+      if (run.status !== "failed" && run.status !== "uncertain") break;
+      since = run.scheduled_for;
+    }
+    // A restart can leave the outcome unknown before a reply exists. Only a saved reply can be awaiting delivery.
+    const code = last.status === "uncertain" ? (last.message_id ? "delivery" : "interrupted")
+      : /^Расписание остановлено: выполнение заняло больше \d+ минут\.$/.test(last.error ?? "") ? "timeout"
+      : last.error ? failureCode(last.error) : null;
+    const reason = last.error?.split("\n").map(line => line.trim()).find(Boolean)?.slice(0, 240) ?? null;
+    return { since, reason, code };
+  }
+  return list.map(schedule => {
+    const runs = (schedule.enabled ? finished?.all(schedule.id) ?? [] : []) as Attempt[];
+    return { schedule, profileId: store.getConversation(schedule.conversationId)?.profileId ?? null,
+      latestFinishedRun: runs[0]?.scheduled_for ?? null, failure: failure(runs) };
+  });
+}
+
+/** Team polls this view. Only the settings screen needs prompts, delivery addresses and usage history. */
+export function readScheduleStatus(store: Store, scheduler: Pick<Scheduler, "list"> | undefined, owner: boolean) {
+  const schedules = scheduledTasks(store, scheduler, owner).flatMap(({ schedule, profileId, latestFinishedRun, failure }) => {
+    if (!latestFinishedRun) return [];
+    const { id, name, enabled, backupOf, nextRunAt } = schedule;
+    return [{ id, name, enabled, backupOf, nextRunAt, profileId, latestFinishedRun,
+      failure: failure && { since: failure.since, code: failure.code } }];
+  });
+  return { schedules };
 }
 
 /** The owner's switchboard: each recurring schedule, its chat and this week's runs and cost. Switching one uses the chat's own schedule save. */
 export function readScheduleOverview(store: Store, scheduler: Pick<Scheduler, "list"> | undefined, owner: boolean, now = new Date()): ScheduleOverview {
-  if (owner !== true) throw new HomeError("Расписания устройства видит владелец.", 403);
-  const list = (scheduler?.list() ?? []).filter(schedule => !schedule.cron.startsWith("@once "));
+  const list = scheduledTasks(store, scheduler, owner);
   const week = new Map((readStatistics(store, true, now).weeks.at(-1)?.schedules ?? []).map(run => [run.id, run]));
-  const chats = chatInfo(store, new Set(list.map(schedule => schedule.conversationId)));
-  // Since when an enabled schedule has not worked and what its latest failure said: the runs that failed after the
-  // last one that worked. The owner reads the same errors on the schedule's own page.
-  const finished = list.length ? store.db.prepare("SELECT status,scheduled_for,error FROM schedule_runs WHERE schedule_id=? AND status IN ('completed','quiet','failed','uncertain') ORDER BY scheduled_for DESC LIMIT 100") : null;
-  const failure = (id: string): { since: string; reason: string | null; code: FailureCode | null } | null => {
-    let since: string | null = null, reason: string | null = null, code: FailureCode | null = null;
-    for (const run of (finished?.all(id) ?? []) as Array<{ status: string; scheduled_for: string; error: string | null }>) {
-      if (run.status !== "failed" && run.status !== "uncertain") break;
-      if (since === null) { reason = String(run.error ?? "").split("\n").map(line => line.trim()).find(Boolean)?.slice(0, 240) ?? null; code = run.error ? failureCode(run.error) : null; }
-      since = run.scheduled_for;
-    }
-    return since === null ? null : { since, reason, code };
-  };
-  return { checkedAt: now.toISOString(), schedules: list.map(schedule => {
+  const chats = chatInfo(store, new Set(list.map(item => item.schedule.conversationId)));
+  return { checkedAt: now.toISOString(), schedules: list.map(({ schedule, ...state }) => {
     const spent = week.get(schedule.id);
-    return { ...schedule, chat: chats[schedule.conversationId]!, week: { runs: spent?.runs ?? 0, quiet: spent?.quiet ?? 0, failed: spent?.failed ?? 0, tokens: spent?.tokens ?? 0, costUsd: spent?.costUsd ?? null },
-      profileId: store.getConversation(schedule.conversationId)?.profileId ?? null, failure: schedule.enabled ? failure(schedule.id) : null };
+    return { ...schedule, ...state, chat: chats[schedule.conversationId]!, week: { runs: spent?.runs ?? 0, quiet: spent?.quiet ?? 0, failed: spent?.failed ?? 0, tokens: spent?.tokens ?? 0, costUsd: spent?.costUsd ?? null } };
   }) };
 }

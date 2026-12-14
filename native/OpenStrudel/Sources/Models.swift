@@ -290,27 +290,33 @@ struct ScheduleRun: Decodable, Identifiable {
 }
 struct SchedulesEnvelope: Decodable { let schedules: [ChatSchedule]; let runs: [ScheduleRun] }
 struct ScheduleResponse: Decodable { let schedule: ChatSchedule }
+/// Only run information travels with a Team refresh. This also decodes the full response from older Homes.
+struct ScheduleStatus: Decodable {
+    struct Failure: Decodable { let since: String; let reason: String?; let code: String? }
+    let id: String
+    let name: String
+    let enabled: Bool
+    let backupOf: String?
+    let nextRunAt: String
+    let profileId: String?
+    let failure: Failure?
+    /// The scheduled time of the latest finished attempt, including a successful backup.
+    let latestFinishedRun: String?
+}
+
 /// One recurring schedule of a Home with its chat and what it ran and spent this week (`GET /v1/schedules`).
 struct HomeSchedule: Decodable, Identifiable {
     struct Week: Decodable, Equatable { let runs: Int; let quiet: Int; let failed: Int; let tokens: Int; let costUsd: Double? }
-    /// `code` names the cause for the interface to word in its own language; a Home that names none leaves it nil.
-    struct Failure: Decodable, Equatable { let since: String; let reason: String?; var code: String? = nil }
     let schedule: ChatSchedule
     let chat: HomeStatistics.Chat
     let week: Week
-    /// Whose schedule it is: nil for the main assistant's, and on a Home that does not say.
-    let profileId: String?
-    /// Its latest finished run failed: since which run, and the first line of what the latest one said.
-    let failure: Failure?
     var id: String { schedule.id }
-    private enum Keys: String, CodingKey { case chat, week, profileId, failure }
+    private enum Keys: String, CodingKey { case chat, week }
     init(from decoder: Decoder) throws {
         schedule = try ChatSchedule(from: decoder)
         let container = try decoder.container(keyedBy: Keys.self)
         chat = try container.decode(HomeStatistics.Chat.self, forKey: .chat)
         week = try container.decode(Week.self, forKey: .week)
-        profileId = try container.decodeIfPresent(String.self, forKey: .profileId)
-        failure = try container.decodeIfPresent(Failure.self, forKey: .failure)
     }
 }
 struct ScheduleOverview: Decodable { let checkedAt: String; let schedules: [HomeSchedule] }

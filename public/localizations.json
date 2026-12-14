@@ -14418,5 +14418,47 @@
     "fr": "Ce projet a changé. Rouvrez-le et vérifiez le dépôt.",
     "es": "Este proyecto cambió. Vuelve a abrirlo y comprueba el repositorio.",
     "he": "הפרויקט השתנה. יש לפתוח אותו מחדש ולבדוק את המאגר."
+  },
+  "Scheduled task timed out": {
+    "en": "Scheduled task timed out",
+    "ru": "Задача не уложилась в отведённое время",
+    "fr": "Le délai de la tâche planifiée a expiré",
+    "es": "Se agotó el tiempo de la tarea programada",
+    "he": "תם הזמן שהוקצב למשימה המתוזמנת"
+  },
+  "Scheduled task interrupted": {
+    "en": "Scheduled task interrupted",
+    "ru": "Выполнение задачи прервалось",
+    "fr": "Tâche planifiée interrompue",
+    "es": "Se interrumpió la tarea programada",
+    "he": "המשימה המתוזמנת נקטעה"
+  },
+  "Scheduled task failed": {
+    "en": "Scheduled task failed",
+    "ru": "Задача по расписанию не выполнена",
+    "fr": "Échec de la tâche planifiée",
+    "es": "Falló la tarea programada",
+    "he": "המשימה המתוזמנת נכשלה"
+  },
+  "Telegram delivery unconfirmed": {
+    "en": "Telegram delivery unconfirmed",
+    "ru": "Доставка в Telegram не подтверждена",
+    "fr": "Livraison sur Telegram non confirmée",
+    "es": "Entrega en Telegram sin confirmar",
+    "he": "המסירה בטלגרם לא אושרה"
+  },
+  "Reply saved. Check Telegram before sending again.": {
+    "en": "Reply saved. Check Telegram before sending again.",
+    "ru": "Ответ сохранён. Перед повторной отправкой проверьте Telegram.",
+    "fr": "Réponse enregistrée. Vérifiez Telegram avant de la renvoyer.",
+    "es": "Respuesta guardada. Revisa Telegram antes de volver a enviarla.",
+    "he": "התשובה נשמרה. יש לבדוק בטלגרם לפני שליחה נוספת."
+  },
+  "Check the chat before trying again.": {
+    "en": "Check the chat before trying again.",
+    "ru": "Перед повтором проверьте чат.",
+    "fr": "Consultez la conversation avant de réessayer.",
+    "es": "Revisa el chat antes de volver a intentarlo.",
+    "he": "יש לבדוק את השיחה לפני ניסיון נוסף."
   }
 }

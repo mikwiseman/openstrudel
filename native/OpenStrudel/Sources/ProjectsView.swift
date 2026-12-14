@@ -46,6 +46,10 @@ struct ProjectPicker: View {
             }
             .navigationTitle(L("Выбрать проект"))
             .searchable(text: $query, prompt: L("Find a project"))
+            .autocorrectionDisabled()
+            #if os(iOS)
+            .textInputAutocapitalization(.never)
+            #endif
             .overlay { if results.isEmpty { ContentUnavailableView.search(text: query) } }
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button(L("Отмена")) { dismiss() } } }
         }

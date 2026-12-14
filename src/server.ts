@@ -35,7 +35,7 @@ import { sharingConfig, shareWithAllChats } from "./extensions.js";
 import { privateSourceSchedule, unipileSettings } from "./private-sources.js";
 import { UnipileAdapter, unipileReadSchema } from "./unipile.js";
 import { readActivity } from "./activity.js";
-import { readScheduleOverview, readStatistics } from "./statistics.js";
+import { readScheduleOverview, readScheduleStatus, readStatistics } from "./statistics.js";
 import { parsePoll } from "./check-ins.js";
 import type { ServiceSignIn } from "./types.js";
 import { MAX_SPEECH_BYTES, isSpeechFile, saveSpeechSettings, speechSettings, transcribeRecording } from "./speech.js";
@@ -447,7 +447,8 @@ export class HttpApi {
         this.send(response, 200, readStatistics(this.store, canManageAccount)); return;
       }
       if (path === "/v1/schedules" && request.method === "GET") {
-        this.send(response, 200, readScheduleOverview(this.store, this.messages.scheduler, canManageAccount)); return;
+        const read = url.searchParams.get("view") === "status" ? readScheduleStatus : readScheduleOverview;
+        this.send(response, 200, read(this.store, this.messages.scheduler, canManageAccount)); return;
       }
       if (path === "/v1/settings/unipile" && ["GET", "POST"].includes(request.method ?? "")) {
         this.send(response, 200, unipileSettings(this.store, canManageAccount, request.method === "POST" ? await this.body(request) : undefined)); return;

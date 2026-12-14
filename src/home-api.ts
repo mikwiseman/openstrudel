@@ -77,6 +77,10 @@ export class HomeApi {
     }
     const transferId = this.home.store.getSetting("home.transfer");
     if (transferId && method !== "GET" && path !== "/v1/home/transfer") throw new HomeError("Передаём управление. Новые изменения будут доступны после завершения.", 409);
+    // These local reads need no profile, chat or file lookup. Let the server enforce each route's normal access checks.
+    // When a caller selects a device or conversation, keep the full routing path below.
+    if (method === "GET" && !url.searchParams.has("deviceId") && !url.searchParams.has("conversationId")
+        && ["/health", "/v1/activity", "/v1/cards", "/v1/projects", "/v1/statistics", "/v1/schedules"].includes(path)) return;
     this.home.updateInventory(this.home.state.nodeId, this.home.inventory());
     if (path === "/v1/devices" && method === "GET") return wireJSON({ devices: this.home.nodes(), primaryId: this.home.state.primaryId });
     if (path === "/v1/devices/invitation" && method === "POST") {

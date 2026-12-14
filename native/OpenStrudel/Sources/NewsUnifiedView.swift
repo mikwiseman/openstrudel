@@ -70,6 +70,7 @@ struct UnifiedNewsView: View {
     @EnvironmentObject private var library: DeviceLibrary
     @EnvironmentObject private var newsroom: Newsroom
     var embedded = false
+    var isActive = true
     let openStory: (ReaderRoute, NewsFeed, String) -> Void
     let openDesk: (ReaderRoute) -> Void
     let discuss: (ChatContext) -> Void
@@ -118,7 +119,6 @@ struct UnifiedNewsView: View {
     }
 
     private struct FeedSnapshot {
-        let totalCount: Int
         let unseenCount: Int
         let availableCategories: [Category]
         let counts: [Category: Int]
@@ -142,15 +142,15 @@ struct UnifiedNewsView: View {
             ? top.compactMap { id in searched.first { $0.id == id } }
             : searched.filter { selected.contains($0.id) }
         let unseen = all.reduce(0) { $0 + ($1.item.isUnseen($1.feed.read) ? 1 : 0) }
-        return FeedSnapshot(totalCount: all.count, unseenCount: unseen, availableCategories: available, counts: counts, filtered: filtered)
+        return FeedSnapshot(unseenCount: unseen, availableCategories: available, counts: counts, filtered: filtered)
     }
 
     var body: some View {
         let snap = makeSnapshot()
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                headerBar(unseenCount: snap.unseenCount, totalCount: snap.totalCount)
-                WAISearchField(query: $query, prompt: L("Search news"), identifier: "newsSearchField")
+                headerBar(unseenCount: snap.unseenCount)
+                WAISearchField(query: $query, prompt: L("Search news"), identifier: "newsSearchField", isActive: isActive)
                 if snap.availableCategories.count > 1 {
                     categoryStrip(available: snap.availableCategories, counts: snap.counts)
                 }
@@ -194,7 +194,7 @@ struct UnifiedNewsView: View {
         .accessibilityIdentifier("homeNews")
     }
 
-    private func headerBar(unseenCount: Int, totalCount: Int) -> some View {
+    private func headerBar(unseenCount: Int) -> some View {
         HStack(alignment: .center, spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
                 if !embedded {
@@ -214,10 +214,6 @@ struct UnifiedNewsView: View {
                         Text(L("Новых: \(unseenCount)"))
                             .wai(WAI.Typography.chip)
                             .foregroundStyle(WAI.Palette.adultInk)
-                    } else if totalCount > 0 {
-                        Text(L("\(totalCount) историй"))
-                            .wai(WAI.Typography.caption)
-                            .foregroundStyle(WAI.Palette.ink3)
                     }
                 }
             }

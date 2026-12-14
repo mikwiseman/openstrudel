@@ -270,20 +270,48 @@ struct TeamList {
 /// with «Не получилось».
 @MainActor
 final class TeamFailures: ObservableObject {
-    struct Failure: Equatable { let since: Date?; let reason: String?; var code: String? = nil }
+    struct Failure: Equatable {
+        let since: Date?
+        let reason: String?
+        var code: String?
+        var scheduleID: String?
+        var task: String?
+        var latest: Date?
+        var next: Date?
+
+        /// A task may have run again or been paused since the Team page refreshed.
+        func affectedSchedule(in tasks: [ChatSchedule]) -> ChatSchedule? {
+            guard let scheduleID else { return nil }
+            return tasks.first {
+                $0.id == scheduleID && $0.enabled &&
+                ($0.lastRunStatus == nil || $0.lastRunStatus == "failed" || $0.lastRunStatus == "uncertain")
+            }
+        }
+    }
     @Published private(set) var known: [String: Failure] = [:]
 
     static func key(_ profileID: String?, on client: HomeClient) -> String { client.catalogueIdentity + ":" + (profileID ?? "main") }
     func failure(_ profileID: String?, on client: HomeClient) -> Failure? { known[Self.key(profileID, on: client)] }
 
     /// Replaces what is known of one Home with its schedules' latest word.
-    func take(_ schedules: [HomeSchedule], from client: HomeClient) {
+    func take(_ schedules: [ScheduleStatus], from client: HomeClient) {
         let prefix = client.catalogueIdentity + ":"
         var next = known.filter { !$0.key.hasPrefix(prefix) }
-        // The schedule that began failing last speaks for its employee.
-        for schedule in schedules.sorted(by: { ($0.failure?.since ?? "") < ($1.failure?.since ?? "") }) {
-            guard let failure = schedule.failure else { continue }
-            next[Self.key(schedule.profileId, on: client)] = Failure(since: Team.date(failure.since), reason: failure.reason, code: failure.code)
+        // Take the last outcome of each task first. A successful backup clears only its own task.
+        // Older Homes supplied just the start of the failure streak.
+        let outcomes = schedules.filter(\.enabled).sorted {
+            ($0.latestFinishedRun ?? $0.failure?.since ?? "") > ($1.latestFinishedRun ?? $1.failure?.since ?? "")
+        }
+        var covered = Set<String>()
+        for item in outcomes {
+            guard covered.insert(item.backupOf ?? item.id).inserted, let failure = item.failure else { continue }
+            let key = Self.key(item.profileId, on: client)
+            guard next[key] == nil else { continue }
+            let latest = Team.date(item.latestFinishedRun)
+            next[key] = Failure(since: Team.date(failure.since), reason: failure.reason, code: failure.code,
+                                scheduleID: item.id,
+                                task: latest == nil ? nil : item.name, latest: latest,
+                                next: latest == nil || item.backupOf != nil ? nil : Team.date(item.nextRunAt))
         }
         if next != known { known = next }
     }
@@ -408,7 +436,27 @@ struct TeamWords {
         case "sign_in": self("Нужен вход в аккаунт модели")
         case "limit": self("Закончился лимит модели")
         case "connection": self("Нет связи с моделью")
+        case "timeout": self("Scheduled task timed out")
+        case "delivery": self("Telegram delivery unconfirmed")
+        case "interrupted": self("Scheduled task interrupted")
         default: nil
+        }
+    }
+
+    /// Only this task missed a run. Another task or the chat itself may be working normally.
+    func runNotice(_ issue: TeamFailures.Failure, now: Date, visibleNext: Date? = nil) -> (title: String, detail: String)? {
+        guard let task = issue.task, let latest = issue.latest else { return nil }
+        let title = cause(issue.code) ?? self("Scheduled task failed")
+        let context = Shelf.clipped(task, to: 64) + " · " + moment(latest, now: now)
+        let action = runAction(issue, now: now, visibleNext: visibleNext)
+        return (title, [context, action].compactMap { $0 }.joined(separator: "\n"))
+    }
+
+    func runAction(_ issue: TeamFailures.Failure, now: Date, visibleNext: Date? = nil) -> String? {
+        switch issue.code {
+        case "delivery": self("Reply saved. Check Telegram before sending again.")
+        case "interrupted": self("Check the chat before trying again.")
+        default: issue.next.flatMap { $0 > now && $0 != visibleNext ? nextRun($0, now: now) : nil }
         }
     }
 

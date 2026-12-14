@@ -90,7 +90,7 @@ struct TeamRow: View {
         case .offline: L("Нет связи")
         case .working: L("Работает…")
         // A few words of the interface's own for a cause with a way out; never the Home's sentence.
-        case .failing: TeamWords().cause(content.cause) ?? L("Не получилось")
+        case .failing: TeamWords().cause(content.cause) ?? L("Scheduled task failed")
         case .resting: content.preview
         }
     }

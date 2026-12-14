@@ -13,6 +13,7 @@ struct ConversationView: View {
     @EnvironmentObject private var library: DeviceLibrary
     @EnvironmentObject private var client: HomeClient
     @EnvironmentObject private var marks: TeamReadMarks
+    @EnvironmentObject private var failures: TeamFailures
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     #if os(macOS)
     @Environment(\.openSettings) private var openSettings
@@ -201,7 +202,8 @@ struct ConversationView: View {
         }
         .sheet(item: $details) { presentation in
             if let profile = presentation.profile {
-                BotDetailsView(profile: profile).environmentObject(client)
+                BotDetailsView(profile: profile, issue: failures.failure(profile.id, on: client))
+                    .environmentObject(client)
             } else {
                 MainAssistantDetailsView().environmentObject(client)
             }

@@ -341,9 +341,14 @@ struct HomeView: View {
     private func pages(_ cards: [NeedCard]) -> some View {
         ScrollView(.horizontal) {
             HStack(spacing: 0) {
-                people(cards).containerRelativeFrame(.horizontal).id(HomePage.team)
+                // All pages stay mounted for swiping. Only the visible page should offer VoiceOver actions.
+                people(cards)
+                    .accessibilityHidden((page ?? .team) != .team)
+                    .containerRelativeFrame(.horizontal)
+                    .id(HomePage.team)
                 UnifiedNewsView(
                     embedded: true,
+                    isActive: page == .news,
                     openStory: { route, feed, storyID in
                         feed.storyScroll = nil
                         feed.place = NewsPlace(story: storyID)
@@ -354,9 +359,11 @@ struct HomeView: View {
                     },
                     discuss: discuss
                 )
+                .accessibilityHidden(page != .news)
                 .containerRelativeFrame(.horizontal)
                 .id(HomePage.news)
-                StatisticsScreen(embedded: true, limit: limits.scope == scope ? Shelf.limit(limits.accounts) : nil)
+                StatisticsScreen(embedded: true, progressHomeID: client.id, limit: limits.scope == scope ? Shelf.limit(limits.accounts) : nil)
+                    .accessibilityHidden(page != .statistics)
                     .containerRelativeFrame(.horizontal)
                     .id(HomePage.statistics)
             }

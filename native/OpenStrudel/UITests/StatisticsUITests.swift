@@ -32,7 +32,12 @@ final class StatisticsUITests: XCTestCase {
         let bars = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "statisticsBar-"))
         XCTAssertGreaterThan(bars.count, 1, app.debugDescription)
         for home in homes { XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "statisticsHome-", home[0])).firstMatch.exists, app.debugDescription) }
-        let today = requests.label
+        let dayCount = bars.count
+        // The current week has exactly today's total every Monday. Compare with the actual daily bars.
+        let lastDays = try bars.allElementsBoundByIndex.suffix(7).map { day in
+            let value = try XCTUnwrap(day.value as? String)
+            return (day.identifier, try XCTUnwrap(Int(value.filter(\.isNumber))))
+        }
         capture("statistics-day-all", app)
 
         // 2. Choosing an earlier day shows that day, with the day before it to compare.
@@ -45,7 +50,11 @@ final class StatisticsUITests: XCTestCase {
         // 3. Weeks from Monday; the unfinished week compares with the previous one up to the same moment.
         app.segmentedControls.buttons["По неделям"].tap()
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "Неделю назад к этому часу")).firstMatch.waitForExistence(timeout: 5), app.debugDescription)
-        XCTAssertNotEqual(requests.label, today)
+        XCTAssertLessThan(bars.count, dayCount)
+        let weekStart = bars.element(boundBy: bars.count - 1).identifier
+        let monday = try XCTUnwrap(lastDays.firstIndex { $0.0 == weekStart })
+        let total = lastDays[monday...].reduce(0) { $0 + $1.1 }
+        XCTAssertEqual(Int(requests.label.filter(\.isNumber)), total)
         capture("statistics-week-all", app)
 
         // 4. One Home's share narrows the report to it; its chats and schedules follow.

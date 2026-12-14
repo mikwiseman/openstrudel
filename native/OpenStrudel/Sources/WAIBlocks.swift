@@ -358,6 +358,8 @@ struct WAISearchField: View {
     @Binding var query: String
     let prompt: String
     let identifier: String
+    var isActive = true
+    @FocusState private var focused: Bool
 
     var body: some View {
         HStack(spacing: 8) {
@@ -366,7 +368,15 @@ struct WAISearchField: View {
                 .foregroundStyle(WAI.Palette.ink3)
                 .accessibilityHidden(true)
             TextField(prompt, text: $query, prompt: Text(prompt).foregroundStyle(WAI.Palette.ink2))
+                .focused($focused)
+                .onChange(of: isActive) { _, active in
+                    if !active { focused = false }
+                }
                 .textFieldStyle(.plain)
+                .autocorrectionDisabled()
+                #if os(iOS)
+                .textInputAutocapitalization(.never)
+                #endif
                 .wai(WAI.Typography.body)
                 .foregroundStyle(WAI.Palette.ink)
             if !query.isEmpty {

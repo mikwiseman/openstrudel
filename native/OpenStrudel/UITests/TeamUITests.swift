@@ -1,9 +1,6 @@
 import XCTest
 
-/// Runs against tests/fixtures/team.ts on a disposable simulator. Home is the root. On a phone it has two pages under
-/// two words: «Сегодня» with what waits as a card and each desk's paper, «Команда» with the team as one list. One
-/// composer capsule and search stand under both; there is no tab bar. Every place opens from a card, a story or a
-/// row and leads back.
+/// Runs against tests/fixtures/team.ts on a disposable simulator. Team, News and Statistics share a composer and search.
 final class TeamUITests: XCTestCase {
     private var control = ""
     private let environment = ProcessInfo.processInfo.environment
@@ -26,6 +23,74 @@ final class TeamUITests: XCTestCase {
         XCTAssertFalse(next.isEnabled)
         email.typeText(".com")
         XCTAssertTrue(next.isEnabled)
+    }
+
+    @MainActor
+    func testNewsOpensTheChosenStoryOnTheFirstTap() async throws {
+        continueAfterFailure = false
+        guard let fixture = environment["OPENSTRUDEL_TEAM_FIXTURE"] else { throw XCTSkip("Start tests/fixtures/team.ts and pass its control URL.") }
+        control = fixture
+        let app = launch()
+        try await pair(app, "/invite")
+        let consent = app.buttons["acceptAIDataSharing"]
+        if consent.waitForExistence(timeout: 5) { consent.tap() }
+        let news = app.buttons["homePage-news"]
+        XCTAssertTrue(news.waitForExistence(timeout: 30))
+        news.tap()
+        try await expectSelected(news)
+        XCTAssertFalse(app.buttons["teamLead"].exists, "Team is offscreen on News")
+        XCTAssertFalse(app.descendants(matching: .any)["statisticsRoot"].exists)
+        // Repeat the first selection after visiting its desk. A visit must not consume the next navigation.
+        for title in ["назвал цену ускорителя", "назвал цену ускорителя", "аренда катеров"] {
+            let headline = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'news' AND label CONTAINS %@", title)).firstMatch
+            XCTAssertTrue(headline.waitForExistence(timeout: 20), app.debugDescription)
+            headline.tap()
+            let article = app.scrollViews["newsStory"]
+            XCTAssertTrue(article.waitForExistence(timeout: 8), app.debugDescription)
+            XCTAssertTrue(article.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch.exists)
+            XCTAssertTrue(app.buttons["makePost"].exists)
+            back(app)
+            XCTAssertTrue(app.scrollViews["newsToday"].waitForExistence(timeout: 8))
+            back(app)
+            try await expectSelected(news)
+        }
+        let search = app.textFields["newsSearchField"]
+        search.tap()
+        search.typeText("Cadarn Meetup")
+        try await expectValue(search, "Cadarn Meetup")
+        let team = app.buttons["homePage-team"]
+        team.tap()
+        try await expectSelected(team)
+        XCTAssertTrue(app.buttons["teamLead"].waitForExistence(timeout: 10))
+        XCTAssertFalse(search.exists)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 3), "News search should release the keyboard on Team")
+        news.tap()
+        try await expectSelected(news)
+        try await expectValue(search, "Cadarn Meetup")
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
+    }
+
+    @MainActor
+    func testStatisticsOpensFromChatSearchSettings() async throws {
+        continueAfterFailure = false
+        guard let fixture = environment["OPENSTRUDEL_TEAM_FIXTURE"] else { throw XCTSkip("Start tests/fixtures/team.ts and pass its control URL.") }
+        control = fixture
+        let app = launch()
+        try await pair(app, "/invite")
+        let consent = app.buttons["acceptAIDataSharing"]
+        if consent.waitForExistence(timeout: 5) { consent.tap() }
+        let search = app.buttons["openChats"]
+        XCTAssertTrue(search.waitForExistence(timeout: 30))
+        search.tap()
+        let settings = app.buttons["teamSettings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 10))
+        settings.tap()
+        let statistics = app.buttons["openStatistics"]
+        XCTAssertTrue(statistics.waitForExistence(timeout: 10))
+        statistics.tap()
+        XCTAssertTrue(app.staticTexts["statisticsRequests"].waitForExistence(timeout: 15))
+        XCTAssertFalse(app.buttons["openProgress"].exists, "Settings has no route to the chat Home’s progress page")
+        capture("statistics-via-chat-search", app)
     }
 
     @MainActor
@@ -89,11 +154,11 @@ final class TeamUITests: XCTestCase {
         XCTAssertLessThan(failing.frame.minY, working.frame.minY, "Whoever has something waiting comes first")
         for row in [rows[0], rows[1], fresh] { XCTAssertLessThan(working.frame.minY, row.frame.minY, "Then whoever is working") }
 
-        // 2a. Two Homes make one list, and a phone names none of them: the person reads a team, not its machines.
-        // Nothing filters the list. An employee pinned from its menu stands right under the chat.
+        // 2a. One list. Only a teammate from another Home needs a destination on the row.
         let gardener = app.buttons["teamMember-" + (try id("gardener"))]
         XCTAssertTrue(gardener.waitForExistence(timeout: 10), app.debugDescription)
-        XCTAssertFalse(value(gardener).contains("Дачный Mac"), value(gardener))
+        XCTAssertTrue(value(gardener).contains("Дачный Mac"), value(gardener))
+        XCTAssertFalse(value(failing).contains("Тестовый Mac"), value(failing))
         XCTAssertFalse(app.buttons["teamHome-all"].exists, app.debugDescription)
         capture("home-team", app)
         bring(fresh, in: app)
@@ -212,7 +277,7 @@ final class TeamUITests: XCTestCase {
         // The main chat keeps its own conversation and draft.
         open(lead, in: app)
         XCTAssertTrue(app.buttons["openEmployeeDetails"].waitForExistence(timeout: 10), app.debugDescription)
-        try await expectValue(app.buttons["openEmployeeDetails"], "OpenStrudel")
+        try await expectValue(app.buttons["openEmployeeDetails"], "Тестовый Mac")
         XCTAssertFalse(app.staticTexts["Принято: Сколько минут завтра?"].exists, app.debugDescription)
         back(app)
 
@@ -220,7 +285,8 @@ final class TeamUITests: XCTestCase {
         open(failing, in: app)
         let failure = app.buttons["readerFailing"]
         XCTAssertTrue(failure.waitForExistence(timeout: 15), app.debugDescription)
-        XCTAssertTrue(failure.label.contains("Не получается с") && failure.label.contains("нужен вход в аккаунт модели.") && !failure.label.contains("Войдите"), failure.label)
+        XCTAssertTrue(failure.label.contains("Слова на вечер") && failure.label.contains("Нужен вход в аккаунт модели")
+                      && failure.label.contains("вчера") && !failure.label.contains("Войдите"), failure.label)
         capture("employee-failing", app)
         back(app)
 
@@ -252,7 +318,7 @@ final class TeamUITests: XCTestCase {
         // 8a. On the News page, tapping the lead card opens its story directly, and the way back returns to News.
         news.tap()
         try await expectSelected(news)
-        let leadButton = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "Клён 3")).firstMatch
+        let leadButton = app.buttons.matching(NSPredicate(format: "identifier == 'newsLeadCard' AND label CONTAINS %@", "назвал цену ускорителя")).firstMatch
         XCTAssertTrue(leadButton.waitForExistence(timeout: 15), app.debugDescription)
         leadButton.tap()
         XCTAssertTrue(app.scrollViews["newsStory"].waitForExistence(timeout: 10), app.debugDescription)
@@ -458,7 +524,7 @@ final class TeamUITests: XCTestCase {
         bring(failing, in: app)
         capture("failing-row-en", app)
         // Its group's menu says the switches in English too.
-        try groupMenu(of: failing, in: app).tap()
+        try groupMenu(of: failing, in: app, cause: "Needs a model sign-in").tap()
         for label in ["Publish transcripts of voice and video", "Answer every message", "Answer only when mentioned"] {
             XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch.waitForExistence(timeout: 5), app.debugDescription)
         }
@@ -475,7 +541,7 @@ final class TeamUITests: XCTestCase {
         capture("failing-row-ru", app)
 
         // 3. The group's one control: the pause, its transcripts, when it answers.
-        let menu = try groupMenu(of: failing, in: app)
+        let menu = try groupMenu(of: failing, in: app, cause: "Нужен вход в аккаунт модели")
         capture("group-row", app)
         menu.tap()
         let transcripts = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Публиковать расшифровки голосовых и видео")).firstMatch
@@ -518,13 +584,17 @@ final class TeamUITests: XCTestCase {
 
     /// From the home to the menu of the failing employee's Telegram group: its page, the failure line, the settings sheet
     /// and its Telegram page. The menu is returned closed.
-    @MainActor private func groupMenu(of row: XCUIElement, in app: XCUIApplication) throws -> XCUIElement {
+    @MainActor private func groupMenu(of row: XCUIElement, in app: XCUIApplication, cause: String) throws -> XCUIElement {
         open(row, in: app)
         let failure = app.buttons["readerFailing"]
         XCTAssertTrue(failure.waitForExistence(timeout: 15), app.debugDescription); failure.tap()
         // An iPad's sheet is shorter than a phone's, and a row below its fold exists only once it is scrolled to.
         let telegram = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Telegram")).firstMatch
         XCTAssertTrue(app.buttons["saveEmployeeChanges"].waitForExistence(timeout: 10), app.debugDescription)
+        let task = app.switches.matching(NSPredicate(format: "label CONTAINS %@", "Слова на вечер")).firstMatch
+        XCTAssertTrue(task.waitForExistence(timeout: 8) && task.isHittable, "The affected schedule should be visible without scrolling")
+        XCTAssertTrue(app.staticTexts[cause].isHittable, "The schedule should explain the failure in the interface language")
+        capture("affected-task-" + (cause.hasPrefix("Needs") ? "en" : "ru"), app)
         for _ in 0..<6 where !(telegram.exists && telegram.isHittable) { app.swipeUp(velocity: .slow) }
         XCTAssertTrue(telegram.waitForExistence(timeout: 10), app.debugDescription)
         telegram.tap()
