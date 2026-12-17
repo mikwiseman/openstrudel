@@ -724,7 +724,17 @@ export class TelegramAdapter {
     const caption=options.caption?.text ? {caption:options.caption.text,caption_entities:options.caption.entities} : undefined;
     const media=files.map((_file,index)=>({type:"photo",media:`attach://photo${first+index}`,...(index===0 ? caption : {})}));
     if (!single) form.set("media",JSON.stringify(media));
-    else if (caption) {form.set("caption",caption.caption);form.set("caption_entities",JSON.stringify(caption.caption_entities));}
+    else if (caption) {
+      // FormData expands a text field's line breaks to CRLF before Telegram applies
+      // the UTF-16 offsets. Album captions are inside JSON and keep their original offsets.
+      const wireOffset = (index: number) => caption.caption.slice(0, index).replace(/\r\n?|\n/g, "\r\n").length;
+      const entities = caption.caption_entities.map(entity => {
+        const offset = wireOffset(entity.offset);
+        return { ...entity, offset, length: wireOffset(entity.offset + entity.length) - offset };
+      });
+      form.set("caption", caption.caption);
+      form.set("caption_entities", JSON.stringify(entities));
+    }
     for (const [index,file] of files.entries()) {
       const stored=this.messages.files.get(file.id);
       if (!stored || stored.conversationId!==file.conversationId) throw new Error("Файл ответа не найден");

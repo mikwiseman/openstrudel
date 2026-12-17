@@ -716,13 +716,22 @@ describe("one shared News feed", () => {
       enable(d);
       const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
       vi.mocked(fetch).mockResolvedValueOnce(new Response(png, { headers: { "content-type": "image/png" } }));
-      await d.publish({ title: "A source photo", image: "https://example.org/figure.png", summary: "Evidence. ".repeat(96) });
+      await d.publish({ title: "A source photo 🗞", image: "https://example.org/figure.png", summary: "Evidence. ".repeat(96), view: "First check the footnotes." });
       expect(d.calls.map(c => c.method)).toEqual(["sendPhoto"]);
       const body = d.calls[0]!.body;
       expect(body.disable_notification).toBe("true");
       expect(body.caption.length).toBeLessThanOrEqual(1024);
       expect(body.caption).toMatch(/\n\nSent by an AI assistant\.$/);
-      expect(JSON.parse(body.caption_entities)).toContainEqual({ type: "italic", offset: body.caption.length - 24, length: 24 });
+      // Inspect the encoded multipart field, since reading FormData.get() hides CRLF expansion.
+      const form = vi.mocked(fetch).mock.calls.find(([url]) => String(url).endsWith("/sendPhoto"))![1]!.body!;
+      const wire = await new Request("https://example.org", { method: "POST", body: form }).text();
+      const caption = wire.split('name="caption"\r\n\r\n')[1]!.split("\r\n--")[0]!;
+      expect(caption.replaceAll("\r\n", "\n")).toBe(body.caption);
+      const entities = JSON.parse(body.caption_entities) as Array<{ type: string; offset: number; length: number }>;
+      expect(entities.map(e => [e.type, caption.slice(e.offset, e.offset + e.length)])).toEqual([
+        ["bold", "A source photo 🗞"], ["bold", "Take:"], ["text_link", "анонс"],
+        ["text_link", "The Example Times"], ["italic", "Sent by an AI assistant."],
+      ]);
       vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 404 }));
       await d.publish({ title: "A missing photo", storyId: "missing-photo", image: "https://example.org/missing.png",
         sources: [{ ...story().sources[0]!, url: "https://example.org/missing" }] });
