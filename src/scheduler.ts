@@ -14,7 +14,7 @@ import { dailyMetricsCard } from "./daily-metrics-card.js";
 import { readStatistics } from "./statistics.js";
 import { homeName, statisticsCard } from "./statistics-card.js";
 import { accessOwners } from "./telegram-tools.js";
-import { newsStamp } from "./news.js";
+import { newsStamp, sharedNewsChat } from "./news.js";
 import { isNewsDesk, newsBudgetToday, onlyStoryDelivery } from "./news-telegram.js";
 import { resolveModelSelection } from "./model-settings.js";
 import { AttentionTriageStore } from "./triage.js";
@@ -328,11 +328,21 @@ export class Scheduler {
       const own = previous && (this.store.db.prepare("SELECT MAX(scheduled_for) AS at FROM schedule_runs WHERE schedule_id=? AND status IN ('completed','quiet') AND id<>?")
         .get(schedule.id, runId) as { at: string | null }).at;
       const since = previous ? `Previous successful run in this chat: ${previous}\n${own === previous ? "" : `Previous successful run of this request: ${own ?? "none"}\n`}` : "";
-      const newsBudget = isNewsDesk(this.store, schedule.conversationId) ? (() => {
+      const shared = sharedNewsChat(this.store, schedule.conversationId);
+      let newsBudget = "";
+      if (isNewsDesk(this.store, schedule.conversationId)) {
         const b = newsBudgetToday(this.store, schedule.conversationId, destination);
-        return `News budget today (${b.date}, ${b.zone}): Telegram ${b.telegramSent}/${b.telegramCap} sent (${b.telegramRemaining} remaining; hard daily cap ${b.telegramCap}) · App ${b.appPublished}/~${b.appTarget} stories published today.\n`;
-      })() : "";
-      const deliveryInstructions = onlyStoryDelivery(this.store, schedule.conversationId)
+        if (shared && (destination !== shared || !b.telegramRemaining)) {
+          this.store.db.prepare("UPDATE schedule_runs SET status='skipped' WHERE id=?").run(runId);
+          return;
+        }
+        newsBudget = shared
+          ? `Shared News today (${b.date}, ${b.zone}): ${b.telegramSent} published to Telegram and the app, ${b.telegramRemaining} slots left, hard cap ${b.telegramCap}.\n`
+          : `News budget today (${b.date}, ${b.zone}): Telegram ${b.telegramSent}/${b.telegramCap} sent (${b.telegramRemaining} remaining; hard daily cap ${b.telegramCap}) · App ${b.appPublished}/~${b.appTarget} stories published today.\n`;
+      }
+      const deliveryInstructions = shared
+        ? "Use publish_story with card for silent stories, alert only for urgent news. No app-only stories, editions or separate sends. Finish with NO_REPLY."
+        : onlyStoryDelivery(this.store, schedule.conversationId)
         ? "Use publish_story for news. The application enforces " + this.store.getSetting("news.telegramMode") + ". Never send separately. Finish with NO_REPLY."
         : destination
         ? assertPrivateSources

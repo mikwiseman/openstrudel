@@ -8,7 +8,7 @@ import { ownerTurn, managementTurn, assertManagement, reachableChats, telegramTo
 import { cardKinds, correspondenceActions } from "./cards.js";
 import { assertManagedEmployee, homeManagementTools } from "./home-management.js";
 import { MAX_SPEECH_TEXT, generateSpeech, isSpeechFile, speechSettings, transcribeRecording } from "./speech.js";
-import { deskConversation, editionTool, newsChat, publishEdition, publishStory, readNews, storyTool } from "./news.js";
+import { deskConversation, editionTool, newsChat, publishEdition, publishStory, readNews, sharedNewsChat, storyTool } from "./news.js";
 import { deliverEdition, deliverStory, onlyStoryDelivery } from "./news-telegram.js";
 import { contextSummary } from "./message-context.js";
 import { documentSigningTools } from "./document-signing.js";
@@ -86,8 +86,9 @@ export function employeeTools(store: Store, engine: CodexEngine, interactions: I
     tool("pause_schedule", "Pause a schedule belonging to this chat when the user asks to stop or remove it. The owner or a designated Home administrator can pause any schedule from list_schedules with scope \"home\".", schema({ id:text })),
   );
   // An employee's own reader in the app; the main assistant has no news desk.
-  if (context.profile) definitions.push(storyTool, editionTool,
-    tool("read_news", "Read THIS conversation's reader. Without storyId: one line per story published or updated here in the last 72 hours, most recently changed first: storyId | event time in UTC (a date alone when only the date is known, or undated) | title | section | Telegram <UTC time> when the application first posted it to your desk's Telegram chat, or not in Telegram | first source URL | the readers' reactions to its post, when there are any (emoji and name: what they liked and what missed). A last line counts older stories that did not fit. With storyId: that story's latest full version at any age, with all sources; updatedAt is publication in the app, not the event time. Use to avoid duplicates and curate the morning edition, including important stories already in the radar. Use publish_edition with the selected story IDs in importance order to publish the complete selection. desk: a colleague's name (News, Startups) reads THAT employee's reader the same way, read-only, to build on what it published; an unknown name answers with the desks you may read. Null or omitted: your own. query: words to find in the stories of the last year, newest first, in place of the last 72 hours.", schema({ storyId: { type: ["string", "null"] }, desk: { type: ["string", "null"] }, query: { type: ["string", "null"] } }, [])));
+  const shared = sharedNewsChat(store, context.conversationId);
+  if (context.profile) definitions.push(storyTool, ...(shared ? [] : [editionTool]),
+    tool("read_news", "Read THIS conversation's reader. Without storyId: one line per story published or updated here in the last 72 hours, most recently changed first: storyId | event time in UTC (a date alone when only the date is known, or undated) | title | section | Telegram <UTC time> when the application first posted it to your desk's Telegram chat, or not in Telegram | first source URL | the readers' reactions to its post, when there are any (emoji and name: what they liked and what missed). A last line counts older stories that did not fit. With storyId: that story's latest full version at any age, with all sources; updatedAt is publication in the app, not the event time. Use to avoid duplicates. Only curate an edition if publish_edition is available. desk: a colleague's name (News, Startups) reads THAT employee's reader the same way, read-only, to build on what it published; an unknown name answers with the desks you may read. Null or omitted: your own. query: words to find in the stories of the last year, newest first, in place of the last 72 hours.", schema({ storyId: { type: ["string", "null"] }, desk: { type: ["string", "null"] }, query: { type: ["string", "null"] } }, [])));
   // The main assistant has no reader of its own. In the owner's private chat it reads a desk by name, so a question
   // about the news is answered from stories a desk has already checked.
   else if (privateSourceAudience(store, context)) definitions.push(
@@ -174,13 +175,14 @@ export function employeeTools(store: Store, engine: CodexEngine, interactions: I
     // The reader is the owner's: schedules, the owner's pipelines and his own requests publish there, a group member's mention does not.
     if (name === "publish_story" || name === "publish_edition") {
       if (!context.scheduled && !ownerTurn(store, context)) throw new Error("Новости в приложение News публикует по расписанию или по просьбе владельца.");
-      // Stored first, then sent: what the reader has in the app never waits for Telegram, and the result says what went out.
+      // Store the draft before dispatch. Shared readers only see confirmed deliveries.
       if (name === "publish_edition") {
         const edition = publishEdition(store, context.conversationId, args);
         return { ...edition, telegram: await deliverEdition(newsDesk(), context.profile!.name) };
       }
       const published = publishStory(store, context.conversationId, args, context.files, context.scope);
-      return { ...published, telegram: await deliverStory(newsDesk(), published.messageId) };
+      const receipt = await deliverStory(newsDesk(), published.messageId);
+      return { ...published, published: !shared || receipt?.sent === true, telegram: receipt };
     }
     if (name === "attach_file") {
       const file=context.files!.output(context.conversationId,context.scope!,String(args.path ?? ""));

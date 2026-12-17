@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { HomeError } from "./home.js";
 import type { Store } from "./store.js";
-import type { Message, MessageInput, MessageResult, NewsStory } from "./types.js";
+import type { MessageInput, MessageResult } from "./types.js";
+import { storyVersions, type StoryMessage } from "./news.js";
 
 /** Drafts of posts for the owner's own channel, written from stories of a desk's reader. The desk's employee writes each one on a
  * turn of its own in the desk's chat, so the draft is made by the model, the account and the instructions the owner chose for that
@@ -34,13 +35,6 @@ const found = (store: Store, conversationId: string, id: string): Row => {
   return row;
 };
 
-type StoryMessage = Message & { story: NewsStory };
-/** Every version of a story in this chat, oldest first, at any age. */
-function versions(store: Store, conversationId: string, storyId: string): StoryMessage[] {
-  const rows = store.db.prepare("SELECT id FROM messages WHERE conversation_id=? AND story_id=? AND story_json IS NOT NULL AND hidden=0 ORDER BY created_at, rowid").all(conversationId, storyId) as Array<{ id: string }>;
-  return rows.flatMap(row => { const message = store.getMessage(conversationId, row.id); return message?.story ? [message as StoryMessage] : []; });
-}
-
 /** The desk's answer as the post and, after a last line that is exactly ---, what the owner should know about it. */
 function split(answer: string): { text: string; note: string | null } {
   const lines = answer.trim().split("\n"), rule = lines.map(line => line.trim()).lastIndexOf("---");
@@ -63,7 +57,7 @@ function settle(store: Store, row: Row): NewsPost {
     }
   }
   const storyIds = JSON.parse(row.story_ids) as string[];
-  return { id: row.id, storyIds, titles: storyIds.flatMap(id => versions(store, row.conversation_id, id).at(-1)?.story.title ?? []), channel: row.channel,
+  return { id: row.id, storyIds, titles: storyIds.flatMap(id => storyVersions(store, row.conversation_id, id).at(-1)?.story.title ?? []), channel: row.channel,
     text, note, status, error, createdAt: row.created_at, updatedAt, usedAt: row.used_at };
 }
 
@@ -118,7 +112,7 @@ export async function requestPost(store: Store, submit: Submit, conversationId: 
   const instruction = words(body.instruction, "что изменить", 600), typed = words(body.text, "текст поста", POST_CHARACTERS);
   const existing = body.id == null ? null : found(store, conversationId, String(body.id)), source = body.from == null ? null : found(store, conversationId, String(body.from));
   const stories = (ids as string[]).map(id => {
-    const all = versions(store, conversationId, id);
+    const all = storyVersions(store, conversationId, id);
     if (!all.length) throw new HomeError(`История ${id} не найдена в этом чате. Обновите выпуск.`);
     return all;
   });

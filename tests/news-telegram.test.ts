@@ -622,3 +622,131 @@ describe("daily Telegram cap, digest disable, and compact app feed", () => {
     } finally { await d.close(); }
   });
 });
+
+describe("one shared News feed", () => {
+  const enable = (d: ReturnType<typeof desk>) => {
+    d.store.setSetting("news.sharedChat." + d.conversation.id, "-100");
+    d.store.setSetting("news.telegramDailyCap", "14");
+  };
+
+  it("switches existing readers to actual deliveries, preserving history and the delivered version", async () => {
+    const d = desk();
+    try {
+      d.store.setSetting("news.telegramMode", "alerts_only");
+      const old = await d.publish({ telegram: null, storyId: "app-only" });
+      await d.publish({ storyId: "pick", telegram: "card" });
+      const sent = await d.publish({ telegram: "alert" });
+      await d.publish({ telegram: "alert", title: "Unsent edit", change: "App only" });
+      const stamp = newsStamp(d.store, d.conversation.id);
+      enable(d);
+      expect(newsStamp(d.store, d.conversation.id)).not.toBe(stamp);
+      expect(newsFeed(d.store, d.conversation.id).messages.map(m => m.id)).toEqual([sent.messageId]);
+      expect(await d.tools().call("read_news", {})).not.toMatch(/app-only|pick|Unsent edit|not in Telegram/);
+      await expect(d.tools().call("read_news", { storyId: "pick" })).rejects.toThrow();
+      expect(d.store.getMessage(d.conversation.id, old.messageId)?.story).toBeDefined();
+      expect(d.calls).toHaveLength(1);
+    } finally { await d.close(); }
+  });
+
+  it("matches restored Telegram history by timestamp when rows were imported out of order", async () => {
+    const d = desk();
+    try {
+      const first = await d.publish();
+      d.store.db.prepare("UPDATE messages SET rowid=rowid+1000,created_at=? WHERE id=?").run("2026-11-10T08:59:59.994Z", first.messageId);
+      enable(d);
+      expect(newsFeed(d.store, d.conversation.id).messages.map(m => m.id)).toEqual([first.messageId]);
+    } finally { await d.close(); }
+  });
+
+  it("keeps the sent version when two editors share a story ID while loading images", async () => {
+    const d = desk();
+    try {
+      enable(d);
+      const images = ["a", "b"].map(name => ({ url: "https://example.org/" + name + ".png" }));
+      const results = await Promise.all([d.publish({ title: "First", images }), d.publish({ title: "Second", images })]);
+      const sent = results.filter(r => r.telegram?.sent);
+      expect(sent).toHaveLength(1);
+      expect(newsFeed(d.store, d.conversation.id).messages.map(m => m.id)).toEqual([sent[0]!.messageId]);
+    } finally { await d.close(); }
+  });
+
+  it("publishes silent cards and corrections only after confirmation and invalidates the reader on receipt", async () => {
+    const d = desk();
+    try {
+      enable(d);
+      d.store.setSetting("news.telegramMode", "alerts_only");
+      expect(d.tools().definitions.map(t => t.name)).not.toContain("publish_edition");
+      expect(d.tools().definitions.map(t => t.name)).not.toContain("send_telegram_message");
+      await expect(d.publish({ telegram: null })).rejects.toThrow(/card/);
+      const pending = d.publish({ title: "A new voice model", summary: "It runs offline." });
+      const reader = () => newsFeed(d.store, d.conversation.id, 14, { compact: true });
+      const before = reader();
+      expect(before.messages).toEqual([]);
+      const first = await pending;
+      expect(first.telegram).toMatchObject({ sent: true, kind: "card" });
+      expect(reader().stamp).not.toBe(before.stamp);
+      expect(d.calls[0]!.body.disable_notification).toBe(true);
+      const text = d.calls[0]!.body.text;
+      expect(text).toMatch(/\n\nSent by an AI assistant\.$/);
+      expect(d.calls[0]!.body.entities).toContainEqual({ type: "italic", offset: text.length - 24, length: 24 });
+      const correction = await d.publish({ change: "A correction", status: "Correction" });
+      expect(correction.telegram).toMatchObject({ sent: true, kind: "update" });
+      d.refusing.add("sendMessage");
+      expect((await d.publish({ change: "Unconfirmed" })).telegram).toMatchObject({ sent: false });
+      expect(reader().messages.map(m => m.id)).toEqual([first.messageId, correction.messageId]);
+      expect(await d.tools().call("read_news", { storyId: story().storyId })).toMatchObject({ messageId: correction.messageId });
+    } finally { await d.close(); }
+  });
+
+  it("shows the Telegram post once on the employee timeline, without the structured app copy", async () => {
+    const d = desk();
+    try {
+      enable(d);
+      const sent = await d.publish();
+      await d.publish({ storyId: "duplicate" });
+      const timeline = d.store.employeeMessagePage(d.profile.id, new URLSearchParams()).messages;
+      expect(timeline).toHaveLength(1);
+      expect(timeline[0]?.id).not.toBe(sent.messageId);
+    } finally { await d.close(); }
+  });
+
+  it("keeps fourteen slots in Moscow, limits sound, and stops if the destination changes", async () => {
+    const d = desk();
+    try {
+      enable(d);
+      d.store.setSetting("news.telegramMode", "alerts_only");
+      const post = (n: number) => d.publish({ storyId: "release-" + n, telegram: n < 4 ? "alert" : "card",
+        sources: [{ title: "Release", url: "https://example.org/" + n, role: "Primary", publishedAt: null }] });
+      for (let i = 0; i < 15; i++) await post(i);
+      expect(d.calls).toHaveLength(14);
+      expect(d.calls.filter(c => !c.body.disable_notification)).toHaveLength(2);
+      expect(newsFeed(d.store, d.conversation.id).messages).toHaveLength(14);
+      vi.setSystemTime(new Date("2026-11-10T21:05:00Z"));
+      expect(newsBudgetToday(d.store, d.conversation.id, "-100").telegramRemaining).toBe(14);
+      d.store.setSetting("news.sharedChat." + d.conversation.id, "-200");
+      expect((await post(16)).telegram).toMatchObject({ sent: false });
+      expect(newsFeed(d.store, d.conversation.id).messages).toHaveLength(0);
+      expect(d.calls).toHaveLength(14);
+    } finally { await d.close(); }
+  });
+
+  it("never fills the app with overflow, duplicate sources, failed or uncertain deliveries", async () => {
+    const d = desk();
+    try {
+      enable(d);
+      d.store.setSetting("news.telegramDailyCap", "4");
+      const post = (id: string, source = id) => d.publish({ storyId: id,
+        sources: [{ title: "Release", url: "https://example.org/" + source, role: "Primary", publishedAt: null }] });
+      d.refusing.add("sendMessage");
+      expect(await post("refused")).toMatchObject({ published: false });
+      d.refusing.clear();
+      vi.mocked(fetch).mockRejectedValueOnce(new Error("Lost response"));
+      expect(await post("uncertain")).toMatchObject({ published: false });
+      const results = await Promise.all([post("one"), post("twin", "one"), post("two"), post("three"), post("overflow")]);
+      expect(results.filter(r => r.telegram?.sent)).toHaveLength(3);
+      expect(newsFeed(d.store, d.conversation.id).messages.map(m => m.story?.id)).toEqual(["one", "two", "three"]);
+      expect(newsBudgetToday(d.store, d.conversation.id, "-100")).toMatchObject({ telegramSent: 3, telegramRemaining: 0, appPublished: 3, appTarget: 4 });
+      expect(await d.tools().call("read_news", { query: "приложение" })).not.toContain("not in Telegram");
+    } finally { await d.close(); }
+  });
+});
