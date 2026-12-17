@@ -710,6 +710,28 @@ describe("one shared News feed", () => {
     } finally { await d.close(); }
   });
 
+  it("uses a standard photo or text for a single remote image so the archive can read the signed story", async () => {
+    const d = desk();
+    try {
+      enable(d);
+      const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+      vi.mocked(fetch).mockResolvedValueOnce(new Response(png, { headers: { "content-type": "image/png" } }));
+      await d.publish({ title: "A source photo", image: "https://example.org/figure.png", summary: "Evidence. ".repeat(96) });
+      expect(d.calls.map(c => c.method)).toEqual(["sendPhoto"]);
+      const body = d.calls[0]!.body;
+      expect(body.disable_notification).toBe("true");
+      expect(body.caption.length).toBeLessThanOrEqual(1024);
+      expect(body.caption).toMatch(/\n\nSent by an AI assistant\.$/);
+      expect(JSON.parse(body.caption_entities)).toContainEqual({ type: "italic", offset: body.caption.length - 24, length: 24 });
+      vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 404 }));
+      await d.publish({ title: "A missing photo", storyId: "missing-photo", image: "https://example.org/missing.png",
+        sources: [{ ...story().sources[0]!, url: "https://example.org/missing" }] });
+      expect(d.calls.map(c => c.method)).toEqual(["sendPhoto", "sendMessage"]);
+      expect(d.calls[1]!.body.text).toMatch(/\n\nSent by an AI assistant\.$/);
+      expect(newsFeed(d.store, d.conversation.id).messages).toHaveLength(2);
+    } finally { await d.close(); }
+  });
+
   it("keeps fourteen slots in Moscow, limits sound, and stops if the destination changes", async () => {
     const d = desk();
     try {

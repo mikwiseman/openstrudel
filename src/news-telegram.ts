@@ -104,14 +104,14 @@ export function fitAlbumCaption(story: NewsStory, zone: string | null, signature
 }
 
 /** The same post with the story's remote HTTPS picture on top, as a rich message. */
-export function pictureCard(story: NewsStory, zone: string | null, attribution = ""): string | null {
+export function pictureCard(story: NewsStory, zone: string | null): string | null {
   const remote = storyVisuals(story).find(u => u.startsWith("https://"));
   if (!remote) return null;
   const day = eventDay(story, zone);
   const tag = story.view ? (russian(story.title) || russian(story.view) ? "Взгляд" : "Take") : "";
   return [`<img src="${attribute(remote)}"/>`, `<p><b>${html(oneLine(story.title))}</b></p>`,
     ...paragraphs(story.summary).map(paragraph => `<p>${html(paragraph)}</p>`), story.view ? `<p>→ <b>${tag}:</b> ${html(oneLine(story.view))}</p>` : "",
-    `<p>${[...links(story).map(source => `<a href="${attribute(source.url)}">${html(label(source))}</a>`), ...day ? [html(day)] : []].join(" · ")}</p>`, attribution ? `<p><i>${attribution}</i></p>` : ""].join("");
+    `<p>${[...links(story).map(source => `<a href="${attribute(source.url)}">${html(label(source))}</a>`), ...day ? [html(day)] : []].join(" · ")}</p>`].join("");
 }
 
 /** A development, sent as a reply under the story's first post: the reply already shows the story, so this says what kind of news it is and what changed. */
@@ -352,7 +352,9 @@ export async function deliverStory(desk: NewsDesk, messageId: string, now?: Date
       let decision = firstPost(desk, chatId, story, messageId, now ?? new Date());
       if (decision.sent === false) return decision;
       const visuals = storyVisuals(story);
-      const needsUpload = visuals.length >= 2 || visuals.some(u => u.startsWith(HOME_FILE_PREFIX));
+      // Telegram accepts rich messages that the reader's archive cannot display.
+      // Shared desks use ordinary photos with caption entities, or text if the image is unavailable.
+      const needsUpload = shared ? visuals.length > 0 : visuals.length >= 2 || visuals.some(u => u.startsWith(HOME_FILE_PREFIX));
       const photos = needsUpload ? await resolveStoryPhotos(desk, visuals) : [];
       if (needsUpload) {
         const current = destination(desk);
@@ -364,7 +366,7 @@ export async function deliverStory(desk: NewsDesk, messageId: string, now?: Date
         if (decision.sent === false) return decision;
       }
       const { alert, zone } = decision;
-      const rich = photos.length ? undefined : pictureCard(story, zone, attribution);
+      const rich = shared || photos.length ? undefined : pictureCard(story, zone);
       return outcome(await desk.telegram!.sendToChat({ chatId, externalId, silent: !alert, files: photos,
         text: photos.length ? fitAlbumCaption(story, zone, signature) : storyCard(story, zone) + signature,
         ...photos.length ? { album: photos.length >= 2, photo: photos.length === 1 } : rich ? { rich } : {} }), alert ? "alert" : "card");
