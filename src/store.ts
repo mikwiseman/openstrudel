@@ -9,6 +9,12 @@ import { protectScopedTelegramTransport } from "./authorization.js";
 
 type Row = Record<string, unknown>;
 
+// A shared desk already has the Telegram post on its employee timeline. Its structured
+// story row supplies the News reader, never a second chat entry or an unsent preview.
+const employeeCopy = `(m.story_json IS NULL OR NOT EXISTS (
+  SELECT 1 FROM settings WHERE key='news.sharedChat.' || m.conversation_id AND value<>''
+))`;
+
 /**
  * OpenStrudel owns only the small amount of product state needed to join
  * channels to Codex threads. Codex owns the model history and tool state.
@@ -507,7 +513,7 @@ export class Store {
     const before = query.get("before"), after = query.get("after");
     if (before && after) throw new Error("Выберите одно направление истории");
     const scope = "FROM messages m JOIN conversations c ON c.id=m.conversation_id WHERE c.profile_id IS ?";
-    const visible = `m.hidden=0 AND m.context_only=0 AND NOT EXISTS (
+    const visible = `m.hidden=0 AND m.context_only=0 AND ${employeeCopy} AND NOT EXISTS (
       SELECT 1 FROM messages reply WHERE reply.reply_to_id=m.id AND reply.hidden=1 AND TRIM(reply.text, char(32,9,10,13))='NO_REPLY'
     )`;
     // A pending request may disappear after NO_REPLY. Its cursor must still advance.
@@ -626,7 +632,7 @@ export class Store {
       WHERE c.profile_id=p.id AND m.story_id IS NOT NULL AND m.hidden=0
     ) AS news FROM employee_profiles p LEFT JOIN messages m ON m.rowid=(
       SELECT m.rowid FROM messages m JOIN conversations c ON c.id=m.conversation_id
-      WHERE c.profile_id=p.id AND m.direction='outbound' AND m.kind='text' AND m.hidden=0
+      WHERE c.profile_id=p.id AND m.direction='outbound' AND m.kind='text' AND m.hidden=0 AND ${employeeCopy}
       ORDER BY m.created_at DESC,m.rowid DESC LIMIT 1
     ) ORDER BY p.name ASC`).all() as Row[];
     // An employee with stories is a reader the app lists under its feeds, before anyone opens it.
@@ -656,7 +662,7 @@ export class Store {
     // The same message listProfiles previews: the employee's latest answer in any of its chats.
     const pictures = new Map((this.db.prepare(`SELECT p.id AS profile, (
         SELECT m.attachments_json FROM messages m JOIN conversations c ON c.id=m.conversation_id
-        WHERE c.profile_id=p.id AND m.direction='outbound' AND m.kind='text' AND m.hidden=0
+        WHERE c.profile_id=p.id AND m.direction='outbound' AND m.kind='text' AND m.hidden=0 AND ${employeeCopy}
         ORDER BY m.created_at DESC,m.rowid DESC LIMIT 1
       ) AS files FROM employee_profiles p`).all() as Row[]).map(row =>
       [String(row.profile), (JSON.parse(String(row.files ?? "[]")) as Attachment[]).find(file => file.mimeType.startsWith("image/")) ?? null] as const));

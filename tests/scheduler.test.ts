@@ -660,6 +660,24 @@ describe("a failed edition says so in the chat it was meant for", () => {
     expect(sent).toEqual([]);
   });
 
+  it("skips shared news when the cap is full and suppresses a separate answer even on the first run", async () => {
+    const calls: string[] = [];
+    const { scheduler, sent, team, run, store } = failing(name => { calls.push(name); return "Separate digest"; });
+    store.setSetting("news.sharedChat." + team.id, "-100");
+    store.setSetting("news.telegramDailyCap", "0");
+    scheduler.save({ conversationId: team.id, name: "Wai News", prompt: "Radar", cron: "5 * * * *", timezone: "Europe/Moscow", delivery: "telegram", telegramChatId: "-100" }, saved);
+    await run("2026-09-27T06:05:01Z");
+    expect(calls).toEqual([]);
+    expect(scheduler.runs(team.id)[0]?.status).toBe("skipped");
+    store.setSetting("news.telegramDailyCap", "14");
+    await run("2026-09-27T07:05:01Z");
+    expect(calls).toEqual(["Wai News"]);
+    expect(sent).toEqual([]);
+    const input = store.findMessageByExternal("api", "schedule:" + scheduler.runs(team.id)[0]!.id);
+    expect(input?.text).toContain("14 slots left");
+    expect(input?.text).not.toContain("App 0/~");
+  });
+
   it("keeps routine schedule answers out of an alerts-only reader group", async () => {
     const { publishStory } = await import("../src/news.js");
     const { scheduler, sent, owner, run, store, team } = failing(() => "Routine news roundup");

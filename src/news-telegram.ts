@@ -5,7 +5,7 @@ import type { TelegramAdapter } from "./telegram.js";
 import { telegramText } from "./telegram-format.js";
 import type { NewsStory } from "./types.js";
 import { ownerTimezone } from "./timezone.js";
-import { latestStories, page, savedEdition, storyPost, telegramTimes, type EditionSelection } from "./news.js";
+import { latestStories, page, savedEdition, sharedNewsChat, storyPost, telegramTimes, type EditionSelection } from "./news.js";
 import { requestPost, type NewsPost, type Submit } from "./news-posts.js";
 
 /** The desk's Telegram posts. The application writes each one from the stored story and sends it once, so the reader sees one shape
@@ -81,11 +81,11 @@ export function storyVisuals(story: NewsStory): string[] {
 }
 
 /** Ensures a Telegram photo/album caption fits the 1,024-char rendered text cap while keeping headline, takeaway, and sources intact. */
-export function fitAlbumCaption(story: NewsStory, zone: string | null): string {
-  const full = storyCard(story, zone);
+export function fitAlbumCaption(story: NewsStory, zone: string | null, signature = ""): string {
+  const full = storyCard(story, zone) + signature;
   const fits = (md: string) => { const c = telegramText(md); return c.length === 1 && c[0]!.text.length <= CAPTION_MAX; };
   if (fits(full)) return full;
-  const head = `**${plain(oneLine(story.title))}**`, tail = footer(story, zone);
+  const head = `**${plain(oneLine(story.title))}**`, tail = footer(story, zone) + signature;
   const view = takeLine(story);
   const compose = (summary: string, includeView: boolean) => [head, ...paragraphs(summary).map(plain), includeView ? view : null, tail].filter(Boolean).join("\n\n");
   for (const includeView of [true, false]) {
@@ -104,14 +104,14 @@ export function fitAlbumCaption(story: NewsStory, zone: string | null): string {
 }
 
 /** The same post with the story's remote HTTPS picture on top, as a rich message. */
-export function pictureCard(story: NewsStory, zone: string | null): string | null {
+export function pictureCard(story: NewsStory, zone: string | null, attribution = ""): string | null {
   const remote = storyVisuals(story).find(u => u.startsWith("https://"));
   if (!remote) return null;
   const day = eventDay(story, zone);
   const tag = story.view ? (russian(story.title) || russian(story.view) ? "Взгляд" : "Take") : "";
   return [`<img src="${attribute(remote)}"/>`, `<p><b>${html(oneLine(story.title))}</b></p>`,
     ...paragraphs(story.summary).map(paragraph => `<p>${html(paragraph)}</p>`), story.view ? `<p>→ <b>${tag}:</b> ${html(oneLine(story.view))}</p>` : "",
-    `<p>${[...links(story).map(source => `<a href="${attribute(source.url)}">${html(label(source))}</a>`), ...day ? [html(day)] : []].join(" · ")}</p>`].join("");
+    `<p>${[...links(story).map(source => `<a href="${attribute(source.url)}">${html(label(source))}</a>`), ...day ? [html(day)] : []].join(" · ")}</p>`, attribution ? `<p><i>${attribution}</i></p>` : ""].join("");
 }
 
 /** A development, sent as a reply under the story's first post: the reply already shows the story, so this says what kind of news it is and what changed. */
@@ -200,6 +200,8 @@ export type NewsDelivery = { sent: true; kind: "alert" | "card" | "update" | "ed
 
 /** The desk's chat when Telegram can take a post now; otherwise why not, in words the editor can act on. */
 function destination(desk: NewsDesk): { chatId: string } | { reason: string } {
+  const shared = sharedNewsChat(desk.store, desk.conversationId);
+  if (shared && shared !== desk.chatId) return { reason: "This is not the shared News destination. Nothing published." };
   if (!desk.chatId) return { reason: "This desk has no Telegram chat: its schedules deliver to the app." };
   if (!desk.telegram?.enabled()) return { reason: "Telegram is not connected on this Home." };
   if (desk.store.getSetting("telegram.paused." + desk.chatId) === "true") return { reason: "The owner paused this Telegram chat." };
@@ -214,21 +216,22 @@ const outcome = (receipt: Receipt, kind: "alert" | "card" | "update" | "edition"
 
 /** An established desk publishes through publish_story. Its scheduled reply and generic send tool must not duplicate it. */
 export function isNewsDesk(store: Store, conversationId: string): boolean {
-  return !!store.db.prepare("SELECT 1 FROM messages WHERE conversation_id=? AND story_id IS NOT NULL AND hidden=0 LIMIT 1").get(conversationId);
+  return !!sharedNewsChat(store, conversationId) || !!store.db.prepare("SELECT 1 FROM messages WHERE conversation_id=? AND story_id IS NOT NULL AND hidden=0 LIMIT 1").get(conversationId);
 }
 
 export function onlyStoryDelivery(store: Store, conversationId: string): boolean {
   const mode = store.getSetting("news.telegramMode");
-  return (mode === "alerts_only" || mode === "app_only") && isNewsDesk(store, conversationId);
+  return !!sharedNewsChat(store, conversationId) || (mode === "alerts_only" || mode === "app_only") && isNewsDesk(store, conversationId);
 }
 
 /** Hard daily ceiling on stories delivered to the desk's Telegram chat (configurable via news.telegramDailyCap, default 28). */
-export function dailyTelegramCap(store: Store): number {
+export function dailyTelegramCap(store: Store, conversationId?: string): number {
   const raw = store.getSetting("news.telegramDailyCap");
   const parsed = raw?.trim() ? Number(raw) : NaN;
-  const cap = Number.isInteger(parsed) && parsed >= 0 ? parsed : TELEGRAM_DAILY_CAP_DEFAULT;
+  const shared = conversationId && sharedNewsChat(store, conversationId);
+  const cap = Number.isInteger(parsed) && parsed >= 0 ? parsed : shared ? 14 : TELEGRAM_DAILY_CAP_DEFAULT;
   const mode = store.getSetting("news.telegramMode");
-  return mode === "app_only" ? 0 : mode === "alerts_only" ? Math.min(cap, 3) : cap;
+  return mode === "app_only" ? 0 : !shared && mode === "alerts_only" ? Math.min(cap, 3) : cap;
 }
 
 /** sendToChat records a running message before its first await. Reserve that slot until
@@ -263,8 +266,14 @@ function storyUsage(store: Store, conversationId: string, chatId: string | null,
 export function newsBudgetToday(store: Store, conversationId: string, chatId: string | null, now = new Date()) {
   const zone = ownerTimezone(store);
   const today = localDate(now, zone);
-  const cap = dailyTelegramCap(store);
-  const usage = storyUsage(store, conversationId, chatId, now, zone);
+  const cap = dailyTelegramCap(store, conversationId);
+  const shared = sharedNewsChat(store, conversationId);
+  const usage = storyUsage(store, conversationId, shared ?? chatId, now, zone);
+  const budget = {
+    date: today, zone: zone ?? "UTC", telegramSent: usage.confirmed, telegramCap: cap,
+    telegramRemaining: Math.max(0, cap - usage.today.size),
+  };
+  if (shared) return { ...budget, appPublished: usage.confirmed, appTarget: cap };
   const since = new Date(now.getTime() - 48 * 3_600_000).toISOString();
   const rows = store.db.prepare(
     "SELECT story_id AS id, created_at AS at FROM messages WHERE conversation_id=? AND story_json IS NOT NULL AND hidden=0 AND created_at>=?",
@@ -274,11 +283,7 @@ export function newsBudgetToday(store: Store, conversationId: string, chatId: st
     if (localDate(new Date(row.at), zone) === today) appStories.add(row.id);
   }
   return {
-    date: today,
-    zone: zone ?? "UTC",
-    telegramSent: usage.confirmed,
-    telegramCap: cap,
-    telegramRemaining: Math.max(0, cap - usage.today.size),
+    ...budget,
     appPublished: appStories.size,
     appTarget: store.getSetting("news.telegramMode") === "alerts_only" ? 160 : APP_DAILY_TARGET_DEFAULT,
   };
@@ -306,12 +311,19 @@ function sameSource(desk: NewsDesk, posts: Map<string, string>, story: NewsStory
 /** Decide again after loading photos. No await separates the final check from the
  * Telegram adapter recording its outbound message, even for simultaneous tool calls. */
 function firstPost(desk: NewsDesk, chatId: string, story: NewsStory, messageId: string, now: Date) {
+  // Serialize the first post by story ID even when competing image downloads finish out of order.
+  if (sharedNewsChat(desk.store, desk.conversationId)) {
+    const latest = desk.store.db.prepare(`SELECT id FROM messages WHERE conversation_id=? AND story_id=?
+      AND story_json IS NOT NULL AND hidden=0 ORDER BY created_at DESC, rowid DESC LIMIT 1`).get(desk.conversationId, story.id);
+    if (latest?.id !== messageId) return { sent: false, reason: "A newer version of this story is already being prepared." } as const;
+  }
   const zone = ownerTimezone(desk.store);
   const usage = storyUsage(desk.store, desk.conversationId, chatId, now, zone);
   const same = sameSource(desk, usage.posts, story, now);
   if (same) return { sent: false, sameSourceAs: same, reason: `Story ${same} already used this primary source this week. Keep developments under that storyId.` } as const;
-  const cap = dailyTelegramCap(desk.store);
+  const cap = dailyTelegramCap(desk.store, desk.conversationId);
   if (usage.today.size >= cap) {
+    if (sharedNewsChat(desk.store, desk.conversationId)) return { sent: false, reason: `Daily cap (${cap}) reached. Stop publishing today.` } as const;
     const appOnly: NewsStory = { ...story, telegram: null };
     desk.store.db.prepare("UPDATE messages SET story_json=? WHERE id=? AND conversation_id=?").run(JSON.stringify(appOnly), messageId, desk.conversationId);
     return { sent: false, reason: `Daily Telegram cap (${usage.today.size}/${cap}) reached for today. Story saved to the OpenStrudel App only; publish remaining stories with telegram: null.` } as const;
@@ -319,20 +331,22 @@ function firstPost(desk: NewsDesk, chatId: string, story: NewsStory, messageId: 
   return { zone, alert: story.telegram === "alert" && loud(desk, usage.today, zone, now) };
 }
 
-/** Sends the published version of a story as the editor asked: its first post, or a reply under it for a development. Null when
- * the version stays in the app. Never throws for a refused or unreachable Telegram: the story is published either way. */
+/** Send once, or reply under the first post for a development. Shared readers follow confirmed deliveries. */
 export async function deliverStory(desk: NewsDesk, messageId: string, now?: Date): Promise<NewsDelivery | null> {
   const message = desk.store.getMessage(desk.conversationId, messageId), story = message?.story;
   if (!message || !story?.telegram) return null;
   const mode = desk.store.getSetting("news.telegramMode");
-  if (mode === "alerts_only" && story.telegram !== "alert") return { sent: false, reason: "Saved to the app. Only major alerts go to Telegram." };
+  const shared = sharedNewsChat(desk.store, desk.conversationId);
+  if (!shared && mode === "alerts_only" && story.telegram !== "alert") return { sent: false, reason: "Saved to the app. Only major alerts go to Telegram." };
   if (mode === "app_only") return { sent: false, reason: "News stays in OpenStrudel." };
   const target = destination(desk);
   if ("reason" in target) return { sent: false, reason: target.reason };
   const { chatId } = target;
+  const attribution = shared ? russian(story.title) ? "Отправлено AI-помощником." : "Sent by an AI assistant." : "";
+  const signature = attribution ? `\n\n*${attribution}*` : "";
   const externalId = storyPost(chatId, desk.conversationId, story.id);
   const first = desk.store.findMessageByExternal("telegram", externalId);
-  if (first && mode === "alerts_only") return { sent: false, already: first.createdAt, reason: "Updates stay with the original story in the app." };
+  if (!shared && first && mode === "alerts_only") return { sent: false, already: first.createdAt, reason: "Updates stay with the original story in the app." };
   try {
     if (!first) {
       let decision = firstPost(desk, chatId, story, messageId, now ?? new Date());
@@ -343,16 +357,16 @@ export async function deliverStory(desk: NewsDesk, messageId: string, now?: Date
       if (needsUpload) {
         const current = destination(desk);
         if ("reason" in current) return { sent: false, reason: current.reason };
-        if (current.chatId !== chatId || desk.store.getSetting("news.telegramMode") !== mode || desk.store.findMessageByExternal("telegram", externalId)) {
-          return { sent: false, reason: "The destination, policy or first post changed while loading photos. Saved to the app." };
+        if (current.chatId !== chatId || sharedNewsChat(desk.store, desk.conversationId) !== shared || desk.store.getSetting("news.telegramMode") !== mode || desk.store.findMessageByExternal("telegram", externalId)) {
+          return { sent: false, reason: "The destination, policy or first post changed while loading photos." };
         }
         decision = firstPost(desk, chatId, story, messageId, now ?? new Date());
         if (decision.sent === false) return decision;
       }
       const { alert, zone } = decision;
-      const rich = photos.length ? undefined : pictureCard(story, zone);
+      const rich = photos.length ? undefined : pictureCard(story, zone, attribution);
       return outcome(await desk.telegram!.sendToChat({ chatId, externalId, silent: !alert, files: photos,
-        text: photos.length ? fitAlbumCaption(story, zone) : storyCard(story, zone),
+        text: photos.length ? fitAlbumCaption(story, zone, signature) : storyCard(story, zone) + signature,
         ...photos.length ? { album: photos.length >= 2, photo: photos.length === 1 } : rich ? { rich } : {} }), alert ? "alert" : "card");
     }
     const zone = ownerTimezone(desk.store);
@@ -361,10 +375,10 @@ export async function deliverStory(desk: NewsDesk, messageId: string, now?: Date
     const card = parts.find(part => part.status === "delivered");
     if (first.status !== "completed" || !card) return { sent: false, reason: first.status === "running" || parts.some(part => ["pending", "sending", "unknown"].includes(part.status))
       ? "Telegram did not confirm this story's first post. Nothing more is sent under it; the owner is told to check the chat."
-      : "Telegram refused this story's post, so it is not in the chat. The edition can still carry the story." };
+      : "Telegram refused this story's post, so it is not in the chat. Do not send it again." };
     if (!story.change) return { sent: false, already: first.createdAt, reason: "This story is already in Telegram. Only a development, with change, is sent again, as a reply." };
     const version = String(message.externalId ?? "").split(":").at(-1)!;
-    return outcome(await desk.telegram!.sendToChat({ chatId, text: storyUpdate(story, zone), files: [], externalId: storyPost(chatId, desk.conversationId, story.id, version),
+    return outcome(await desk.telegram!.sendToChat({ chatId, text: storyUpdate(story, zone) + signature, files: [], externalId: storyPost(chatId, desk.conversationId, story.id, version),
       silent: true, replyTo: Number(card.id) }), "update");
   } catch (error) { return { sent: false, reason: error instanceof Error ? error.message : String(error) }; }
 }

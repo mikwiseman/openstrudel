@@ -36,7 +36,7 @@ COOLDOWN_MINUTES = int(os.environ.get("WAI_NEWS_COOLDOWN_MINUTES", "20"))
 DAILY_MAX_WAKES = int(os.environ.get("WAI_NEWS_DAILY_MAX_WAKES", "14"))
 LOOKBACK_MINUTES = int(os.environ.get("WAI_NEWS_LOOKBACK_MINUTES", "60"))
 TELEGRAM_CHAT_ID = os.environ.get("WAI_NEWS_TELEGRAM_CHAT_ID", "-5461206247")
-DEFAULT_TELEGRAM_DAILY_CAP = int(os.environ.get("WAI_NEWS_TELEGRAM_DAILY_CAP", "3"))
+DEFAULT_TELEGRAM_DAILY_CAP = int(os.environ.get("WAI_NEWS_TELEGRAM_DAILY_CAP", "14"))
 BULK_EMISSION_CAP = 6
 
 # High-value Tier-0 first-party labs, research blogs, startup launchpads, and top AI Telegram channels.
@@ -173,7 +173,7 @@ def read_home_guards(now: datetime) -> tuple[str | None, set[str]]:
                 return f"grok_pool_{pct:.1f}pct", set()
             break
 
-        # 3b. Hard daily Telegram cap check: once today’s alert limit is reached, let hourly sweeps handle App-only stories.
+        # 3b. Stop waking the shared desk when today’s Telegram allowance is exhausted.
         cap_row = db.execute("SELECT value FROM settings WHERE key='news.telegramDailyCap'").fetchone()
         daily_cap = DEFAULT_TELEGRAM_DAILY_CAP
         if cap_row and str(cap_row["value"]).isdigit():
@@ -198,12 +198,19 @@ def read_home_guards(now: datetime) -> tuple[str | None, set[str]]:
         if len(sent_today_ids) >= daily_cap:
             return f"telegram_daily_cap_{len(sent_today_ids)}of{daily_cap}", set()
 
-        # 4. Already-delivered Telegram story URLs in the last 72h (do NOT treat app-only telegram:null stories as already sent!)
+        # 4. Only a confirmed delivery counts as coverage, even if an editor attempted a card.
         since_72h = (now - timedelta(hours=72)).isoformat().replace("+00:00", "Z")
         published_urls: set[str] = set()
         for row in db.execute(
-            "SELECT story_json FROM messages WHERE conversation_id=? AND story_json IS NOT NULL AND hidden=0 AND json_extract(story_json,'$.telegram') IS NOT NULL AND created_at>=?",
-            (CONVERSATION_ID, since_72h),
+            """SELECT m.story_json FROM messages m JOIN messages p
+               ON p.channel='telegram' AND p.external_id=? || m.story_id
+               WHERE m.conversation_id=? AND m.story_json IS NOT NULL AND m.hidden=0
+                 AND p.direction='outbound' AND p.status='completed' AND p.created_at>=?
+                 AND m.rowid=(SELECT v.rowid FROM messages v WHERE v.conversation_id=m.conversation_id
+                   AND v.story_id=m.story_id AND v.story_json IS NOT NULL AND v.hidden=0
+                   AND (v.created_at,v.rowid)<(p.created_at,p.rowid)
+                   AND json_extract(v.story_json,'$.telegram') IS NOT NULL ORDER BY v.created_at DESC,v.rowid DESC LIMIT 1)""",
+            (prefix, CONVERSATION_ID, since_72h),
         ):
             try:
                 story = json.loads(row["story_json"])
